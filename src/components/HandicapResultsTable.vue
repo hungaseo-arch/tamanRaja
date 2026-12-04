@@ -640,6 +640,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   vertical-align: bottom;
   line-height: 1.3;
 }
+/* 숫자 열 머리글도 성명과 같은 본문 글꼴. .num 의 고정폭 글꼴은 본문 숫자 칸에만 쓴다. */
+.pp-results thead th.num {
+  font-family: inherit;
+}
 /* 본문 행은 모든 칸을 세로 가운데로 맞춘다. 입력 상자가 있어도 성명·숫자가 같은 줄에 놓인다. */
 .pp-results tbody th,
 .pp-results tbody td {
@@ -671,7 +675,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     padding-left: 0.25rem;
     padding-right: 0.25rem;
   }
-  /* 머리글은 고정폭 숫자 글꼴이라 넓다. 좁은 화면에서만 줄여 셀 안에 넣는다. */
+  /* 좁은 화면은 네 열이 들어가도록 머리글 글자를 줄인다. */
   .pp-results thead th {
     font-size: 0.75rem;
     letter-spacing: -0.02em;
