@@ -4,7 +4,7 @@ import { CalendarCheck, ChevronDown, CircleHelp, Download } from 'lucide-vue-nex
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { computeResults, isRankName, type ScoredRow } from '@/lib/rank';
+import { computeResults, isRankName, isStdResetMonth, type ScoredRow } from '@/lib/rank';
 import { GOLF_COURSES, setting } from '@/data';
 import { useAuth } from '@/composables/useAuth';
 import { useAttendance } from '@/composables/useAttendance';
@@ -241,7 +241,7 @@ function computeAutoFields(): void {
     Object.keys(manualRanks).map((id) => localRanks[id]).filter((v): v is string => !!v),
   );
 
-  for (const [memberId, r] of Object.entries(computeResults(scored))) {
+  for (const [memberId, r] of Object.entries(computeResults(scored, { resetToStd: isStdResetMonth(props.yearMonth) }))) {
     // 수동 칸은 건드리지 않는다. 차월 핸디는 계산값이라 항상 갱신한다.
     if (!manualGroups[memberId]) localGroups[memberId] = r.result_group;
     localNextHc[memberId] = r.next_hc;
@@ -1193,7 +1193,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             <li>홀수 핸디도 그대로 인정</li>
             <li>계속 1등조라 핸디가 내려가 있어도 <b class="text-foreground">단 한 번</b> 2등조에 들면 기준핸디로 복귀. 2등조도 반대로 동일</li>
             <li><b class="text-foreground">기준핸디로 복귀하면 모든 것을 초기화</b></li>
-            <li>당월 핸디가 기준핸디와 같은 달(매년 1월, 기준핸디를 새로 정한 달, 조 변경으로 복귀한 다음 달)은 마지막 편성 달과 견주지 않고 그 달 결과만으로 ±1</li>
+            <li><b class="text-foreground">매년 12월은 최근 기준핸디를 적용</b>. 11월 성적과 상관없이 12월 당월 핸디 = 기준핸디</li>
+            <li>당월 핸디가 기준핸디와 같은 달(매년 1월·12월, 기준핸디를 새로 정한 달, 조 변경으로 복귀한 다음 달)은 마지막 편성 달과 견주지 않고 그 달 결과만으로 ±1</li>
             <li>마지막 편성 달 = 마지막으로 조에 편성된 달. 불참한 달은 건너뛰고 비교</li>
             <li>불참한 달은 당월 핸디를 그대로 차월로 이월</li>
           </ul>

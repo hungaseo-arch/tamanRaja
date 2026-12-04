@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeResults, type ScoredRow } from './rank';
+import { computeResults, isStdResetMonth, type ScoredRow } from './rank';
 
 const row = (id: string, score: number, app_hc: number, std_hc = app_hc + 1, prev: ScoredRow['prev_result_group'] = null): ScoredRow =>
   ({ member_id: id, score, app_hc, std_hc, prev_result_group: prev });
@@ -42,6 +42,28 @@ describe('computeResults', () => {
     expect(r.fresh.next_hc).toBe(9);
     expect(r.back.next_hc).toBe(12);
     expect(r.same2.next_hc).toBe(11);
+  });
+
+  it('11월(resetToStd)은 조와 상관없이 차월 핸디 = 기준 핸디', () => {
+    const r = computeResults([
+      row('same1', 0, 10, 12, '1등조'),
+      row('fresh', 0, 10, 10, '2등조'),
+      row('back', 20, 10, 12, '1등조'),
+      row('same2', 30, 14, 12, '2등조'),
+    ], { resetToStd: true });
+    expect(r.same1.next_hc).toBe(12);
+    expect(r.fresh.next_hc).toBe(10);
+    expect(r.back.next_hc).toBe(12);
+    expect(r.same2.next_hc).toBe(12);
+    // 조·시상은 평소와 같다
+    expect(r.same1.result_group).toBe('1등조');
+    expect(r.same2.result_group).toBe('2등조');
+  });
+
+  it('isStdResetMonth: 11월만 참', () => {
+    expect(isStdResetMonth('2026-11')).toBe(true);
+    expect(isStdResetMonth('2026-12')).toBe(false);
+    expect(isStdResetMonth('2027-01')).toBe(false);
   });
 
   it('입력이 없으면 빈 결과', () => {

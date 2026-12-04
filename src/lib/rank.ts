@@ -58,7 +58,18 @@ export interface ComputedResult {
   result_rank: RankName | '';
 }
 
-export function computeResults(rows: ScoredRow[]): Record<string, ComputedResult> {
+/**
+ * 매년 12월은 최근 기준핸디로 친다. 그래서 11월 차월 핸디는 조와 상관없이
+ * 기준핸디다. DB app.recompute_next_hc_for_meeting (A) 와 같은 기준.
+ */
+export function isStdResetMonth(yearMonth: string): boolean {
+  return yearMonth.endsWith('-11');
+}
+
+export function computeResults(
+  rows: ScoredRow[],
+  opts: { resetToStd?: boolean } = {},
+): Record<string, ComputedResult> {
   const scored = rows
     .map((row) => ({ ...row, netScore: row.score - row.app_hc }))
     .sort((a, b) => a.netScore - b.netScore);
@@ -75,12 +86,14 @@ export function computeResults(rows: ScoredRow[]): Record<string, ComputedResult
     //    초기화 상태라 직전 조와 견주지 않고 당월 결과만으로 ±1
     //  - 그 외 직전 라운드와 같은 조 → 1등조 app-1 / 2등조 app+1
     //  - 조가 바뀐 경우 → 기준핸디(std_hc)로 복귀
+    //  - 11월(resetToStd)은 조와 상관없이 기준핸디 (12월은 기준핸디로 친다)
     const fresh = row.app_hc === row.std_hc;
     const adjust = group === '1등조' ? row.app_hc - 1 : row.app_hc + 1;
     out[row.member_id] = {
       result_group: group,
       next_hc:
-        fresh || (row.prev_result_group !== null && row.prev_result_group === group)
+        !opts.resetToStd &&
+        (fresh || (row.prev_result_group !== null && row.prev_result_group === group))
           ? adjust
           : row.std_hc,
       result_rank: '',
