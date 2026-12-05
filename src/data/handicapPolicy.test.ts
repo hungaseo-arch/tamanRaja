@@ -1,7 +1,8 @@
 // 「27년 기준핸디 (안)」 데이터·문구 정합성 검증.
 //
-// 값의 정본은 작업지시서(2026-11-08, 개정판)의 2027 산정결과 표다. 이 파일은 그 표를 픽스처로 들고,
-//  1) DB 에 적재하는 마이그레이션 SQL(시드 + p12 갱신)이 픽스처와 일치하는지,
+// 산식의 정본은 작업지시서(2026-11-08, 개정판)다. 값은 그 산식을 2026-12 모임까지 넓혀 다시 산출한
+// p15 마이그레이션 값이다 (작업지시서 표는 2026-11 까지). 이 파일은 그 값을 픽스처로 들고,
+//  1) DB 에 적재하는 마이그레이션 SQL(시드 + p12 갱신 + p15 재산정)이 픽스처와 일치하는지,
 //  2) 픽스처의 값끼리 산식 관계가 맞는지,
 //  3) 페이지에 하드코딩된 표·문구가 픽스처와 일치하는지,
 //  4) 화면에 금지 용어가 없고 섹션 번호 참조가 실제 번호와 맞는지
@@ -46,48 +47,54 @@ interface Row {
   raw: number; final: number; capped: boolean; low: boolean;
 }
 
-// 정본: 작업지시서 2절 표 (증감은 소수 둘째 자리).
+// p15 재산정값 (2025-07 ~ 2026-12, 증감은 소수 둘째 자리).
 const EXPECTED: Record<string, Row> = {
-  박영진: { prev: 10, std: 9, wSum: 8.5, wAvg: 15.7, a: 15.5, b: 14.8, c: 18.0, award: -0.79, calc: 8.7, rate: 81.8, apply: 1.0, raw: -1.29, final: -1.29, capped: false, low: false },
-  정인원: { prev: 12, std: 10, wSum: 6.5, wAvg: 16.5, a: 15.6, b: 24.3, c: 17.4, award: -1.0, calc: 9.3, rate: 54.5, apply: 0.7, raw: -1.89, final: -1.89, capped: false, low: false },
-  박재현: { prev: 11, std: 11, wSum: 7.0, wAvg: 17.4, a: 17.4, b: 19.1, c: 15.8, award: -0.11, calc: 11.1, rate: 90.0, apply: 1.0, raw: 0.09, final: 0.09, capped: false, low: false },
-  서종환: { prev: 13, std: 11, wSum: 9.0, wAvg: 17.7, a: 17.7, b: 15.8, c: 20.8, award: -0.67, calc: 10.8, rate: 90.9, apply: 1.0, raw: -2.17, final: -2.0, capped: true, low: false },
-  김재헌: { prev: 14, std: 12, wSum: 8.0, wAvg: 19.0, a: 18.1, b: 21.5, c: 18.9, award: -0.52, calc: 12.3, rate: 81.8, apply: 1.0, raw: -1.72, final: -1.72, capped: false, low: false },
-  유영보: { prev: 15, std: 14, wSum: 9.5, wAvg: 20.0, a: 20.6, b: 18.2, c: 20.9, award: 0.0, calc: 13.8, rate: 100.0, apply: 1.0, raw: -1.2, final: -1.2, capped: false, low: false },
-  장효익: { prev: 14, std: 15, wSum: 8.75, wAvg: 21.5, a: 21.3, b: 22.6, c: 21.3, award: 0.0, calc: 15.3, rate: 81.8, apply: 1.0, raw: 1.3, final: 1.3, capped: false, low: false },
-  고영춘: { prev: 17, std: 16, wSum: 8.75, wAvg: 22.6, a: 23.8, b: 19.4, c: 21.7, award: 0.09, calc: 16.5, rate: 90.9, apply: 1.0, raw: -0.51, final: -0.51, capped: false, low: false },
-  남정곤: { prev: 15, std: 18, wSum: 8.0, wAvg: 23.8, a: 23.6, b: 24.3, c: null, award: 0.56, calc: 18.2, rate: 90.9, apply: 1.0, raw: 3.16, final: 3.0, capped: true, low: false },
-  조학영: { prev: 19, std: 19, wSum: 8.5, wAvg: 25.0, a: 25.2, b: 23.7, c: 26.2, award: -0.18, calc: 18.6, rate: 81.8, apply: 1.0, raw: -0.38, final: -0.38, capped: false, low: false },
-  정기혁: { prev: 20, std: 20, wSum: 9.5, wAvg: 26.3, a: 25.8, b: 27.3, c: 27.2, award: -0.08, calc: 20.0, rate: 90.9, apply: 1.0, raw: 0.02, final: 0.02, capped: false, low: false },
-  정재욱: { prev: 18, std: 21, wSum: 9.75, wAvg: 27.4, a: 28.1, b: 25.0, c: 28.9, award: 0.54, calc: 21.7, rate: 100.0, apply: 1.0, raw: 3.74, final: 3.0, capped: true, low: false },
-  손동현: { prev: 24, std: 24, wSum: 2.5, wAvg: 29.7, a: null, b: 29.0, c: 32.5, award: 0.0, calc: 23.5, rate: 45.5, apply: 0.5, raw: -0.25, final: -0.25, capped: false, low: true },
-  신승민: { prev: 24, std: 25, wSum: 2.0, wAvg: 34.7, a: 36.3, b: 33.1, c: null, award: 0.0, calc: 28.5, rate: 27.3, apply: 0.5, raw: 2.25, final: 1.0, capped: true, low: true },
+  박영진: { prev: 10, std: 8, wSum: 9.5, wAvg: 15.4, a: 15.0, b: 14.7, c: 18.0, award: -0.71, calc: 8.5, rate: 83.3, apply: 1.0, raw: -1.51, final: -1.51, capped: false, low: false },
+  정인원: { prev: 12, std: 10, wSum: 7.5, wAvg: 17.0, a: 16.3, b: 24.2, c: 17.4, award: -1.0, calc: 9.8, rate: 58.3, apply: 0.7, raw: -1.54, final: -1.54, capped: false, low: false },
+  박재현: { prev: 11, std: 10, wSum: 8.0, wAvg: 16.7, a: 16.3, b: 19.0, c: 15.8, award: -0.28, calc: 10.2, rate: 90.9, apply: 1.0, raw: -0.78, final: -0.78, capped: false, low: false },
+  서종환: { prev: 13, std: 11, wSum: 10.0, wAvg: 17.4, a: 17.2, b: 15.7, c: 20.8, award: -0.6, calc: 10.6, rate: 91.7, apply: 1.0, raw: -2.4, final: -2.0, capped: true, low: false },
+  김재헌: { prev: 14, std: 13, wSum: 9.0, wAvg: 19.8, a: 19.4, b: 21.5, c: 18.9, award: -0.46, calc: 13.1, rate: 83.3, apply: 1.0, raw: -0.86, final: -0.86, capped: false, low: false },
+  유영보: { prev: 15, std: 13, wSum: 10.5, wAvg: 19.6, a: 19.9, b: 18.1, c: 20.9, award: -0.29, calc: 13.1, rate: 100.0, apply: 1.0, raw: -1.89, final: -1.89, capped: false, low: false },
+  장효익: { prev: 14, std: 16, wSum: 9.75, wAvg: 21.7, a: 21.6, b: 22.5, c: 21.3, award: 0.0, calc: 15.5, rate: 83.3, apply: 1.0, raw: 1.5, final: 1.5, capped: false, low: false },
+  고영춘: { prev: 17, std: 17, wSum: 9.75, wAvg: 23.3, a: 24.6, b: 19.3, c: 21.7, award: 0.38, calc: 17.5, rate: 91.7, apply: 1.0, raw: 0.48, final: 0.48, capped: false, low: false },
+  남정곤: { prev: 15, std: 18, wSum: 9.0, wAvg: 23.7, a: 23.5, b: 24.2, c: null, award: 0.5, calc: 18.0, rate: 91.7, apply: 1.0, raw: 3.0, final: 3.0, capped: false, low: false },
+  조학영: { prev: 19, std: 19, wSum: 9.5, wAvg: 25.2, a: 25.5, b: 23.6, c: 26.1, award: -0.16, calc: 18.8, rate: 83.3, apply: 1.0, raw: -0.16, final: -0.16, capped: false, low: false },
+  정기혁: { prev: 20, std: 20, wSum: 10.5, wAvg: 26.1, a: 25.5, b: 27.2, c: 27.1, award: -0.07, calc: 19.8, rate: 91.7, apply: 1.0, raw: -0.17, final: -0.17, capped: false, low: false },
+  정재욱: { prev: 18, std: 21, wSum: 10.75, wAvg: 27.6, a: 28.3, b: 24.9, c: 28.9, award: 0.49, calc: 21.9, rate: 100.0, apply: 1.0, raw: 3.89, final: 3.0, capped: true, low: false },
+  손동현: { prev: 24, std: 24, wSum: 2.5, wAvg: 29.7, a: null, b: 29.0, c: 32.5, award: 0.0, calc: 23.5, rate: 41.7, apply: 0.5, raw: -0.25, final: -0.25, capped: false, low: true },
+  신승민: { prev: 24, std: 25, wSum: 2.0, wAvg: 34.6, a: 36.2, b: 33.0, c: null, award: 0.0, calc: 28.4, rate: 25.0, apply: 0.5, raw: 2.2, final: 1.0, capped: true, low: true },
   이성남: { prev: 26, std: 27, wSum: 2.0, wAvg: 40.2, a: null, b: 44.0, c: 36.5, award: 0.75, calc: 34.8, rate: 66.7, apply: 0.7, raw: 6.12, final: 1.0, capped: true, low: true },
 };
 const NAMES = Object.keys(EXPECTED);
 
 const num = (s: string): number | null => (s.startsWith('null') ? null : Number(s));
 
-/** 시드 SQL 의 2027 행을 읽고, p12 마이그레이션의 증감 갱신값(둘째 자리)을 덮어쓴다. */
+/** 시드 SQL 의 2027 행을 읽고, p12 의 증감 갱신값(둘째 자리)과 p15 재산정값을 차례로 덮어쓴다. */
 function loadMigrationRows(): Record<string, Row> {
   const seed = read('supabase/migrations/20261108000200_p10_handicap_annual_seed.sql');
   const re =
     /\('(\S+?)', (\d+), (\d+), ([\d.]+), (null::numeric|[\d.]+), (null::numeric|[\d.]+), (null::numeric|[\d.]+), (null::numeric|[\d.]+), (-?[\d.]+), ([\d.]+), ([\d.]+), ([\d.]+), (-?[\d.]+), (-?[\d.]+), (true|false), (true|false),/g;
+  const toRow = (m: RegExpMatchArray): Row => ({
+    prev: Number(m[2]), std: Number(m[3]), wSum: Number(m[4]), wAvg: num(m[5]) as number,
+    a: num(m[6]), b: num(m[7]), c: num(m[8]), award: Number(m[9]), calc: Number(m[10]),
+    rate: Number(m[11]), apply: Number(m[12]), raw: Number(m[13]), final: Number(m[14]),
+    capped: m[15] === 'true', low: m[16] === 'true',
+  });
   const rows: Record<string, Row> = {};
-  for (const m of seed.matchAll(re)) {
-    rows[m[1]] = {
-      prev: Number(m[2]), std: Number(m[3]), wSum: Number(m[4]), wAvg: num(m[5]) as number,
-      a: num(m[6]), b: num(m[7]), c: num(m[8]), award: Number(m[9]), calc: Number(m[10]),
-      rate: Number(m[11]), apply: Number(m[12]), raw: Number(m[13]), final: Number(m[14]),
-      capped: m[15] === 'true', low: m[16] === 'true',
-    };
-  }
+  for (const m of seed.matchAll(re)) rows[m[1]] = toRow(m);
   const p12 = read('supabase/migrations/20261108000600_p12_handicap_delta_2dp_and_2025_year_end.sql');
   const upd = p12.split('as v(name, raw, final)')[0];
   for (const m of upd.matchAll(/\('(\S+)',\s+(-?[\d.]+),\s+(-?[\d.]+)\)/g)) {
     rows[m[1]].raw = Number(m[2]);
     rows[m[1]].final = Number(m[3]);
   }
+  const p15 = read('supabase/migrations/20261205000100_p15_handicap_2027_with_december.sql');
+  let n15 = 0;
+  for (const m of p15.matchAll(re)) {
+    rows[m[1]] = toRow(m);
+    n15 += 1;
+  }
+  if (n15 !== 15) throw new Error(`p15 행 수 ${n15}`);
   return rows;
 }
 
@@ -98,7 +105,7 @@ describe('마이그레이션 SQL 과 작업지시서 표', () => {
     expect(Object.keys(rows).sort()).toEqual([...NAMES].sort());
   });
 
-  it.each(NAMES)('%s: 시드(+p12 증감 갱신)가 지시서 값과 전 항목 일치', (name) => {
+  it.each(NAMES)('%s: 시드(+p12 증감 갱신, p15 재산정)가 픽스처와 전 항목 일치', (name) => {
     expect(rows[name]).toEqual(EXPECTED[name]);
   });
 
@@ -139,15 +146,16 @@ describe('산정값끼리의 산식 관계', () => {
     expect(r.capped).toBe(r.raw < lo || r.raw > hi);
     // ⑧ 2027 기준 = 전년 기준 + 증감 (0.5 는 올림). 증감을 둘째 자리로 두는 이유 (고영춘 16.49 → 16)
     expect(Math.floor(r.prev + r.final + 0.5 + 1e-9)).toBe(r.std);
-    // 가중 라운드는 전 모임 참석 시 10.00 이 상한 (6 + 2.5 + 1.5)
-    expect(r.wSum).toBeLessThanOrEqual(10);
+    // 가중 라운드는 전 모임 참석 시 11.00 이 상한 (A 7 + B 2.5 + C 1.5)
+    expect(r.wSum).toBeLessThanOrEqual(11);
     // 시상보정은 ±1.0 한도
     expect(Math.abs(r.award)).toBeLessThanOrEqual(1);
   });
 
-  it('고영춘은 둘째 자리 증감에서만 16 이 된다', () => {
-    expect(Math.floor(17 + -0.5 + 0.5)).toBe(17);
-    expect(Math.floor(17 + EXPECTED.고영춘.final + 0.5)).toBe(16);
+  it('남정곤 +3.00 은 한도와 같아 한도 적용자가 아니고 18 이 된다 (가중평균 23.65 → 23.7)', () => {
+    expect(EXPECTED.남정곤.capped).toBe(false);
+    expect(EXPECTED.남정곤.raw).toBe(3);
+    expect(Math.floor(15 + EXPECTED.남정곤.final + 0.5)).toBe(18);
   });
 });
 
@@ -163,7 +171,7 @@ describe('페이지 상수와 작업지시서', () => {
   it('구간 가중 A100 / B50 / C25 / 미반영 0', () => {
     const got = [...block('WEIGHT_BANDS').matchAll(/band: '(.+?)', period: '(.+?)', weight: '(.+?)'/g)].map((m) => [m[1], m[2], m[3]]);
     expect(got).toEqual([
-      ['A', '2026-06 ~ 2026-11', '100.0%'],
+      ['A', '2026-06 ~ 2026-12', '100.0%'],
       ['B', '2026-01 ~ 2026-05', '50.0%'],
       ['C', '2025-07 ~ 2025-12', '25.0%'],
       ['—', '2025-06 이전', '0.0%'],
@@ -185,28 +193,30 @@ describe('페이지 상수와 작업지시서', () => {
     expect(got).toEqual([['인하 (핸디↓, 불리)', '연 2타'], ['인상 (핸디↑, 유리)', '연 3타'], ['표본 부족 시', '±1타']]);
   });
 
-  it('한도 적용자 5명이 픽스처의 capped 행과 같다 (둘째 자리)', () => {
+  it('한도 적용자 4명이 픽스처의 capped 행과 같다 (둘째 자리)', () => {
     const fmt = (v: number): string => (v > 0 ? '+' : v < 0 ? MINUS : '') + Math.abs(v).toFixed(2);
     const got = [...block('CAPPED_MEMBERS').matchAll(/name: '(.+?)', before: '(.+?)', after: '(.+?)'/g)].map((m) => [m[1], m[2], m[3]]);
     const want = NAMES.filter((n) => EXPECTED[n].capped).map((n) => [n, fmt(EXPECTED[n].raw), fmt(EXPECTED[n].final)]);
     expect(got.sort()).toEqual(want.sort());
-    expect(got).toHaveLength(5);
+    expect(got).toHaveLength(4);
   });
 
-  it('코스 난이도 7행: 지시서 값, 전체 평균 Net 일정, 가중적용치 = 지수 × min(모임÷4, 1)', () => {
+  it('코스 난이도 8행: p15 산출값, 전체 평균 Net 일정, 가중적용치 = 지수 × min(모임÷4, 1)', () => {
     const rows = [...block('COURSE_DIFFICULTY').matchAll(/name: '(.+?)', par: (\d+), meetings: (\d+), rounds: (\d+), over: '(.+?)', net: '(.+?)', index: '(.+?)', applied: '(.+?)'/g)];
     expect(rows.map((m) => [m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]])).toEqual([
       ['리버사이드', '72', '1', '12', '24.4', '11.0', '+3.7', '+0.9'],
       ['센툴하일랜드', '72', '2', '22', '23.8', '8.5', '+1.2', '+0.6'],
       ['자고라위', '72', '5', '57', '22.4', '7.8', '+0.5', '+0.5'],
-      ['레인보우', '72', '3', '25', '23.2', '7.5', '+0.2', '+0.1'],
-      ['구눙굴리스', '72', '4', '47', '21.8', '6.0', `${MINUS}1.3`, `${MINUS}1.3`],
-      ['끄다똔', '72', '1', '8', '18.1', '5.1', `${MINUS}2.2`, `${MINUS}0.5`],
+      ['레인보우', '72', '3', '25', '23.2', '7.5', '+0.2', '+0.2'],
+      ['로얄 자카르타', '72', '1', '12', '21.7', '6.8', `${MINUS}0.4`, `${MINUS}0.1`],
+      ['구눙굴리스', '72', '4', '47', '21.8', '6.0', `${MINUS}1.2`, `${MINUS}1.2`],
+      ['끄다똔', '72', '1', '8', '18.1', '5.1', `${MINUS}2.1`, `${MINUS}0.5`],
       ['보고라야', '71', '1', '10', '20.1', '4.4', `${MINUS}2.9`, `${MINUS}0.7`],
     ]);
     const parse = (s: string): number => Number(s.replace(MINUS, '-'));
     const overall = rows.map((m) => Number(m[6]) - parse(m[7]));
-    expect(Math.max(...overall) - Math.min(...overall)).toBeLessThan(0.06);
+    // Net·지수가 각각 첫째 자리 반올림이라 차는 최대 0.1 (실제 전체 평균 Net 7.26)
+    expect(Math.max(...overall) - Math.min(...overall)).toBeLessThan(0.11);
     for (const m of rows) {
       expect(Math.abs(parse(m[7]) * Math.min(Number(m[3]) / 4, 1) - parse(m[8]))).toBeLessThanOrEqual(0.051);
     }
@@ -224,7 +234,7 @@ describe('페이지 상수와 작업지시서', () => {
     expect(got.map((m) => m[1])).not.toContain('이성남');
   });
 
-  it('박영진 시상 예시: 행별 계수 × 가중, 합계 −1.125, 1라운드당 −0.132, ×6 = −0.79', () => {
+  it('박영진 시상 예시: 행별 계수 × 가중, 합계 −1.125, 1라운드당 −0.118, ×6 = −0.71', () => {
     const rows = [...block('AWARD_EXAMPLE').matchAll(/coef: '(.+?)', band: '(.+?)', wgt: '(.+?)', prod: '(.+?)'/g)];
     expect(rows).toHaveLength(8);
     const parse = (s: string): number => Number(s.replace(MINUS, '-'));
@@ -234,13 +244,13 @@ describe('페이지 상수와 작업지시서', () => {
       expect(Math.abs(parse(m[1]) * Number(m[3]) - parse(m[4]))).toBeLessThan(0.0006);
     }
     expect(sum).toBeCloseTo(-1.125, 9);
-    expect(-1.125 / EXPECTED.박영진.wSum).toBeCloseTo(-0.132, 3);
+    expect(-1.125 / EXPECTED.박영진.wSum).toBeCloseTo(-0.118, 3);
     expect((-1.125 / EXPECTED.박영진.wSum) * 6).toBeCloseTo(EXPECTED.박영진.award, 2);
   });
 
-  it('정기혁: 가중 라운드 9.50 중 최근 6개월 6.00 = 63.2%', () => {
-    expect(EXPECTED.정기혁.wSum).toBe(9.5);
-    expect(Math.round((6 / 9.5) * 1000) / 10).toBe(63.2);
+  it('정기혁: 가중 라운드 10.50 중 A구간 7.00 = 66.7%', () => {
+    expect(EXPECTED.정기혁.wSum).toBe(10.5);
+    expect(Math.round((7 / 10.5) * 1000) / 10).toBe(66.7);
   });
 });
 

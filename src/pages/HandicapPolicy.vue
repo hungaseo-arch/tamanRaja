@@ -45,7 +45,7 @@ const FORMULA_STEPS = [
     no: '②',
     name: '가중 라운드',
     formula: 'Σ(참석 라운드의 구간가중)',
-    note: '가중 라운드 : 참석 라운드를 구간가중으로 환산한 수. 전 모임 참석 시 10.00',
+    note: '가중 라운드 : 참석 라운드를 구간가중으로 환산한 수. 전 모임 참석 시 11.00',
   },
   {
     no: '③',
@@ -72,7 +72,7 @@ const FORMULA_STEPS = [
     no: '⑥',
     name: '산출핸디',
     formula: '가중평균 오버파 − 6.2 + 시상보정',
-    note: '6.2 : 모임 전체 핸디 총합을 2026년과 동일하게 맞추는 기준점. 회원별 (가중평균 오버파 − 현재 핸디)의 평균값',
+    note: '6.2 : 모임 전체 핸디 총합을 2026년과 동일(252)하게 맞추는 기준점. 회원별 (가중평균 오버파 − 현재 핸디)의 평균 부근 값',
   },
   {
     no: '⑦',
@@ -91,7 +91,7 @@ const FORMULA_STEPS = [
 
 // 구간 가중 (3-3절)
 const WEIGHT_BANDS = [
-  { band: 'A', period: '2026-06 ~ 2026-11', weight: '100.0%', desc: '최근 6개월. 현재 기량을 가장 높게 반영' },
+  { band: 'A', period: '2026-06 ~ 2026-12', weight: '100.0%', desc: '최근 7개월(12월 모임 포함). 현재 기량을 가장 높게 반영' },
   { band: 'B', period: '2026-01 ~ 2026-05', weight: '50.0%', desc: '당해년 전반. 한 시즌 전체 흐름 보완' },
   { band: 'C', period: '2025-07 ~ 2025-12', weight: '25.0%', desc: '전년 하반기. 장기 추세 확인' },
   { band: '—', period: '2025-06 이전', weight: '0.0%', desc: '미반영. 2년 전 성적까지 포함하면 핸디가 현재 기량을 반영하지 못함' },
@@ -104,7 +104,7 @@ const AWARDS = [
   { name: 'Host', weight: '+0.50', meaning: '최하위 → 핸디 인상' },
 ];
 
-// 박영진 시상 예시 (시상 8건, 원점수 −1.125). 표 값은 지시서가 정본이다.
+// 박영진 시상 예시 (시상 8건, 원점수 −1.125). 2026-12 모임은 시상 없음.
 const AWARD_EXAMPLE = [
   { date: '2025-09-06', award: 'Medalist', coef: '−0.25', band: 'C', wgt: '0.25', prod: '−0.063' },
   { date: '2025-10-04', award: 'Host', coef: '+0.50', band: 'C', wgt: '0.25', prod: '+0.125' },
@@ -119,8 +119,8 @@ const AWARD_EXAMPLE = [
 const AWARD_CONSTANTS = [
   { k: '×4', over: '0명', verdict: '시상 효과가 너무 약함', chosen: false },
   { k: '×6', over: '1명', verdict: '채택. 대부분 한도 안에서 변별됨', chosen: true },
-  { k: '×8', over: '2명', verdict: '상위권이 뭉개짐', chosen: false },
-  { k: '×10', over: '4명', verdict: '박영진 −1.32와 정인원 −2.02가 같은 −1.00이 됨', chosen: false },
+  { k: '×8', over: '1명', verdict: '정인원 초과폭 확대(−1.40). 상위권 차이가 한도에 가까워짐', chosen: false },
+  { k: '×10', over: '3명', verdict: '박영진 −1.18과 정인원 −1.75가 같은 −1.00이 됨', chosen: false },
 ];
 /** 가운데 정렬해도 % 값의 자릿수가 세로로 맞도록 앞을 공백(NBSP)으로 채운다. */
 function padPct(v: string): string {
@@ -145,37 +145,38 @@ const LIMITS = [
   { kind: '표본 부족 시', limit: '±1타', reason: '가중 라운드 3.00 미만' },
 ];
 
-// 2027년 한도 적용자 5명 (한도 적용 전 → 후). 표 값은 지시서가 정본이다.
+// 2027년 한도 적용자 4명 (한도 적용 전 → 후). DB handicap_annual 2027 과 동일.
 const CAPPED_MEMBERS = [
-  { name: '서종환', before: '−2.17', after: '−2.00' },
-  { name: '남정곤', before: '+3.16', after: '+3.00' },
-  { name: '정재욱', before: '+3.74', after: '+3.00' },
-  { name: '신승민', before: '+2.25', after: '+1.00' },
+  { name: '서종환', before: '−2.40', after: '−2.00' },
+  { name: '정재욱', before: '+3.89', after: '+3.00' },
+  { name: '신승민', before: '+2.20', after: '+1.00' },
   { name: '이성남', before: '+6.12', after: '+1.00' },
 ];
 
-// 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-11
+// 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-12 (전체 평균 Net 7.26)
 const COURSE_DIFFICULTY = [
   { name: '리버사이드', par: 72, meetings: 1, rounds: 12, over: '24.4', net: '11.0', index: '+3.7', applied: '+0.9' },
   { name: '센툴하일랜드', par: 72, meetings: 2, rounds: 22, over: '23.8', net: '8.5', index: '+1.2', applied: '+0.6' },
   { name: '자고라위', par: 72, meetings: 5, rounds: 57, over: '22.4', net: '7.8', index: '+0.5', applied: '+0.5' },
-  { name: '레인보우', par: 72, meetings: 3, rounds: 25, over: '23.2', net: '7.5', index: '+0.2', applied: '+0.1' },
-  { name: '구눙굴리스', par: 72, meetings: 4, rounds: 47, over: '21.8', net: '6.0', index: '−1.3', applied: '−1.3' },
-  { name: '끄다똔', par: 72, meetings: 1, rounds: 8, over: '18.1', net: '5.1', index: '−2.2', applied: '−0.5' },
+  { name: '레인보우', par: 72, meetings: 3, rounds: 25, over: '23.2', net: '7.5', index: '+0.2', applied: '+0.2' },
+  { name: '로얄 자카르타', par: 72, meetings: 1, rounds: 12, over: '21.7', net: '6.8', index: '−0.4', applied: '−0.1' },
+  { name: '구눙굴리스', par: 72, meetings: 4, rounds: 47, over: '21.8', net: '6.0', index: '−1.2', applied: '−1.2' },
+  { name: '끄다똔', par: 72, meetings: 1, rounds: 8, over: '18.1', net: '5.1', index: '−2.1', applied: '−0.5' },
   { name: '보고라야', par: 71, meetings: 1, rounds: 10, over: '20.1', net: '4.4', index: '−2.9', applied: '−0.7' },
 ];
 
 // WHS Handicap Index 대조. 차이 = Handicap Index − 기준핸디 (표기 시 계산).
 // std2026 은 2026 기준핸디, std2027 은 2027 산정(안) 값이다 (DB handicap_annual 과 동일).
+// Handicap Index 는 작업지시서(2026-11-08) 값이며 12월 모임은 반영하지 않았다.
 const WHS_ROWS = [
-  { name: '박영진', index: 11.6, std2026: 10, std2027: 9 },
-  { name: '박재현', index: 12.2, std2026: 11, std2027: 11 },
+  { name: '박영진', index: 11.6, std2026: 10, std2027: 8 },
+  { name: '박재현', index: 12.2, std2026: 11, std2027: 10 },
   { name: '정인원', index: 12.3, std2026: 12, std2027: 10 },
   { name: '서종환', index: 13.1, std2026: 13, std2027: 11 },
-  { name: '김재헌', index: 13.8, std2026: 14, std2027: 12 },
-  { name: '유영보', index: 14.9, std2026: 15, std2027: 14 },
-  { name: '장효익', index: 15.5, std2026: 14, std2027: 15 },
-  { name: '고영춘', index: 16.7, std2026: 17, std2027: 16 },
+  { name: '김재헌', index: 13.8, std2026: 14, std2027: 13 },
+  { name: '유영보', index: 14.9, std2026: 15, std2027: 13 },
+  { name: '장효익', index: 15.5, std2026: 14, std2027: 16 },
+  { name: '고영춘', index: 16.7, std2026: 17, std2027: 17 },
   { name: '남정곤', index: 17.3, std2026: 15, std2027: 18 },
   { name: '정재욱', index: 18.5, std2026: 18, std2027: 21 },
   { name: '조학영', index: 18.5, std2026: 19, std2027: 19 },
@@ -316,8 +317,8 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          최근 6개월 비중이 전체의 60.0% 이상으로 최근 기량 중심 결과.
-          예시 : 정기혁 가중 라운드 9.50 중 6.00(63.2%)이 최근 6개월분
+          A구간(최근 7개월) 비중이 회원 모두 전체의 60.0% 이상으로 최근 기량 중심 결과.
+          예시 : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분
         </p>
       </PolicySection>
 
@@ -388,8 +389,8 @@ function goBack(): void {
           <p class="policy-card-title">계수 6을 곱하는 이유</p>
           <p class="policy-note m-0">
             원점수는 횟수 합계라 라운드가 많을수록 커짐. 가중 라운드로 나눠 1라운드당 값으로 바꾸면
-            라운드 수와 무관해지나(박영진 −0.132) 값이 작아 핸디 영향 미미. 여기에 6을 곱해 타수 크기로
-            환원(−0.79). 상수 6은 ±1.0타 한도에 과도하게 몰리지 않도록 조정한 값이며 기간을 뜻하지 않음
+            라운드 수와 무관해지나(박영진 −0.118) 값이 작아 핸디 영향 미미. 여기에 6을 곱해 타수 크기로
+            환원(−0.71). 상수 6은 ±1.0타 한도에 과도하게 몰리지 않도록 조정한 값이며 기간을 뜻하지 않음
           </p>
           <div class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
@@ -418,9 +419,9 @@ function goBack(): void {
           명부 미등재 모임은 분모에서 제외
         </p>
         <ul class="policy-list">
-          <li>기본 : 13명은 분모 11</li>
+          <li>기본 : 13명은 분모 12</li>
           <li>예외 : 이성남 분모 3 (2026-04 휴면)</li>
-          <li>예외 : 박재현 분모 10 (2026-06-06 모임 명부 미등재)</li>
+          <li>예외 : 박재현 분모 11 (2026-06-06 모임 명부 미등재)</li>
         </ul>
         <p class="policy-lead mt-3">
           <strong>변동폭의 반영률</strong> 방식 적용. 참석이 적으면 표본 부족으로 평균값을 그대로
@@ -445,8 +446,8 @@ function goBack(): void {
         </div>
         <p class="policy-note mt-2">
           <strong>참석률과 가중 라운드는 다른 값</strong> : 참석률은 2026년 중 명부 등재 모임 대비 비율이고, 가중 라운드는
-          2025-07 ~ 2026-11 의 17개 모임에 구간가중을 적용한 값임. 남정곤 회원이 예로, 참석률 90.9%인데
-          가중 라운드는 8.00임 (2025년 하반기 전부 불참)
+          2025-07 ~ 2026-12 의 18개 모임에 구간가중을 적용한 값임. 남정곤 회원이 예로, 참석률 91.7%인데
+          가중 라운드는 9.00임 (2025년 하반기 전부 불참)
         </p>
         <div class="policy-card mt-3">
           <p class="policy-card-title">표본 부족 보완 규칙</p>
@@ -507,18 +508,18 @@ function goBack(): void {
                 </tr>
               </thead>
               <tbody>
-                <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.8</td><td class="num">8.8</td><td class="num pp-disadv">2.6타 불리</td></tr>
-                <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.4</td><td class="num">9.4</td><td class="num pp-disadv">3.2타 불리</td></tr>
+                <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num pp-disadv">2.5타 불리</td></tr>
+                <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num pp-disadv">3.4타 불리</td></tr>
               </tbody>
             </table>
           </div>
           <p class="policy-note mt-2">
-            산출상 필요한 인상폭은 남정곤 +3.16 · 정재욱 +3.74 였으나 연 3타 한도로 각각 +3.00 만 적용함. 잔여분
-            0.16 · 0.74 는 2028년 산정에 자연히 이월됨.
+            산출상 인상폭은 남정곤 +3.00 · 정재욱 +3.89 임. 남정곤은 한도와 같아 그대로 적용하고, 정재욱은
+            연 3타 한도로 +3.00 만 적용함. 정재욱 잔여분 0.89 는 2028년 산정에 자연히 이월됨.
           </p>
           <p class="policy-note">
             두 회원은 Host(최하위) 가중 횟수도 각각 1.50 · 1.75 로 전 회원 중 가장 많음. 핸디 대비 고전해 왔다는
-            뜻이며 시상보정에서도 +0.56 · +0.54 가 인상 방향으로 작용함.
+            뜻이며 시상보정에서도 +0.50 · +0.49 가 인상 방향으로 작용함.
           </p>
         </details>
       </PolicySection>
@@ -530,7 +531,7 @@ function goBack(): void {
         </p>
         <pre class="policy-formula">난이도지수 = 해당 골프장 평균 Net − 전체 평균 Net
 가중적용치 = 난이도지수 × (모임 수 ÷ 4, 최대 1.0)   ※ 표본 적은 골프장은 영향 축소</pre>
-        <p class="policy-note">산출 창 : 2025-07 ~ 2026-11</p>
+        <p class="policy-note">산출 창 : 2025-07 ~ 2026-12</p>
         <div class="policy-table-wrap mt-2">
           <table class="policy-table pp-fixed pp-center-all pp-course">
             <thead>
@@ -563,7 +564,7 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          구눙굴리스 위주 회원과 리버사이드 위주 회원의 점수를 그대로 비교하면 2.2타 차이 발생. 이를 상쇄하는 장치
+          구눙굴리스 위주 회원과 리버사이드 위주 회원의 점수를 그대로 비교하면 2.1타 차이 발생. 이를 상쇄하는 장치
         </p>
 
         <details class="policy-details mt-3">
@@ -659,7 +660,7 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균. 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 기준 {{ meanAbsDiff('std2027') }}타. {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.1타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
+          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-11 모임까지). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 기준 {{ meanAbsDiff('std2027') }}타. {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.1타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
         </p>
       </PolicySection>
 
