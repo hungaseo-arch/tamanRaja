@@ -78,14 +78,18 @@ const availableYears = computed(() => {
 });
 const yearOptions = computed(() => availableYears.value.map((y) => ({ value: y, label: `${y}년` })));
 
-// 표에 담을 연도. 기본은 기록이 있는 가장 최근 해 (4-1).
+// 표에 담을 연도. 기본은 올해 이하에서 가장 최근 해 (4-1).
+// 12월 핸디가 다음 해 1월로 이월되면 그 해가 목록에 먼저 생기지만, 아직 경기가
+// 없으므로 기본으로 열지 않는다 (고르면 볼 수는 있다).
 // 이 값 하나가 표의 12줄과 위쪽 통계 카드의 범위를 함께 정한다 — 예전에는
 // 달 목록을 데이터에서 그러모으느라 연도가 섞여도 '몇 월'로만 보였다.
 const historyYear = ref('');
 watch(
   availableYears,
   (years) => {
-    if (!years.includes(historyYear.value)) historyYear.value = years[0];
+    if (!years.includes(historyYear.value)) {
+      historyYear.value = years.find((y) => y <= nowYM.slice(0, 4)) ?? years[years.length - 1];
+    }
   },
   { immediate: true }
 );

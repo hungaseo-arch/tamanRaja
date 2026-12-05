@@ -51,8 +51,10 @@ watch(selectedYear, (y) => setPageTitle(y ? `연간 랭킹 ${y}` : '연간 랭�
 watch(
   availableYears,
   (years) => {
+    // 기본은 올해 이하에서 가장 최근 해. 다음 해 모임을 미리 등록해도 빈 랭킹을 열지 않는다.
     if (years.length > 0 && !years.includes(selectedYear.value)) {
-      selectedYear.value = years[0];
+      const thisYear = String(new Date().getFullYear());
+      selectedYear.value = years.find((y) => y <= thisYear) ?? years[years.length - 1];
     }
   },
   { immediate: true }
