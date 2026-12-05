@@ -167,20 +167,21 @@ const COURSE_DIFFICULTY = [
 
 // WHS Handicap Index 대조. 차이 = Handicap Index − 기준핸디 (표기 시 계산).
 // std2026 은 2026 기준핸디, std2027 은 2027 산정(안) 값이다 (DB handicap_annual 과 동일).
-// Handicap Index 는 작업지시서(2026-11-08) 값이며 12월 모임은 반영하지 않았다.
+// Handicap Index 는 2026-12 모임까지의 기록으로 산출했다 (총타 = 72 + 스코어, Score Differential 은
+// 소수 첫째 자리, 최근 20라운드 중 최저 8개 평균. 20라운드 미만은 WHS 표의 개수만 쓰고 조정값은 두지 않는다).
 const WHS_ROWS = [
-  { name: '박영진', index: 11.6, std2026: 10, std2027: 8 },
-  { name: '박재현', index: 12.2, std2026: 11, std2027: 10 },
+  { name: '박영진', index: 11.4, std2026: 10, std2027: 8 },
+  { name: '박재현', index: 11.9, std2026: 11, std2027: 10 },
   { name: '정인원', index: 12.3, std2026: 12, std2027: 10 },
-  { name: '서종환', index: 13.1, std2026: 13, std2027: 11 },
+  { name: '서종환', index: 12.8, std2026: 13, std2027: 11 },
   { name: '김재헌', index: 13.8, std2026: 14, std2027: 13 },
-  { name: '유영보', index: 14.9, std2026: 15, std2027: 13 },
-  { name: '장효익', index: 15.5, std2026: 14, std2027: 16 },
+  { name: '유영보', index: 14.6, std2026: 15, std2027: 13 },
+  { name: '장효익', index: 15.8, std2026: 14, std2027: 16 },
   { name: '고영춘', index: 16.7, std2026: 17, std2027: 17 },
   { name: '남정곤', index: 17.3, std2026: 15, std2027: 18 },
-  { name: '정재욱', index: 18.5, std2026: 18, std2027: 21 },
-  { name: '조학영', index: 18.5, std2026: 19, std2027: 19 },
-  { name: '정기혁', index: 20.3, std2026: 20, std2027: 20 },
+  { name: '조학영', index: 19.3, std2026: 19, std2027: 19 },
+  { name: '정재욱', index: 19.9, std2026: 18, std2027: 21 },
+  { name: '정기혁', index: 20.2, std2026: 20, std2027: 20 },
   { name: '손동현', index: 23.2, std2026: 24, std2027: 24 },
   { name: '신승민', index: 26.2, std2026: 24, std2027: 25 },
 ];
@@ -660,7 +661,7 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-11 모임까지). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 기준 {{ meanAbsDiff('std2027') }}타. {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.1타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
+          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 기준 {{ meanAbsDiff('std2027') }}타. {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.1타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
         </p>
       </PolicySection>
 
