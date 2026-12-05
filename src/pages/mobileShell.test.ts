@@ -53,3 +53,10 @@ describe('나의 기록', () => {
     expect(profile).toContain('v-if="isAdmin && detailRow.next_hc_mismatch"');
   });
 });
+
+describe('스크롤 셸', () => {
+  it('main 은 absolute 자손의 기준 상자다 (창 전체 스크롤·끌려 올라감 방지)', () => {
+    const main = layout.match(/<main id="main-content"[^>]*>/)?.[0] ?? '';
+    expect(main).toMatch(/class="[^"]*\brelative\b[^"]*\boverflow-y-auto\b/);
+  });
+});

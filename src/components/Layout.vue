@@ -169,8 +169,10 @@ function isActive(path: string): boolean {
     <!-- 이 앱에서 세로로 스크롤되는 상자는 여기 하나다. 각 화면은 자기
          높이를 정하지 않고 내용만큼 길어지고, 넘치는 만큼 여기서 스크롤된다.
          가로 폭도 여기서 자르지 않는다 — 각 화면이 container … max-w-5xl 로
-         스스로 정한다. 여기에 max-w 를 두면 그 선언이 조용히 무시된다. -->
-    <main id="main-content" ref="mainEl" tabindex="-1" class="focus:outline-none flex-1 min-h-0 overflow-y-auto w-full">
+         스스로 정한다. 여기에 max-w 를 두면 그 선언이 조용히 무시된다.
+         relative 는 빼면 안 된다: sr-only 처럼 기준 상자 없는 absolute 요소가
+         main 밖(문서)에 걸려 창 전체가 스크롤되고, 맨 아래에서 위로 끌려 올라간다. -->
+    <main id="main-content" ref="mainEl" tabindex="-1" class="relative focus:outline-none flex-1 min-h-0 overflow-y-auto w-full">
       <slot />
     </main>
     <footer class="hidden lg:block shrink-0 text-center text-sm text-muted-foreground py-4 border-t border-border">
