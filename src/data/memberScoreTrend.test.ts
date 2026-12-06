@@ -58,7 +58,8 @@ describe('연도별 색', () => {
 });
 
 describe('상세 줄 색', () => {
-  it('바탕은 고른 막대의 연도 색, 글씨는 대비가 큰 쪽', () => {
-    expect(trend).toMatch(/backgroundColor: yearColor\(selected\.year\), color: textOn\(yearColor\(selected\.year\)\)/);
+  it('연도 색은 연한 바탕·테두리로만, 글씨는 기본 진한 글씨', () => {
+    expect(trend).toMatch(/backgroundColor: `\$\{yearColor\(selected\.year\)\}26`, borderColor: yearColor\(selected\.year\)/);
+    expect(trend).toMatch(/leading-none text-foreground/);
   });
 });
