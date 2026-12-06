@@ -56,3 +56,9 @@ describe('연도별 색', () => {
     expect(trend).toMatch(/:stroke="yearColor\(g\.year\)"/);
   });
 });
+
+describe('상세 줄 색', () => {
+  it('바탕은 고른 막대의 연도 색, 글씨는 대비가 큰 쪽', () => {
+    expect(trend).toMatch(/backgroundColor: yearColor\(selected\.year\), color: textOn\(yearColor\(selected\.year\)\)/);
+  });
+});

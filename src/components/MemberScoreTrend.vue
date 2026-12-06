@@ -70,6 +70,20 @@ const fmt = (v: number) => v.toFixed(1);
 const YEAR_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
 const yearColor = (year: number) => YEAR_COLORS[((year % YEAR_COLORS.length) + YEAR_COLORS.length) % YEAR_COLORS.length];
 
+// 연도 색 바탕 위 글씨: 흰색과 검정 중 WCAG 대비가 큰 쪽 (지금 5색은 모두 검정 쪽이 큼).
+const DARK_TEXT = '#191919';
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function textOn(hex: string): string {
+  const l = luminance(hex);
+  const white = 1.05 / (l + 0.05);
+  const dark = (l + 0.05) / (luminance(DARK_TEXT) + 0.05);
+  return white >= dark ? '#ffffff' : DARK_TEXT;
+}
+
 // ── 막대 선택 (누르면 그 라운드의 월·골프장·스코어를 위에 보인다) ────────────
 // 키는 year_month. 한 회원은 한 달에 한 라운드다 (같은 달 두 번째 모임은 빈 달로 옮겨 적는다).
 const selectedYm = ref<string | null>(null);
@@ -157,15 +171,16 @@ const ariaLabel = computed(
         <template v-if="chart">
           <!-- 고른 막대의 상세. 자리를 미리 잡아 두어 눌러도 그래프가 밀리지 않는다. -->
           <div class="min-h-10 mb-1 flex items-center justify-center text-sm" aria-live="polite">
-            <!-- 눈에 띄게: 진한 초록 바탕 + 흰 글씨, 스코어는 크게 -->
+            <!-- 바탕은 고른 막대와 같은 연도 색, 글씨는 대비가 큰 흰색·검정 중 하나. 스코어는 크게 -->
             <p
               v-if="selected"
-              class="m-0 inline-flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 rounded-md bg-primary px-3 py-2 leading-none text-primary-foreground shadow-sm"
+              class="m-0 inline-flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 rounded-md px-3 py-2 leading-none shadow-sm"
+              :style="{ backgroundColor: yearColor(selected.year), color: textOn(yearColor(selected.year)) }"
             >
               <span class="font-bold">{{ selected.year }}년 {{ selected.month }}월</span>
               <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
               <span>스코어 <b class="text-base leading-none font-bold">{{ selected.score }}</b></span>
-              <span class="text-xs text-primary-foreground/85">그해 평균 {{ fmt(selected.yearAvg) }}</span>
+              <span class="text-xs opacity-85">그해 평균 {{ fmt(selected.yearAvg) }}</span>
             </p>
             <p v-else class="m-0 text-xs text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
           </div>
