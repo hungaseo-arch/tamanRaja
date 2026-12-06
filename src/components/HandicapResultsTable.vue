@@ -550,7 +550,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <DetailItem label="B 구간 평균">{{ fmt(selected.avg_b) }}</DetailItem>
         <DetailItem label="C 구간 평균">{{ fmt(selected.avg_c) }}</DetailItem>
         <DetailItem label="가중 라운드">{{ fmt(selected.w_sum, 2) }}</DetailItem>
-        <DetailItem label="가중 시상횟수 (Winner / Medalist / Host)">{{ fmtAwardCounts(selected) }}</DetailItem>
+        <!-- 한 줄에 세 값을 넣으면 긴 라벨에 밀려 값이 세로로 꺾인다. 항목별로 나눈다. -->
+        <DetailItem label="가중 시상 · Winner">{{ fmt(selected.w_win ?? null, 2) }}</DetailItem>
+        <DetailItem label="가중 시상 · Medalist">{{ fmt(selected.w_med ?? null, 2) }}</DetailItem>
+        <DetailItem label="가중 시상 · Host">{{ fmt(selected.w_host ?? null, 2) }}</DetailItem>
         <DetailItem label="시상 원점수">
           <span :class="deltaClass(selected.award_raw ?? null)">{{ fmtSigned3(selected.award_raw) }}</span>
         </DetailItem>
