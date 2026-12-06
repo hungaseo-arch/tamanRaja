@@ -63,6 +63,13 @@ const groups = computed<YearGroup[]>(() => {
 
 const fmt = (v: number) => v.toFixed(1);
 
+// 연도별 색 (범주형). dataviz 기준 팔레트 앞 5색(파랑·주황·청록·노랑·분홍)을 고정 순서로 쓴다.
+// 색은 연도 값으로 정한다 (year % 5): 5년 창이 밀려도 같은 해는 같은 색이다.
+// 분홍→파랑으로 돌아오는 이웃까지 색각 이상·일반 시각 구분 기준 통과 (validate_palette, light).
+// 일부 색은 배경 대비 3:1 미만이라 연도 글자·평균값을 직접 적고, 해 사이 빈칸·점선을 둔다.
+const YEAR_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+const yearColor = (year: number) => YEAR_COLORS[((year % YEAR_COLORS.length) + YEAR_COLORS.length) % YEAR_COLORS.length];
+
 // ── 막대 선택 (누르면 그 라운드의 월·골프장·스코어를 위에 보인다) ────────────
 // 키는 year_month. 한 회원은 한 달에 한 라운드다 (같은 달 두 번째 모임은 빈 달로 옮겨 적는다).
 const selectedYm = ref<string | null>(null);
@@ -132,8 +139,9 @@ const ariaLabel = computed(
         <h2 class="text-sm font-bold m-0">최근 5년 스코어 <span class="font-normal text-xs text-muted-foreground">파 기준 오버(T/T)</span></h2>
         <!-- 범례: 계열이 둘이라 항상 둔다 -->
         <div class="flex items-center gap-3 text-xs text-muted-foreground">
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-2 h-3 rounded-t-sm bg-primary/35" aria-hidden="true" />월 스코어</span>
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-primary" aria-hidden="true" />연간 평균</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block w-2 h-3 rounded-t-sm bg-muted-foreground/40" aria-hidden="true" />월 스코어</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-muted-foreground" aria-hidden="true" />연간 평균</span>
+          <span>색 = 연도</span>
         </div>
       </div>
       <AsyncState
@@ -197,14 +205,15 @@ const ariaLabel = computed(
                   :width="chart.barW"
                   :height="b.h"
                   rx="1"
+                  :fill="yearColor(b.year)"
                   :class="[
-                    'fill-current transition-opacity group-focus-visible:opacity-70',
-                    selectedYm === b.ym ? 'opacity-100' : selectedYm ? 'opacity-25 group-hover:opacity-60' : 'opacity-35 group-hover:opacity-70',
+                    'transition-opacity group-focus-visible:opacity-70',
+                    selectedYm === b.ym ? 'opacity-100' : selectedYm ? 'opacity-30 group-hover:opacity-70' : 'opacity-50 group-hover:opacity-80',
                   ]"
                 />
               </g>
               <!-- 연간 평균: 그해 구간 위 수평선 + 값 -->
-              <line :x1="g.x0" :x2="g.x1" :y1="g.avgY" :y2="g.avgY" class="stroke-current" stroke-width="2" stroke-linecap="round" pointer-events="none" />
+              <line :x1="g.x0" :x2="g.x1" :y1="g.avgY" :y2="g.avgY" :stroke="yearColor(g.year)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
               <text :x="(g.x0 + g.x1) / 2" :y="g.avgY - 4" text-anchor="middle" class="fill-foreground stroke-card text-[8.5px] font-bold" stroke-width="3" paint-order="stroke" pointer-events="none">{{ fmt(g.avg) }}</text>
               <text :x="(g.x0 + g.x1) / 2" :y="H - 3" text-anchor="middle" class="fill-muted-foreground text-[8.5px]">{{ g.year }}</text>
             </g>

@@ -47,3 +47,12 @@ describe('막대 선택 상세', () => {
     expect(trend).toMatch(/watch\(memberKey, \(\) => \(selectedYm\.value = null\)\)/);
   });
 });
+
+describe('연도별 색', () => {
+  it('색은 순서가 아니라 연도 값으로 정한다 (창이 밀려도 같은 해는 같은 색)', () => {
+    expect(trend).toMatch(/const YEAR_COLORS = \['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'\]/);
+    expect(trend).toMatch(/year % YEAR_COLORS\.length/);
+    expect(trend).toMatch(/:fill="yearColor\(b\.year\)"/);
+    expect(trend).toMatch(/:stroke="yearColor\(g\.year\)"/);
+  });
+});
