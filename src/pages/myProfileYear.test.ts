@@ -10,8 +10,10 @@ describe('나의 기록 기본 연도', () => {
     expect(vue).toMatch(/years\.find\(\(y\) => y <= nowYM\.slice\(0, 4\)\)/);
     expect(vue).not.toMatch(/historyYear\.value = years\[0\]/);
   });
-  it('연간 랭킹도 같은 기준이다', () => {
+  it('연간 랭킹은 올해 이하에서 스코어가 있는 해를 고른다 (getDefaultRankingYear)', () => {
     const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
-    expect(ranking).toMatch(/years\.find\(\(y\) => y <= thisYear\)/);
+    const data = readFileSync('src/data/index.ts', 'utf-8');
+    expect(ranking).toMatch(/getDefaultRankingYear\(\)/);
+    expect(data).toMatch(/y <= thisYear && playedYears\.has\(y\)/);
   });
 });

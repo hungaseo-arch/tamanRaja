@@ -667,6 +667,27 @@ export const NEXT_MONTH_AFTER_DAYS = 14;
  * 월간 기록 첫 화면의 달. 이번 달 모임일(행이 없으면 첫째 주 토요일)에서
  * NEXT_MONTH_AFTER_DAYS 일이 지나면 다음 달, 그 전이면 이번 달이다.
  */
+/**
+ * 연간 랭킹의 기본 연도. 올해 이하에서 실제로 치른 경기(참석 + 스코어 > 0)가
+ * 있는 가장 최근 해. 1월 모임을 참석 응답용으로 먼저 등록해도 스코어가 저장되기
+ * 전까지는 지난해 랭킹을 연다. 치른 해가 없으면 모임이 등록된 해 기준으로 고른다.
+ */
+export function getDefaultRankingYear(today: Date = new Date()): string {
+  const thisYear = String(today.getFullYear());
+  const played = new Set<string>();
+  for (const r of MEETING_RESULTS) {
+    if (r.attended && r.score !== null && r.score > 0) played.add(r.meeting_id);
+  }
+  const years = [...new Set(MEETINGS.map((m) => m.year_month.substring(0, 4)))].sort().reverse();
+  const playedYears = new Set(MEETINGS.filter((m) => played.has(m.id)).map((m) => m.year_month.substring(0, 4)));
+  return (
+    years.find((y) => y <= thisYear && playedYears.has(y)) ??
+    years.find((y) => y <= thisYear) ??
+    years[years.length - 1] ??
+    ''
+  );
+}
+
 export function getDefaultMonth(today: Date = new Date()): string {
   const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   const currentYM = ym(today);

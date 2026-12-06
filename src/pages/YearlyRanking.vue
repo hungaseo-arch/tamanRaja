@@ -10,6 +10,7 @@ import {
   yearlyRankingVersion,
   MEETINGS,
   MEETING_RESULTS,
+  getDefaultRankingYear,
   MONTHLY_HANDICAPS,
   setting,
 } from '@/data';
@@ -48,17 +49,23 @@ const selectedYear = ref<string>('');
 // 문서 제목에 보고 있는 연도를 붙인다 (4-5). 연도는 주소에 없어 라우터가 모른다.
 watch(selectedYear, (y) => setPageTitle(y ? `연간 랭킹 ${y}` : '연간 랭킹'), { immediate: true });
 
+// 기본은 올해 이하에서 스코어가 있는 가장 최근 해 (getDefaultRankingYear).
+// 사용자가 연도를 직접 고르기 전까지는 모임·결과가 늦게 도착해도 기본값을 다시 맞춘다.
+const userPickedYear = ref(false);
 watch(
-  availableYears,
-  (years) => {
-    // 기본은 올해 이하에서 가장 최근 해. 다음 해 모임을 미리 등록해도 빈 랭킹을 열지 않는다.
-    if (years.length > 0 && !years.includes(selectedYear.value)) {
-      const thisYear = String(new Date().getFullYear());
-      selectedYear.value = years.find((y) => y <= thisYear) ?? years[years.length - 1];
+  () => [availableYears.value, MEETING_RESULTS.length] as const,
+  ([years]) => {
+    if (years.length === 0) return;
+    if (!userPickedYear.value || !years.includes(selectedYear.value)) {
+      selectedYear.value = getDefaultRankingYear();
     }
   },
   { immediate: true }
 );
+function pickYear(y: string): void {
+  userPickedYear.value = true;
+  selectedYear.value = y;
+}
 
 // 집계는 서버(yearly_ranking RPC)가 한다. 연도를 바꿀 때마다 그 연도를
 // 받아 오되, 한 번 받은 연도는 캐시에서 바로 나온다.
@@ -372,7 +379,8 @@ function stickyTint(rank: number | null): string {
           <label for="ranking-year" class="sr-only">연도 선택</label>
           <Select
             id="ranking-year"
-            v-model="selectedYear"
+            :model-value="selectedYear"
+            @update:model-value="(v: string) => pickYear(v)"
             :options="yearOptions"
             placeholder=""
             size="xs"
