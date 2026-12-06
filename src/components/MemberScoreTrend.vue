@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { getMemberScores, hasMemberScores, loadMemberScores, scoresError } from '@/data/history';
 import Card from '@/components/ui/Card.vue';
 import CardContent from '@/components/ui/CardContent.vue';
@@ -62,6 +62,23 @@ const groups = computed<YearGroup[]>(() => {
 });
 
 const fmt = (v: number) => v.toFixed(1);
+
+// ── 막대 선택 (누르면 그 라운드의 월·골프장·스코어를 위에 보인다) ────────────
+// 키는 year_month. 한 회원은 한 달에 한 라운드다 (같은 달 두 번째 모임은 빈 달로 옮겨 적는다).
+const selectedYm = ref<string | null>(null);
+watch(memberKey, () => (selectedYm.value = null));
+const selected = computed(() => {
+  const ym = selectedYm.value;
+  if (!ym) return null;
+  for (const g of groups.value) {
+    const r = g.rounds.find((x) => x.ym === ym);
+    if (r) return { ...r, yearAvg: g.avg };
+  }
+  return null;
+});
+function toggle(ym: string): void {
+  selectedYm.value = selectedYm.value === ym ? null : ym;
+}
 
 // ── 그리기 ──────────────────────────────────────────────────────────────────
 const W = 320;
@@ -130,10 +147,20 @@ const ariaLabel = computed(
         @retry="retry"
       >
         <template v-if="chart">
+          <!-- 고른 막대의 상세. 자리를 미리 잡아 두어 눌러도 그래프가 밀리지 않는다. -->
+          <div class="min-h-7 mb-1 flex items-center justify-center text-sm" aria-live="polite">
+            <p v-if="selected" class="m-0 flex flex-wrap items-baseline justify-center gap-x-2">
+              <span class="font-bold">{{ selected.year }}년 {{ selected.month }}월</span>
+              <span>{{ selected.course ?? '골프장 미기록' }}</span>
+              <span>스코어 <b class="font-bold">{{ selected.score }}</b></span>
+              <span class="text-xs text-muted-foreground">그해 평균 {{ fmt(selected.yearAvg) }}</span>
+            </p>
+            <p v-else class="m-0 text-xs text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
+          </div>
           <svg
             :viewBox="`0 0 ${W} ${H}`"
             class="block w-full max-w-2xl h-auto mx-auto text-primary"
-            role="img"
+            role="group"
             :aria-label="ariaLabel"
             preserveAspectRatio="xMidYMid meet"
           >
@@ -146,7 +173,18 @@ const ariaLabel = computed(
               <!-- 해 경계 -->
               <line v-if="g.sep !== null" :x1="g.sep" :x2="g.sep" :y1="chart.plotTop" :y2="chart.baseY" class="stroke-border" stroke-width="0.5" stroke-dasharray="2 2" />
               <!-- 월 스코어 막대: 누를 자리는 막대보다 넓게 (슬롯 전체 높이) -->
-              <g v-for="b in g.bars" :key="b.ym" class="group">
+              <g
+                v-for="b in g.bars"
+                :key="b.ym"
+                class="group cursor-pointer outline-none"
+                role="button"
+                tabindex="0"
+                :aria-pressed="selectedYm === b.ym"
+                :aria-label="`${b.year}년 ${b.month}월 ${b.course ?? ''} 스코어 ${b.score}`"
+                @click="toggle(b.ym)"
+                @keydown.enter.prevent="toggle(b.ym)"
+                @keydown.space.prevent="toggle(b.ym)"
+              >
                 <title>{{ b.year }}년 {{ b.month }}월 · {{ b.score }}{{ b.course ? ` · ${b.course}` : '' }}</title>
                 <rect :x="b.hitX" :y="chart.plotTop" :width="chart.slot" :height="chart.baseY - chart.plotTop" fill="transparent" />
                 <rect
@@ -155,7 +193,10 @@ const ariaLabel = computed(
                   :width="chart.barW"
                   :height="b.h"
                   rx="1"
-                  class="fill-current opacity-35 group-hover:opacity-70 transition-opacity"
+                  :class="[
+                    'fill-current transition-opacity group-focus-visible:opacity-70',
+                    selectedYm === b.ym ? 'opacity-100' : selectedYm ? 'opacity-25 group-hover:opacity-60' : 'opacity-35 group-hover:opacity-70',
+                  ]"
                 />
               </g>
               <!-- 연간 평균: 그해 구간 위 수평선 + 값 -->

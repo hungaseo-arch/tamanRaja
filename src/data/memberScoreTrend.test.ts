@@ -34,3 +34,16 @@ describe('나의 기록 최근 5년 스코어', () => {
     expect(profile).not.toMatch(/MemberHandicapTrend/);
   });
 });
+
+describe('막대 선택 상세', () => {
+  it('막대를 누르거나 Enter·Space 로 고르면 월·골프장·스코어를 보인다', () => {
+    expect(trend).toMatch(/@click="toggle\(b\.ym\)"/);
+    expect(trend).toMatch(/@keydown\.enter\.prevent="toggle\(b\.ym\)"/);
+    expect(trend).toMatch(/selected\.month \}\}월/);
+    expect(trend).toMatch(/selected\.course/);
+    expect(trend).toMatch(/selected\.score/);
+  });
+  it('회원이 바뀌면 선택을 지운다', () => {
+    expect(trend).toMatch(/watch\(memberKey, \(\) => \(selectedYm\.value = null\)\)/);
+  });
+});
