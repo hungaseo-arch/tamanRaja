@@ -633,7 +633,7 @@ function stickyTint(rank: number | null): string {
                 </template>
               </TableBody>
             </Table>
-            <p v-if="setting('handicap_notice')" class="text-sm text-muted-foreground mt-2 px-4">
+            <p v-if="setting('handicap_notice')" class="text-xs text-muted-foreground mt-2 px-4">
               {{ setting('handicap_notice') }}
             </p>
           </div>

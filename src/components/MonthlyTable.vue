@@ -745,6 +745,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             class="min-w-24 flex-1 sm:w-20 sm:min-w-0 sm:flex-none"
           />
         </template>
+        <!-- 넓은 화면 xs 는 좌 12px · 꺾임쇠 자리 36px 이라 w-16(64px)이면 "12월"이 꺾임쇠와 겹친다. 연도와 같은 w-20. -->
         <label for="monthly-month" class="sr-only">조회할 월</label>
         <Select
           id="monthly-month"
@@ -753,7 +754,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           :options="monthOptions"
           placeholder="월 선택"
           size="xs"
-          class="min-w-20 flex-1 sm:w-16 sm:min-w-0 sm:flex-none"
+          class="min-w-20 flex-1 sm:w-20 sm:min-w-0 sm:flex-none"
         />
 
         <!-- 엑셀(CSV) 다운로드 — 해당 연도 전체 기록.
@@ -1042,7 +1043,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
               </TableRow>
             </TableBody>
           </Table>
-          <p v-if="setting('handicap_notice')" class="text-sm text-muted-foreground mt-2 px-2">
+          <p v-if="setting('handicap_notice')" class="text-xs text-muted-foreground mt-2 px-2">
             {{ setting('handicap_notice') }}
           </p>
           </AsyncState>
