@@ -149,15 +149,15 @@ const ariaLabel = computed(
         <template v-if="chart">
           <!-- 고른 막대의 상세. 자리를 미리 잡아 두어 눌러도 그래프가 밀리지 않는다. -->
           <div class="min-h-9 mb-1 flex items-center justify-center text-sm" aria-live="polite">
-            <!-- 눈에 띄게: 연한 초록 바탕 + 테두리, 스코어는 크게 -->
+            <!-- 눈에 띄게: 진한 초록 바탕 + 흰 글씨, 스코어는 크게 -->
             <p
               v-if="selected"
-              class="m-0 inline-flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1"
+              class="m-0 inline-flex flex-wrap items-baseline justify-center gap-x-3 gap-y-0.5 rounded-md bg-primary px-3 py-1 text-primary-foreground shadow-sm"
             >
-              <span class="font-bold text-primary">{{ selected.year }}년 {{ selected.month }}월</span>
-              <span class="font-semibold text-foreground">{{ selected.course ?? '골프장 미기록' }}</span>
-              <span class="text-foreground">스코어 <b class="text-base font-bold text-primary">{{ selected.score }}</b></span>
-              <span class="text-xs text-foreground/70">그해 평균 {{ fmt(selected.yearAvg) }}</span>
+              <span class="font-bold">{{ selected.year }}년 {{ selected.month }}월</span>
+              <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
+              <span>스코어 <b class="text-base font-bold">{{ selected.score }}</b></span>
+              <span class="text-xs text-primary-foreground/85">그해 평균 {{ fmt(selected.yearAvg) }}</span>
             </p>
             <p v-else class="m-0 text-xs text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
           </div>
