@@ -118,7 +118,7 @@ function setSort(key: SortKey): void {
   }
 }
 
-// 2027 제안 = 2027 기준 + 인간미 (미입력은 0). 수정 중에는 입력 중인 값으로 바로 더한다.
+// 27년 기준(최종, proposal 열) = 27년 제안(산정값 std_hc) + 인간미 (미입력은 0). 수정 중에는 입력 중인 값으로 바로 더한다.
 function savedHumanity(r: Row): number | null {
   return r.humanity ?? null;
 }
@@ -339,9 +339,9 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   { key: 'member_name', label: '성명', cls: '' },
   { key: 'std_hc_2025', label: '25년 기준', cls: 'num pp-hide-sm' },
   { key: 'prev_std_hc', label: '26년 기준', cls: 'num pp-hide-sm' },
-  { key: 'std_hc', label: '27년 기준', cls: 'num pp-col-std' },
+  { key: 'std_hc', label: '27년 제안', cls: 'num pp-col-std' },
   { key: 'humanity', label: '인간미', cls: 'num pp-col-hum' },
-  { key: 'proposal', label: '27년 제안', cls: 'num pp-col-std pp-col-proposal' },
+  { key: 'proposal', label: '27년 기준', cls: 'num pp-col-std pp-col-proposal' },
   { key: 'final_delta', label: '증감', cls: 'num pp-hide-sm' },
   { key: 'w_avg', label: '가중평균 오버파', cls: 'num pp-hide-sm' },
   { key: 'attend_rate', label: '26년 참석률', cls: 'num pp-hide-sm' },
@@ -364,7 +364,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 왼쪽에 빈 칸을 남기지 않는다. -->
       <div class="pp-head-row">
         <ul class="pp-legend">
-          <li><strong>27년 제안</strong> = 27년 기준 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
+          <li><strong>27년 기준</strong> = 27년 제안 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
           <li><span class="pp-up">빨강 인상</span> = 타수를 더 받는 쪽(유리), <span class="pp-down">파랑 인하</span> = 타수를 덜 받는 쪽</li>
           <li><strong>한도 적용</strong> 증감 한도에 걸림 · <strong>표본 부족</strong> 가중 라운드 3.00 미만 · <strong>휴면</strong> 복귀 전 참고값</li>
         </ul>
@@ -535,9 +535,9 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <template v-if="selected">
         <DetailItem label="25년 기준">{{ selected.std_hc_2025 ?? '—' }}</DetailItem>
         <DetailItem label="26년 기준">{{ selected.prev_std_hc ?? '—' }}</DetailItem>
-        <DetailItem label="27년 기준"><span class="pp-std">{{ selected.std_hc }}</span></DetailItem>
+        <DetailItem label="27년 제안"><span class="pp-std">{{ selected.std_hc }}</span></DetailItem>
         <DetailItem label="인간미">{{ selected.humanity == null ? '—' : fmtSignedInt(selected.humanity) }}</DetailItem>
-        <DetailItem label="27년 제안"><span class="pp-std">{{ proposalOf(selected) }}</span></DetailItem>
+        <DetailItem label="27년 기준"><span class="pp-std">{{ proposalOf(selected) }}</span></DetailItem>
         <DetailItem label="증감">
           <span :class="deltaClass(selected.final_delta)">
             {{ fmtSigned2(selected.final_delta) }} {{ deltaLabel(selected.final_delta) }}
