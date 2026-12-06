@@ -11,6 +11,10 @@ describe('나의 기록 연도별 핸디 추이', () => {
     expect(trend).toMatch(/\.eq\('member_id', id\)/);
     expect(trend).toMatch(/\.order\('year', \{ ascending: true \}\)/);
   });
+  it('기준핸디는 산정(std_hc) + 인간미(본인 행)로 그린다', () => {
+    expect(trend).toMatch(/\.from\('handicap_humanity'\)\.select\('year, adj'\)\.eq\('member_id', id\)/);
+    expect(trend).toMatch(/std_hc: Number\(r\.std_hc\) \+ \(adjByYear\.get\(Number\(r\.year\)\) \?\? 0\)/);
+  });
   it('회원 ID 를 정수로 읽지 못하면 조회하지 않는다', () => {
     expect(trend).toMatch(/Number\.isInteger\(id\)/);
   });

@@ -40,7 +40,7 @@ async function load(): Promise<void> {
     loading.value = false;
     return;
   }
-  const [annual, monthly] = await Promise.all([
+  const [annual, monthly, humanity] = await Promise.all([
     supabase
       .from('handicap_annual')
       .select('year, std_hc, prev_std_hc, status')
@@ -53,6 +53,8 @@ async function load(): Promise<void> {
       .gte('year_month', `${SPLIT_YEAR}-01`)
       .lte('year_month', `${SPLIT_YEAR}-12`)
       .order('year_month', { ascending: true }),
+    // 기준핸디 = 산정(std_hc) + 인간미. 인간미를 못 읽으면 산정값만 그린다.
+    supabase.from('handicap_humanity').select('year, adj').eq('member_id', id),
   ]);
   const { data, error: err } = annual;
   if (seq !== loadSeq) return;
@@ -71,9 +73,12 @@ async function load(): Promise<void> {
     rows.value = [];
     return;
   }
+  const adjByYear = new Map<number, number>(
+    (humanity.error ? [] : (humanity.data ?? [])).map((h) => [Number(h.year), Number(h.adj)]),
+  );
   rows.value = (data ?? []).map((r) => ({
     year: Number(r.year),
-    std_hc: Number(r.std_hc),
+    std_hc: Number(r.std_hc) + (adjByYear.get(Number(r.year)) ?? 0),
     prev_std_hc: r.prev_std_hc === null || r.prev_std_hc === undefined ? null : Number(r.prev_std_hc),
     status: String(r.status),
   }));
