@@ -166,7 +166,8 @@ const COURSE_DIFFICULTY = [
 ];
 
 // WHS Handicap Index 대조. 차이 = Handicap Index − 기준핸디 (표기 시 계산).
-// std2026 은 2026 기준핸디, std2027 은 2027 산정(안) 값이다 (DB handicap_annual 과 동일).
+// std2026 은 2026 기준핸디, std2027 은 2027 제안(인간미 반영 전 산정값, DB handicap_annual.std_hc 와 동일).
+// 표의 목적이 산정 방식과 WHS 의 비교라서 확정값(산정 + 인간미)이 아니라 제안값을 싣는다.
 // Handicap Index 는 2026-12 모임까지의 기록으로 산출했다 (총타 = 72 + 스코어, Score Differential 은
 // 소수 첫째 자리, 최근 20라운드 중 최저 8개 평균. 20라운드 미만은 WHS 규칙 5.2a 표의 개수와 조정값을 쓴다:
 // 남정곤 13라운드 → 최저 4개, 신승민 3라운드 → 최저 1개 − 2.0).
@@ -624,9 +625,9 @@ function goBack(): void {
                 <th scope="col">성명</th>
                 <th scope="col" class="num">Handicap Index</th>
                 <th scope="col" class="num">2026 기준</th>
-                <th scope="col" class="num">2027 기준</th>
+                <th scope="col" class="num">2027 제안</th>
                 <th scope="col" class="num pw-hide">차이 (2026)</th>
-                <th scope="col" class="num pw-hide">차이 (2027안)</th>
+                <th scope="col" class="num pw-hide">차이 (2027 제안)</th>
               </tr>
             </thead>
             <tbody>
@@ -664,7 +665,7 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지). 20라운드 미만은 WHS 규칙 5.2a 표를 따름 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 기준 {{ meanAbsDiff('std2027') }}타. {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.0타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
+          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지). 20라운드 미만은 WHS 규칙 5.2a 표를 따름 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 제안 {{ meanAbsDiff('std2027') }}타 (2027 제안 = 인간미 반영 전 산정값). {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.0타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
         </p>
       </PolicySection>
 

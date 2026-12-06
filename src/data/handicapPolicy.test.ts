@@ -222,7 +222,7 @@ describe('페이지 상수와 작업지시서', () => {
     }
   });
 
-  it('WHS 대조 14명: 2026 기준·2027 기준이 픽스처와 같다', () => {
+  it('WHS 대조 14명: 2026 기준·2027 제안(산정값)이 픽스처와 같다', () => {
     const got = [...block('WHS_ROWS').matchAll(/name: '(.+?)', index: ([\d.]+), std2026: (\d+), std2027: (\d+)/g)];
     expect(got).toHaveLength(14);
     for (const m of got) {
@@ -230,6 +230,9 @@ describe('페이지 상수와 작업지시서', () => {
       expect(Number(m[3]), `${m[1]} 2026`).toBe(EXPECTED[m[1]].prev);
       expect(Number(m[4]), `${m[1]} 2027`).toBe(EXPECTED[m[1]].std);
     }
+    // 2027 열은 인간미 반영 전 산정값이라 이름이 '2027 제안'이다 (결과 표의 이름 규칙과 같음)
+    expect(pageSrc).toContain('<th scope="col" class="num">2027 제안</th>');
+    expect(pageSrc).not.toContain('<th scope="col" class="num">2027 기준</th>');
     // 이성남은 휴면이라 WHS 표에 없다
     expect(got.map((m) => m[1])).not.toContain('이성남');
     // Handicap Index (2026-12 모임까지 재산출). 표는 Index 오름차순이다.
