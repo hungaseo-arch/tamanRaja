@@ -359,7 +359,7 @@ function handleExport(): void {
           </Card>
         </div>
 
-        <!-- 최근 5년 연간 평균 스코어 (선택한 연도와 무관) -->
+        <!-- 최근 5년 스코어: 월 막대 + 연간 평균선 (선택한 연도와 무관) -->
         <MemberScoreTrend :member-id="currentMember.id" />
 
         <!-- 월별 히스토리 테이블 -->
