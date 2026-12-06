@@ -65,7 +65,12 @@ const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
  * 이전 연도를 참조할 수 있기 때문에 선택 월만 가져오면 계산이 깨진다.
  */
 function defaultFromYearMonth(): string {
-  return `${new Date().getFullYear() - 2}-01`;
+  return `${recordsFromYear()}-01`;
+}
+
+/** 위 조회 창의 첫 해. 이보다 앞선 해는 data/history.ts(전 기간 읽기 전용)에서 읽는다. */
+export function recordsFromYear(): string {
+  return String(new Date().getFullYear() - 2);
 }
 
 /**

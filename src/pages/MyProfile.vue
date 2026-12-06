@@ -5,7 +5,17 @@ import { Download } from 'lucide-vue-next';
 import { useAuth } from '@/composables/useAuth';
 import { useRecordExport } from '@/composables/useRecordExport';
 import { useCompactTable } from '@/composables/useCompactTable';
-import { MEETINGS, MEETING_RESULTS, MONTHLY_HANDICAPS, GOLF_COURSES, resolveHandicap, setting } from '@/data';
+import { MEETINGS, MEETING_RESULTS, MONTHLY_HANDICAPS, GOLF_COURSES, resolveHandicap, setting, recordsFromYear } from '@/data';
+import {
+  getMemberScores,
+  getMemberHandicaps,
+  hasMemberScores,
+  hasMemberHandicaps,
+  loadMemberScores,
+  loadMemberHandicaps,
+  scoresError,
+  handicapError,
+} from '@/data/history';
 import { ROUTE_PATHS } from '@/lib';
 import { formatPending, formatValue } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -94,6 +104,33 @@ watch(
   { immediate: true }
 );
 
+// ── 지난 해 기록 ────────────────────────────────────────────────────────────
+// 화면이 처음 받는 기록(MEETING_RESULTS·MONTHLY_HANDICAPS)은 최근 2년뿐이다.
+// 그보다 앞선 해를 고르면 본인 전 기간 성적·핸디를 따로 받아 표를 채운다.
+// 이 경로가 없을 때는 2023년을 골라도 모임·골프장만 보이고 기록이 모두 비었다.
+const isArchiveYear = computed(() => !!historyYear.value && historyYear.value < recordsFromYear());
+watch(
+  [isArchiveYear, () => currentMember.value?.id],
+  ([archive, id]) => {
+    if (!archive || !id) return;
+    void loadMemberScores(id);
+    void loadMemberHandicaps(id);
+  },
+  { immediate: true }
+);
+const archiveLoading = computed(() => {
+  const id = currentMember.value?.id;
+  return isArchiveYear.value && !!id && (!hasMemberScores(id) || !hasMemberHandicaps(id)) &&
+    !scoresError.value && !handicapError.value;
+});
+const archiveError = computed(() => (isArchiveYear.value ? scoresError.value ?? handicapError.value : null));
+function retryArchive(): void {
+  const id = currentMember.value?.id;
+  if (!id) return;
+  void loadMemberScores(id, true);
+  void loadMemberHandicaps(id, true);
+}
+
 // ── 줄 상세 (디스클로저) ─────────────────────────────────────────────────────
 // 좁은 화면에서는 기준·당월·차월 핸디 열이 숨는다. 월을 누르면 그달 기록을
 // 숨은 것까지 모아 보여 준다. 경기도 핸디도 없던 달은 보여 줄 것이 없어 열지 않는다.
@@ -116,6 +153,9 @@ const history = computed<HistoryRow[]>(() => {
   if (!currentMember.value) return [];
   const memberId = currentMember.value.id;
   const year = historyYear.value;
+  const archive = isArchiveYear.value;
+  const archiveScores = archive ? getMemberScores(memberId) : [];
+  const archiveHcs = archive ? getMemberHandicaps(memberId) : [];
 
   // 1월부터 12월까지를 항상 한 해치 그대로 놓는다. 기록이 있는 달만 뽑으면
   // 줄이 건너뛰어 몇 월이 빠졌는지 세어 봐야 알 수 있고, 남은 일정이
@@ -123,8 +163,18 @@ const history = computed<HistoryRow[]>(() => {
   return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`)
     .map((ym) => {
       const meeting  = MEETINGS.find((m) => m.year_month === ym);
-      const result   = meeting ? MEETING_RESULTS.find((r) => r.meeting_id === meeting.id && r.member_id === memberId) : undefined;
-      const handicap = resolveHandicap(memberId, ym);
+      const result   = archive
+        ? (() => {
+            const s = archiveScores.find((r) => r.year_month === ym);
+            return s ? { attended: s.attended, score: s.gross_over, result_group: s.result_group, result_rank: s.result_rank } : undefined;
+          })()
+        : meeting ? MEETING_RESULTS.find((r) => r.meeting_id === meeting.id && r.member_id === memberId) : undefined;
+      const handicap = archive
+        ? (() => {
+            const h = archiveHcs.find((x) => x.year_month === ym);
+            return h ? { std_hc: h.std_hc, app_hc: h.app_hc, next_hc: h.next_hc, next_hc_mismatch: false } : null;
+          })()
+        : resolveHandicap(memberId, ym);
       const course   = meeting ? GOLF_COURSES.find((c) => c.id === meeting.golf_course_id) : undefined;
 
       const attended    = result?.attended ?? false;
@@ -320,6 +370,10 @@ function handleExport(): void {
         <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
           <CardContent class="px-2 sm:px-6">
             <AsyncState
+              :loading="archiveLoading"
+              :error="archiveError"
+              label="지난 해 기록"
+              @retry="retryArchive()"
               :empty="!hasRecord"
               empty-title="아직 기록 없음"
               empty-hint="모임 참석 후 스코어가 저장되면 여기에 누적"
