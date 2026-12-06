@@ -365,7 +365,6 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <div class="pp-head-row">
         <ul class="pp-legend">
           <li><strong>27년 기준</strong> = 27년 제안 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
-          <li><span class="pp-up">빨강 인상</span> = 타수를 더 받는 쪽(유리), <span class="pp-down">파랑 인하</span> = 타수를 덜 받는 쪽</li>
           <li><strong>한도 적용</strong> 증감 한도에 걸림 · <strong>표본 부족</strong> 가중 라운드 3.00 미만 · <strong>휴면</strong> 복귀 전 참고값</li>
         </ul>
         <div v-if="isAdmin" class="pp-edit-bar">
