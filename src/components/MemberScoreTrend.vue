@@ -93,7 +93,7 @@ const selected = computed(() => {
   if (!ym) return null;
   for (const g of groups.value) {
     const r = g.rounds.find((x) => x.ym === ym);
-    if (r) return { ...r, yearAvg: g.avg };
+    if (r) return r;
   }
   return null;
 });
@@ -180,7 +180,6 @@ const ariaLabel = computed(
               <span class="font-bold">{{ selected.year }}년 {{ selected.month }}월</span>
               <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
               <span>스코어 <b class="text-base leading-none font-bold">{{ selected.score }}</b></span>
-              <span class="text-xs opacity-85">그해 평균 {{ fmt(selected.yearAvg) }}</span>
             </p>
             <p v-else class="m-0 text-xs text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
           </div>
