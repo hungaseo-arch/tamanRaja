@@ -7,7 +7,7 @@ import PolicySection, { openPolicySection } from '@/components/PolicySection.vue
 import HandicapResultsTable from '@/components/HandicapResultsTable.vue';
 
 onMounted(() => {
-  setPageTitle('27년 기준핸디 (안)');
+  setPageTitle('27년 기준핸디 (확정)');
   void loadCourseRatings();
   window.addEventListener('beforeprint', openAllDetails);
   window.addEventListener('afterprint', restoreDetails);
@@ -272,7 +272,8 @@ function goBack(): void {
   <div class="policy-page">
     <div class="container mx-auto px-4 max-w-5xl py-2 space-y-3">
       <header class="space-y-2">
-        <h1 class="text-lg font-bold">27년 기준핸디 (안)</h1>
+        <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
+        <p class="text-sm text-muted-foreground m-0">2026.12.5(토) 연말모임을 통해 확정된 핸디</p>
       </header>
 
       <PolicySection id="sec-results" no="1" title="회원별 산정결과" default-open>

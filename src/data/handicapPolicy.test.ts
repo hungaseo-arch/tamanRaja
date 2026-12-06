@@ -280,8 +280,10 @@ describe('화면 문구', () => {
     expect(text).not.toMatch(/가중합|참석률 가중치|6라운드/);
   });
 
-  it('제목에 (안)이 있다', () => {
-    expect(text).toContain('27년 기준핸디 (안)');
+  it('제목은 확정이고 확정 근거(2026.12.5 연말모임)를 밝힌다', () => {
+    expect(text).toContain('27년 기준핸디 (확정)');
+    expect(text).toContain('2026.12.5(토) 연말모임을 통해 확정된 핸디');
+    expect(text).not.toContain('27년 기준핸디 (안)');
   });
 
   it('필수 문구가 모두 있다', () => {

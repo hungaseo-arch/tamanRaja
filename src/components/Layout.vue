@@ -42,7 +42,6 @@ const navItems = computed<NavItem[]>(() => {
       line1: '27년',
       line2: '핸디',
       icon: Scale,
-      accent: true,
     });
   }
   // 접속 기록은 관리자에게만 보인다. 메뉴를 감추는 것은 편의일 뿐 권한

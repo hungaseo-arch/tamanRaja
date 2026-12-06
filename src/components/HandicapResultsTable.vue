@@ -13,7 +13,7 @@ import DetailItem from '@/components/ui/DetailItem.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 
-// 회원별 2027 기준핸디 산정결과(안). v_handicap_annual 에서 year=2027 을 읽는다.
+// 회원별 2027 기준핸디 산정결과(2026-12-05 연말모임 확정). v_handicap_annual 에서 year=2027 을 읽는다.
 // 값은 DB 에 적재된 그대로 보여 주고 화면에서 다시 계산하지 않는다.
 interface Row {
   member_id: number;
@@ -531,7 +531,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       </div>
     </Dialog>
 
-    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정결과 (안)">
+    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정결과 (확정)">
       <template v-if="selected">
         <DetailItem label="25년 기준">{{ selected.std_hc_2025 ?? '—' }}</DetailItem>
         <DetailItem label="26년 기준">{{ selected.prev_std_hc ?? '—' }}</DetailItem>
