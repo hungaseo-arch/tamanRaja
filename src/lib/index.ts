@@ -11,7 +11,7 @@ export const ROUTE_PATHS = {
   // 뒤로가기로 닫을 수 있어야 한다.
   ATTENDANCE: '/attendance',
   // 관리자 전용 접속 기록. 화면을 감추는 것은 편의일 뿐이고, 실제 차단은
-  // auth_events RPC 안의 app.is_admin() 이 한다.
+  // auth_sessions RPC 안의 app.is_admin() 이 한다.
   ADMIN_LOGS: '/admin/logs',
   // 관리자 전용 회원 관리. 마찬가지로 실제 차단은 회원 관리 RPC 안의
   // app.require_admin() 이 한다.

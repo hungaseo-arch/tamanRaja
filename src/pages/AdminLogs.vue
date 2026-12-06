@@ -28,8 +28,9 @@ import DetailItem from '@/components/ui/DetailItem.vue';
 /**
  * 접속 기록 (관리자 전용).
  *
- * 원본은 app.member_auth_events 이고, 이 화면은 public.auth_events RPC 로만
- * 읽는다 — 그 함수가 첫 줄에서 관리자 여부를 따진다. 아래 라우팅 가드는
+ * 원본은 app.member_auth_events 이고, 이 화면은 public.auth_sessions RPC 로만
+ * 읽는다 — 그 함수가 첫 줄에서 관리자 여부를 따진다. 로그인과 그 세션의
+ * 종료(로그아웃·자동 로그아웃·세션 만료)는 서버가 session_hash 로 짝지어 한 줄로 준다. 아래 라우팅 가드는
  * 편의일 뿐 권한 경계가 아니다 (관리자가 아니면 RPC 가 거절한다).
  */
 
@@ -43,10 +44,18 @@ interface AuthEventRow {
   id: number;
   member_id: number;
   member_name: string;
-  event: string;
+  /** 'session' = 로그인~종료 한 줄. 그 외는 PIN 실패·잠금·PIN 초기화 한 건. */
+  kind: string;
+  /** 세션 로그인 시각. 로그인 기록이 보관 기간 밖이면 null. */
+  started_at: string | null;
+  /** 세션 종료 시각. 아직 접속 중이면 null. */
+  ended_at: string | null;
+  end_event: string | null;
+  /** 정렬 기준 시각: 로그인 시각, 없으면 종료 시각, 세션이 아니면 발생 시각. */
   occurred_at: string;
+  /** 세션은 로그인 때 기기. */
   user_agent: string | null;
-  /** 세션이 끝난 기록에만 있다. 그 세션이 열려 있던 시간(초). */
+  /** 세션이 끝난 줄에만 있다. 그 세션이 열려 있던 시간(초). */
   duration_seconds: number | null;
   /** 본인이 아닌 사람이 일으킨 기록(pin_reset)의 행위자. 그때 기기는 행위자의 것이다. */
   actor_name?: string | null;
@@ -55,7 +64,7 @@ interface AuthEventRow {
 // 화면 문구와 색을 한 곳에 모은다. 서버가 새 값을 보내와도 뱃지가 비어
 // 보이지 않도록 아래에서 기본값을 준다.
 const EVENT_META = {
-  login:        { label: '로그인',       variant: 'default'     },
+  open:         { label: '접속 중',      variant: 'default'     },
   logout:       { label: '로그아웃',     variant: 'secondary'   },
   idle_timeout: { label: '자동 로그아웃', variant: 'outline'     },
   expired:      { label: '세션 만료',    variant: 'outline'     },
@@ -68,6 +77,12 @@ type EventKey = keyof typeof EVENT_META;
 
 function eventMeta(event: string): { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' } {
   return EVENT_META[event as EventKey] ?? { label: event, variant: 'outline' };
+}
+
+/** 줄의 구분: 세션은 종료 방식(없으면 접속 중), 그 외는 이벤트 자체. */
+function rowMeta(row: AuthEventRow) {
+  if (row.kind !== 'session') return eventMeta(row.kind);
+  return eventMeta(row.end_event ?? 'open');
 }
 
 // ── 필터 ─────────────────────────────────────────────────────────────────────
@@ -89,9 +104,11 @@ const memberOptions = computed(() => [
     .map((m) => ({ value: m.id, label: m.name })),
 ]);
 
+// 접속(로그인~로그아웃)은 한 줄이라 구분 필터도 '접속' 하나로 묶는다.
 const eventOptions = [
   { value: '', label: '전체 구분' },
-  ...Object.entries(EVENT_META).map(([value, meta]) => ({ value, label: meta.label })),
+  { value: 'session', label: '접속' },
+  ...(['login_failed', 'locked', 'pin_reset'] as const).map((k) => ({ value: k, label: EVENT_META[k].label })),
 ];
 
 /** 기간 필터의 시작 시각. '오늘' 은 24시간 전이 아니라 오늘 0시부터다. */
@@ -120,11 +137,11 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = null;
 
-  const { data, error: rpcError } = await supabase.rpc('auth_events', {
+  const { data, error: rpcError } = await supabase.rpc('auth_sessions', {
     p_member_id: memberFilter.value ? Number(memberFilter.value) : null,
     p_from: periodStart(),
     p_to: null,
-    p_event: eventFilter.value || null,
+    p_kind: eventFilter.value || null,
     p_limit: ROW_LIMIT,
   });
   if (seq !== loadSeq) return;
@@ -154,12 +171,30 @@ function formatWhen(iso: string): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function formatWhenFull(iso: string): string {
+/** 로그아웃 시각. 로그인과 같은 날이면 시:분만. */
+function formatEnd(row: AuthEventRow): string {
+  if (!row.ended_at) return DASH;
+  if (!row.started_at) return formatWhen(row.ended_at);
+  const s = new Date(row.started_at);
+  const e = new Date(row.ended_at);
+  return s.toDateString() === e.toDateString()
+    ? `${pad(e.getHours())}:${pad(e.getMinutes())}`
+    : formatWhen(row.ended_at);
+}
+
+/** 로그인 칸: 세션은 로그인 시각(기록 없으면 -), 그 외는 발생 시각. */
+function formatStart(row: AuthEventRow): string {
+  if (row.kind === 'session') return row.started_at ? formatWhen(row.started_at) : DASH;
+  return formatWhen(row.occurred_at);
+}
+
+function formatWhenFull(iso: string | null): string {
+  if (!iso) return DASH;
   const d = new Date(iso);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-/** 세션이 열려 있던 시간. 로그인 기록에는 없다(아직 안 끝났거나 짝이 없음). */
+/** 세션이 열려 있던 시간. 아직 접속 중이거나 로그인 기록이 없으면 없다. */
 function formatDuration(seconds: number | null): string {
   if (seconds === null || seconds < 0) return DASH;
   if (seconds < 60) return `${seconds}초`;
@@ -192,7 +227,7 @@ function formatDevice(ua: string | null): string {
 }
 
 // ── 줄 상세 ──────────────────────────────────────────────────────────────────
-// 좁은 화면에서는 체류·기기 열이 숨는다. 시각을 누르면 그 줄을 통째로 본다.
+// 좁은 화면에서는 로그아웃·접속 시간·기기 열이 숨는다. 시각을 누르면 그 줄을 통째로 본다.
 const compact = useCompactTable('sm');
 const detailRow = ref<AuthEventRow | null>(null);
 const detailOpen = ref(false);
@@ -270,29 +305,31 @@ watch(compact, (isCompact) => {
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
-                caption="회원별 로그인·로그아웃 이력"
+                caption="회원별 접속(로그인~로그아웃) 이력"
               >
                 <TableHeader>
                   <TableRow>
-                    <TableHead class="font-bold text-foreground whitespace-nowrap">시각</TableHead>
+                    <TableHead class="font-bold text-foreground whitespace-nowrap">로그인</TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap">회원</TableHead>
+                    <TableHead class="font-bold text-foreground whitespace-nowrap hidden sm:table-cell">로그아웃</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">구분</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">접속 시간</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">기기</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in rows" :key="row.id" class="hover:bg-muted/50 transition-colors">
+                  <TableRow v-for="row in rows" :key="`${row.kind}-${row.id}`" class="hover:bg-muted/50 transition-colors">
                     <TableCell class="font-mono whitespace-nowrap">
                       <RowDetailButton
                         :label="`${row.member_name} ${formatWhen(row.occurred_at)}`"
                         :enabled="compact"
                         @click="openDetail(row)"
-                      >{{ formatWhen(row.occurred_at) }}</RowDetailButton>
+                      >{{ formatStart(row) }}</RowDetailButton>
                     </TableCell>
                     <TableCell class="font-medium whitespace-nowrap">{{ row.member_name }}</TableCell>
+                    <TableCell class="font-mono whitespace-nowrap hidden sm:table-cell">{{ formatEnd(row) }}</TableCell>
                     <TableCell class="text-center whitespace-nowrap">
-                      <Badge :variant="eventMeta(row.event).variant">{{ eventMeta(row.event).label }}</Badge>
+                      <Badge :variant="rowMeta(row).variant">{{ rowMeta(row).label }}</Badge>
                     </TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ formatDuration(row.duration_seconds) }}
@@ -319,16 +356,24 @@ watch(compact, (isCompact) => {
       <RowDetailDialog
         v-model:open="detailOpen"
         :title="detailRow ? detailRow.member_name : ''"
-        :subtitle="detailRow ? eventMeta(detailRow.event).label : ''"
+        :subtitle="detailRow ? rowMeta(detailRow).label : ''"
       >
         <template v-if="detailRow">
-          <DetailItem label="시각">
+          <template v-if="detailRow.kind === 'session'">
+            <DetailItem label="로그인">
+              <span class="font-mono">{{ formatWhenFull(detailRow.started_at) }}</span>
+            </DetailItem>
+            <DetailItem label="로그아웃">
+              <span class="font-mono">{{ formatWhenFull(detailRow.ended_at) }}</span>
+            </DetailItem>
+          </template>
+          <DetailItem v-else label="시각">
             <span class="font-mono">{{ formatWhenFull(detailRow.occurred_at) }}</span>
           </DetailItem>
           <DetailItem label="구분">
-            <Badge :variant="eventMeta(detailRow.event).variant">{{ eventMeta(detailRow.event).label }}</Badge>
+            <Badge :variant="rowMeta(detailRow).variant">{{ rowMeta(detailRow).label }}</Badge>
           </DetailItem>
-          <DetailItem label="접속 시간">
+          <DetailItem v-if="detailRow.kind === 'session'" label="접속 시간">
             <span class="font-mono">{{ formatDuration(detailRow.duration_seconds) }}</span>
           </DetailItem>
           <DetailItem v-if="detailRow.actor_name" label="처리한 관리자">{{ detailRow.actor_name }}</DetailItem>
