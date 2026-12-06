@@ -44,13 +44,13 @@ interface Row {
   status: string;
   /** 휴면 개시 연월 (없으면 null). 휴면 뱃지에 쓴다. */
   dormant_from?: string | null;
-  /** 인간미 보정 (정수 -2~+2, 미입력 null). handicap_humanity 에서 가져온다. */
+  /** 인간미 보정 (정수 -5~+5, 미입력 null). handicap_humanity 에서 가져온다. */
   humanity?: number | null;
 }
 
 // 인간미 보정 범위. 서버(handicap_humanity CHECK · save_handicap_humanity)도 같은 범위로 다시 검증한다.
-const HUMANITY_MIN = -2;
-const HUMANITY_MAX = 2;
+const HUMANITY_MIN = -5;
+const HUMANITY_MAX = 5;
 
 const YEAR = 2027;
 const COMPARE_YEAR = 2025;
@@ -364,7 +364,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 왼쪽에 빈 칸을 남기지 않는다. -->
       <div class="pp-head-row">
         <ul class="pp-legend">
-          <li><strong>27년 제안</strong> = 27년 기준 + 인간미. 인간미는 관리자가 −2 ~ +2 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
+          <li><strong>27년 제안</strong> = 27년 기준 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
           <li><span class="pp-up">빨강 인상</span> = 타수를 더 받는 쪽(유리), <span class="pp-down">파랑 인하</span> = 타수를 덜 받는 쪽</li>
           <li><strong>한도 적용</strong> 증감 한도에 걸림 · <strong>표본 부족</strong> 가중 라운드 3.00 미만 · <strong>휴면</strong> 복귀 전 참고값</li>
         </ul>
@@ -377,7 +377,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               {{ saving ? '저장 중…' : `저장${changed.length ? ` (${changed.length}건)` : ''}` }}
             </Button>
             <Button variant="outline" size="xs" class="h-8 px-2 text-xs" :disabled="saving" @click="cancelEdit">취소</Button>
-            <span v-if="hasInvalid" class="pp-edit-msg pp-up" role="alert">인간미는 −2 ~ +2 사이 정수만 입력 가능</span>
+            <span v-if="hasInvalid" class="pp-edit-msg pp-up" role="alert">인간미는 −5 ~ +5 사이 정수만 입력 가능</span>
           </template>
         </div>
       </div>

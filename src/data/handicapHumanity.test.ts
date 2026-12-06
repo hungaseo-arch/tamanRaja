@@ -1,14 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// 인간미 보정(-2 ~ +2)의 서버·화면 규칙이 서로 어긋나지 않는지 정적으로 점검한다.
+// 인간미 보정(-5 ~ +5)의 서버·화면 규칙이 서로 어긋나지 않는지 정적으로 점검한다.
 const sql = readFileSync('supabase/migrations/20261120000100_p13_handicap_humanity.sql', 'utf-8');
 const vue = readFileSync('src/components/HandicapResultsTable.vue', 'utf-8');
 const code = sql.replace(/--.*$/gm, '');
+// 범위는 p17 에서 ±5 로 넓혔다. 범위 점검은 최신 정의를 본다.
+const sql17 = readFileSync('supabase/migrations/20261206000200_p17_handicap_humanity_range5.sql', 'utf-8');
+const code17 = sql17.replace(/--.*$/gm, '');
 
 describe('인간미 마이그레이션', () => {
-  it('테이블이 -2 ~ 2 정수만 허용한다', () => {
-    expect(code).toMatch(/adj\s+smallint\s+not null check \(adj between -2 and 2\)/);
+  it('테이블이 -5 ~ 5 정수만 허용한다 (p17)', () => {
+    expect(code).toMatch(/adj\s+smallint\s+not null/);
+    expect(code17).toMatch(/add constraint handicap_humanity_adj_check check \(adj between -5 and 5\)/);
   });
   it('쓰기 정책 없이 SELECT 정책만 둔다 (로그인 회원만)', () => {
     expect(code).toMatch(/create policy handicap_humanity_read[\s\S]*?for select[\s\S]*?app\.current_member_id\(\) is not null/);
@@ -19,15 +23,20 @@ describe('인간미 마이그레이션', () => {
     const fn = code.slice(code.indexOf('create or replace function public.save_handicap_humanity'));
     expect(fn).toMatch(/security definer/);
     expect(fn.indexOf('app.require_admin()')).toBeGreaterThan(-1);
-    expect(fn).toMatch(/v_adj <> trunc\(v_adj\) or v_adj < -2 or v_adj > 2/);
+    expect(fn).toMatch(/v_adj <> trunc\(v_adj\)/);
     expect(code).toMatch(/revoke all on function public\.save_handicap_humanity/);
+    const fn17 = code17.slice(code17.indexOf('create or replace function public.save_handicap_humanity'));
+    expect(fn17).toMatch(/security definer/);
+    expect(fn17.indexOf('app.require_admin()')).toBeGreaterThan(-1);
+    expect(fn17).toMatch(/v_adj <> trunc\(v_adj\) or v_adj < -5 or v_adj > 5/);
+    expect(code17).toMatch(/revoke all on function public\.save_handicap_humanity/);
   });
 });
 
 describe('인간미 화면', () => {
   it('화면 범위가 서버와 같다', () => {
-    expect(vue).toMatch(/HUMANITY_MIN = -2;/);
-    expect(vue).toMatch(/HUMANITY_MAX = 2;/);
+    expect(vue).toMatch(/HUMANITY_MIN = -5;/);
+    expect(vue).toMatch(/HUMANITY_MAX = 5;/);
   });
   it('2027 제안은 저장하지 않고 기준 + 인간미로 계산한다', () => {
     expect(vue).toMatch(/return r\.std_hc \+ \(humanityOf\(r\) \?\? 0\);/);

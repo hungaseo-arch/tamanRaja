@@ -51,7 +51,7 @@ describe('글자 크기', () => {
 describe('핸디 정책 F2 보강', () => {
   it('결과 표는 제안·인간미·색·배지 뜻을 표 위 범례로 설명한다', () => {
     expect(table).toContain('class="pp-legend"');
-    expect(table).toContain('인간미는 관리자가 −2 ~ +2 정수로 가감하는 보정값');
+    expect(table).toContain('인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값');
   });
   it('모바일 표는 숨은 증감을 2027 기준 칸 캡션으로 합친다', () => {
     expect(table).toMatch(/class="pp-sm-cap"[\s\S]*deltaLabel\(r\.final_delta\)/);

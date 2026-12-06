@@ -30,7 +30,7 @@ web
 ## Capabilities and Constraints
 
 - 화면: 월간 기록, 연간 랭킹, 나의 기록(연도별 기준핸디 추이 포함), 참석 확인, 핸디 정책(산정결과 표·인쇄용 근거), 관리자 로그·회원 관리.
-- 용어 고정: 기준핸디, 인간미(−2~+2 정수), Net, 가중평균 오버파, 시상(Winner·Medalist·Host).
+- 용어 고정: 기준핸디, 인간미(−5~+5 정수), Net, 가중평균 오버파, 시상(Winner·Medalist·Host).
 - 쓰기는 관리자 RPC로만 가능함. 운영 DB 기록은 임의 수정 금지.
 - 열람 범위(로그인 한정 vs 공개)는 미결정.
 - 스택: Vue 3 + TypeScript + Tailwind v4 + Supabase. 기존 구현이 답을 이미 가지고 있음.
