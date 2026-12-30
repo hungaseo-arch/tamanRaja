@@ -55,6 +55,21 @@ jobs:
           # 접속 문자열이 틀리면 libpq 오류에 그 조각(호스트·사용자·비밀번호 일부)이 찍힐 수 있다.
           # 공개 저장소 로그라 원문 stderr 는 내보내지 않고 원인 분류만 출력한다.
           errf="$RUNNER_TEMP/pg.err"
+          # 접속 문자열 조각을 GitHub 마스킹에 등록하고, 오류 출력에서도 직접 지운다.
+          rest=${SUPABASE_DB_URL#*://}; userinfo=${rest%@*}; hostpart=${rest##*@}
+          db_user=${userinfo%%:*}; db_pass=${userinfo#*:}; db_host=${hostpart%%[:/?]*}
+          # 비밀번호에 @ 가 있으면 libpq 가 다른 자리에서 잘라 읽으므로 조각도 각각 가린다
+          IFS='@' read -r -a pieces <<< "$userinfo"
+          secrets=("$db_pass" "$db_user" "$db_host" "${pieces[@]}")
+          for v in "${secrets[@]}"; do [ ${#v} -ge 3 ] && echo "::add-mask::$v"; done
+          redact() {
+            local line
+            while IFS= read -r line; do
+              for v in "${secrets[@]}"; do [ ${#v} -ge 3 ] && line=${line//"$v"/***}; done
+              line=$(printf '%s' "$line" | sed -E 's/"[^"]*"/"***"/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g; s/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}/<ip6>/g; s/[A-Za-z0-9.-]+\.supabase\.(co|com)/<host>/g')
+              echo "  $line"
+            done
+          }
           db_fail() {
             local why='알 수 없는 DB 오류'
             if grep -qi 'password authentication failed' "$errf"; then why='비밀번호 불일치';
@@ -63,8 +78,13 @@ jobs:
             elif grep -qiE 'timeout|timed out|connection refused|network is unreachable' "$errf"; then why='연결 실패(정지·IPv6 직접 연결 주소 사용 여부 확인)';
             elif grep -qiE 'invalid (uri|connection option|integer)|missing "="' "$errf"; then why='접속 문자열 형식 오류(비밀번호 특수문자 퍼센트 인코딩 확인)';
             elif grep -qi 'server version' "$errf"; then why='pg_dump 버전이 서버보다 낮음';
+            elif grep -qi 'cannot assign requested address' "$errf"; then why='IPv6 직접 연결 주소 사용 — Session pooler URI 로 교체';
+            elif grep -qi 'permission denied' "$errf"; then why='권한 부족 — postgres 사용자 URI 인지 확인';
+            elif grep -qi 'ssl' "$errf"; then why='SSL 협상 오류';
             fi
-            echo "::error::$1 실패 — $why"; exit 1
+            echo "::error::$1 실패 — $why"
+            echo "오류 원문(접속 정보 가림):"; head -5 "$errf" | redact
+            exit 1
           }
           "$PG_BIN/pg_dump" "$SUPABASE_DB_URL" --schema=public --no-owner \
             --quote-all-identifiers 2>"$errf" | gzip -9 > "$out" || db_fail 'pg_dump'
