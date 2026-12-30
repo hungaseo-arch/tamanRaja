@@ -1,21 +1,32 @@
-# Supabase Free 플랜은 7일간 요청이 없으면 프로젝트를 일시정지한다.
-# 주 2회 익명 키로 가벼운 조회를 보내 활동을 유지한다.
-# RLS 상 세션 없는 요청은 빈 배열([])만 받으므로 데이터는 노출되지 않는다.
+# Supabase Free 플랜은 최근 1주일간 "사용자 DB 활동"이 부족하면 프로젝트를 일시정지한다.
+# 2026-12-21~24 사이, 빈 배열만 받는 핑(RLS 로 막힌 golf_courses 조회)만 있던 상태에서 정지됐다.
+# 그래서 실제 행을 읽는 login_members RPC(로그인 화면용, id·name 만 반환)를 매일 호출한다.
+#
+# 실패하면 "Supabase keepalive 실패" 이슈를 열어 저장소 소유자에게 알리고,
+# 다음 실행이 성공하면 그 이슈를 자동으로 닫는다.
+#
+# 주의: 공개 저장소는 60일간 커밋 등 활동이 없으면 GitHub 가 스케줄 워크플로를 자동으로 끈다.
+# 꺼지면 Actions 탭 → Supabase keepalive → "Enable workflow" 로 다시 켠다.
+# 확인: gh workflow list  (state 가 disabled_inactivity 이면 꺼진 상태)
 name: Supabase keepalive
 
 on:
   schedule:
-    - cron: '0 0 * * 1,4' # 월·목 00:00 UTC (자카르타 07:00)
+    - cron: '17 0 * * *' # 매일 00:17 UTC (자카르타 07:17). 정각은 GitHub 혼잡으로 지연·누락이 잦다.
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  issues: write
+
+env:
+  ISSUE_TITLE: 'Supabase keepalive 실패'
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Ping Supabase REST
+      - name: Ping Supabase (real query)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -24,12 +35,49 @@ jobs:
             echo "::error::SUPABASE_URL / SUPABASE_ANON_KEY 시크릿이 설정되지 않았습니다."
             exit 1
           fi
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 10 \
-            "$SUPABASE_URL/rest/v1/golf_courses?select=id&limit=1" \
+          body=$(mktemp)
+          code=$(curl -sS -o "$body" -w '%{http_code}' --retry 3 --retry-delay 10 --retry-all-errors \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/login_members" \
             -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
-          echo "HTTP $code"
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}') || code="curl-failed"
+          rows=$(grep -o '"id"' "$body" | wc -l | tr -d ' ')
+          echo "HTTP $code, rows $rows"   # 회원 이름은 출력하지 않는다
           if [ "$code" != "200" ]; then
-            echo "::error::Supabase 응답 $code — 프로젝트가 일시정지되었는지 콘솔에서 확인하세요."
+            echo "::error::Supabase 응답 $code — 프로젝트가 일시정지되었는지 대시보드에서 확인하세요."
             exit 1
           fi
+          if [ "$rows" -eq 0 ]; then
+            echo "::error::응답은 200이지만 행이 0개 — 실제 DB 활동으로 잡히지 않을 수 있습니다. login_members 권한을 확인하세요."
+            exit 1
+          fi
+
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          num=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number -q '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "다시 실패: $RUN_URL"
+          else
+            gh issue create --title "$ISSUE_TITLE" --assignee "${{ github.repository_owner }}" --body "$(printf '%s\n' \
+              "keepalive 핑이 실패했습니다: $RUN_URL" \
+              "" \
+              "1. 모임 계정으로 Supabase 대시보드 → tamanRaja 프로젝트 상태 확인" \
+              "2. Paused 면 Restore project (Free 플랜은 정지 90일이 지나면 복구 불가)" \
+              "3. 복구 후 Actions 에서 Supabase keepalive 를 수동 실행 → 성공하면 이 이슈는 자동으로 닫힘")"
+          fi
+
+      - name: Close issue on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for num in $(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number -q '.[].number'); do
+            gh issue close "$num" --comment "keepalive 정상 복구 확인 — 자동 종료"
+          done
