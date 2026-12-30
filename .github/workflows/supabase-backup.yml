@@ -1,13 +1,13 @@
 # Supabase Free 플랜은 대시보드 백업이 없다. 매일 public 스키마 전체(구조+데이터+RLS)를
-# pg_dump 로 떠서 구글 드라이브 "tamanRaja-백업" 폴더에 올리고, 90일 지난 파일은 지운다.
+# Supabase CLI 로 떠서 구글 드라이브 "tamanRaja-백업" 폴더에 올리고, 90일 지난 파일은 지운다.
 #
 # 공개 저장소라 덤프를 Actions 아티팩트나 로그에 남기지 않는다(회원 이름·PIN 해시 포함).
 # 실패하면 "Supabase 백업 실패" 이슈를 열고, 다음 성공 때 자동으로 닫는다.
 #
 # 필요한 시크릿 (등록·복원 방법은 README "백업·복원")
-#   SUPABASE_DB_URL : 대시보드 Connect → Session pooler 접속 문자열(비밀번호 포함)
-#                     직접 연결(db.<ref>.supabase.co)은 IPv6 전용이라 Actions 에서 안 붙는다.
-#   RCLONE_CONF     : rclone 구글 드라이브 설정 파일 내용(원격 이름 tamanraja-gdrive)
+#   SUPABASE_ACCESS_TOKEN : 모임 계정(프로젝트 소유 조직 멤버)의 Supabase 개인 액세스 토큰.
+#                           DB 비밀번호 없이 CLI 가 임시 로그인 역할을 받아 pg_dump 한다.
+#   RCLONE_CONF           : rclone 구글 드라이브 설정 파일 내용(원격 이름 tamanraja-gdrive)
 name: Supabase backup
 
 on:
@@ -24,95 +24,73 @@ concurrency:
 
 env:
   ISSUE_TITLE: 'Supabase 백업 실패'
+  PROJECT_REF: 'kixozxisuxcajsbldjul'
   REMOTE: 'tamanraja-gdrive:tamanRaja-백업'
   KEEP_DAYS: '90'
 
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Install pg_dump 17, rclone
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Install rclone
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-common rclone >/dev/null
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
-          echo "PG_BIN=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
-          /usr/lib/postgresql/17/bin/pg_dump --version
+          sudo apt-get install -y -qq rclone >/dev/null
+          supabase --version
           rclone version | head -1
 
       - name: Dump public schema
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "::error::SUPABASE_DB_URL 시크릿이 없습니다."; exit 1
-          fi
-          # 붙여넣을 때 섞이기 쉬운 앞뒤 공백·따옴표를 걷어내고 URI 형식인지 본다(값은 출력하지 않는다)
-          SUPABASE_DB_URL=$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+$//")
-          if [[ ! "$SUPABASE_DB_URL" =~ ^postgres(ql)?://[^@]+:.+@[^@/]+(:[0-9]+)?/ ]]; then
-            echo "::error::SUPABASE_DB_URL 형식 오류(길이 ${#SUPABASE_DB_URL}자) — postgresql://postgres.<ref>:<비밀번호>@<pooler 호스트>:5432/postgres 전체를 등록하세요."
-            exit 1
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN 시크릿이 없습니다."; exit 1
           fi
           stamp=$(TZ=Asia/Jakarta date +%Y-%m-%d_%H%M)
           out="$RUNNER_TEMP/tamanRaja_${stamp}.sql.gz"
-          # 접속 문자열이 틀리면 libpq 오류에 그 조각(호스트·사용자·비밀번호 일부)이 찍힐 수 있다.
-          # 공개 저장소 로그라 원문 stderr 는 내보내지 않고 원인 분류만 출력한다.
-          errf="$RUNNER_TEMP/pg.err"
-          # 접속 문자열 조각을 GitHub 마스킹에 등록하고, 오류 출력에서도 직접 지운다.
-          rest=${SUPABASE_DB_URL#*://}; userinfo=${rest%@*}; hostpart=${rest##*@}
-          db_user=${userinfo%%:*}; db_pass=${userinfo#*:}; db_host=${hostpart%%[:/?]*}
-          # 비밀번호에 @ 가 있으면 libpq 가 다른 자리에서 잘라 읽으므로 조각도 각각 가린다
-          IFS='@' read -r -a pieces <<< "$userinfo"
-          secrets=("$db_pass" "$db_user" "$db_host" "${pieces[@]}")
-          for v in "${secrets[@]}"; do [ ${#v} -ge 3 ] && echo "::add-mask::$v"; done
-          redact() {
-            local line
-            while IFS= read -r line; do
-              for v in "${secrets[@]}"; do [ ${#v} -ge 3 ] && line=${line//"$v"/***}; done
-              line=$(printf '%s' "$line" | sed -E 's/"[^"]*"/"***"/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g; s/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}/<ip6>/g; s/[A-Za-z0-9.-]+\.supabase\.(co|com)/<host>/g')
-              echo "  $line"
-            done
-          }
-          db_fail() {
-            local why='알 수 없는 DB 오류'
-            if grep -qi 'password authentication failed' "$errf"; then why='비밀번호 불일치';
-            elif grep -qiE 'tenant(/| or )user .*not found|role .* does not exist' "$errf"; then why='pooler 호스트(aws-0/aws-1) 또는 사용자(postgres.<ref>) 불일치';
-            elif grep -qiE 'could not translate host|name or service not known' "$errf"; then why='호스트 주소 오류 또는 프로젝트 정지';
-            elif grep -qiE 'timeout|timed out|connection refused|network is unreachable' "$errf"; then why='연결 실패(정지·IPv6 직접 연결 주소 사용 여부 확인)';
-            elif grep -qiE 'invalid (uri|connection option|integer)|missing "="' "$errf"; then why='접속 문자열 형식 오류(비밀번호 특수문자 퍼센트 인코딩 확인)';
-            elif grep -qi 'server version' "$errf"; then why='pg_dump 버전이 서버보다 낮음';
-            elif grep -qi 'cannot assign requested address' "$errf"; then why='IPv6 직접 연결 주소 사용 — Session pooler URI 로 교체';
-            elif grep -qi 'permission denied' "$errf"; then why='권한 부족 — postgres 사용자 URI 인지 확인';
-            elif grep -qi 'ssl' "$errf"; then why='SSL 협상 오류';
-            fi
-            echo "::error::$1 실패 — $why"
-            echo "오류 원문(접속 정보 가림):"; head -5 "$errf" | redact
-            exit 1
-          }
-          "$PG_BIN/pg_dump" "$SUPABASE_DB_URL" --schema=public --no-owner \
-            --quote-all-identifiers 2>"$errf" | gzip -9 > "$out" || db_fail 'pg_dump'
+          schema="$RUNNER_TEMP/schema.sql"; data="$RUNNER_TEMP/data.sql"
+          cd "$RUNNER_TEMP" # 저장소 밖에서 실행(로컬 supabase/ 설정을 읽지 않게)
 
-          # 테이블별 행 수 — 숫자만 기록한다(내용은 출력하지 않는다)
-          "$PG_BIN/psql" "$SUPABASE_DB_URL" -X -A -t -F $'\t' -v ON_ERROR_STOP=1 -c "
-            select table_name,
-                   (xpath('/row/c/text()', query_to_xml(
-                     format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text
-              from information_schema.tables
-             where table_schema = 'public' and table_type = 'BASE TABLE'
-             order by 1" > "$RUNNER_TEMP/rows.tsv" 2>"$errf" || db_fail '행 수 조회'
-          { echo "backup: $(basename "$out")"; echo "size: $(stat -c %s "$out") bytes"; cat "$RUNNER_TEMP/rows.tsv"; } \
-            > "${out%.sql.gz}.rows.txt"
-          cat "${out%.sql.gz}.rows.txt"
+          # CLI 기본 덤프는 구조만, --data-only 는 데이터만 뜬다. 두 파일을 순서대로 이어 붙인다.
+          # --keep-comments: pg_dump 끝 표시("dump complete")를 남겨 잘림 여부를 검사한다.
+          supabase db dump --remote="$PROJECT_REF" --schema public --keep-comments -f "$schema" \
+            || { echo "::error::구조 덤프 실패 — 토큰 만료·권한, 프로젝트 정지 여부 확인"; exit 1; }
+          supabase db dump --remote="$PROJECT_REF" --schema public --keep-comments --data-only -f "$data" \
+            || { echo "::error::데이터 덤프 실패 — 토큰 만료·권한, 프로젝트 정지 여부 확인"; exit 1; }
 
           # 덤프가 비었거나 잘렸으면 실패로 본다
-          tables=$(gzip -dc "$out" | grep -c '^CREATE TABLE' || true)
-          tail_text=$(gzip -dc "$out" | tail -5)
-          if [ "$tables" -lt 3 ] || [[ "$tail_text" != *'PostgreSQL database dump complete'* ]]; then
-            echo "::error::덤프 검증 실패 (CREATE TABLE ${tables}개 또는 끝 표시 없음)"; exit 1
+          tables=$(grep -c '^CREATE TABLE' "$schema" || true)
+          for f in "$schema" "$data"; do
+            tail_text=$(tail -5 "$f")
+            if [[ "$tail_text" != *'dump complete'* ]]; then
+              echo "::error::덤프 검증 실패 ($(basename "$f") 끝 표시 없음)"; exit 1
+            fi
+          done
+          if [ "$tables" -lt 3 ]; then
+            echo "::error::덤프 검증 실패 (CREATE TABLE ${tables}개)"; exit 1
           fi
+          cat "$schema" "$data" | gzip -9 > "$out"
+
+          # 테이블별 행 수 — 관리 API 로 숫자만 조회한다(내용은 출력하지 않는다)
+          sql="select table_name as t,
+                      (xpath('/row/c/text()', query_to_xml(
+                        format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text as n
+                 from information_schema.tables
+                where table_schema = 'public' and table_type = 'BASE TABLE'
+                order by 1"
+          code=$(jq -n --arg q "$sql" '{query: $q}' | curl -sS -o "$RUNNER_TEMP/rows.json" -w '%{http_code}' \
+            -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data-binary @-)
+          [ "$code" = 200 ] || { echo "::error::행 수 조회 실패 (HTTP $code)"; exit 1; }
+          { echo "backup: $(basename "$out")"; echo "size: $(stat -c %s "$out") bytes"
+            jq -r '.[] | "\(.t)\t\(.n)"' "$RUNNER_TEMP/rows.json"; } > "${out%.sql.gz}.rows.txt"
+          cat "${out%.sql.gz}.rows.txt"
           echo "DUMP=$out" >> "$GITHUB_ENV"
 
       - name: Upload to Google Drive
@@ -134,7 +112,7 @@ jobs:
 
       - name: Remove local dump
         if: always()
-        run: rm -f "$RUNNER_TEMP"/tamanRaja_* "$RUNNER_TEMP/rclone.conf" "$RUNNER_TEMP/rows.tsv" "$RUNNER_TEMP/pg.err"
+        run: rm -f "$RUNNER_TEMP"/tamanRaja_* "$RUNNER_TEMP"/{rclone.conf,rows.json,schema.sql,data.sql}
 
       - name: Open issue on failure
         if: failure()
@@ -150,7 +128,7 @@ jobs:
             gh issue create --title "$ISSUE_TITLE" --assignee "${{ github.repository_owner }}" --body "$(printf '%s\n' \
               "구글 드라이브 백업이 실패했습니다: $RUN_URL" \
               "" \
-              "- 덤프 단계 실패: 프로젝트 정지 여부, SUPABASE_DB_URL(비밀번호 변경 여부) 확인" \
+              "- 덤프 단계 실패: 프로젝트 정지 여부, SUPABASE_ACCESS_TOKEN 만료·삭제 여부 확인" \
               "- 업로드 단계 실패: 구글 인증 만료 가능 → README '백업·복원'의 RCLONE_CONF 재등록" \
               "- 고친 뒤 Actions 에서 Supabase backup 수동 실행 → 성공하면 이 이슈는 자동으로 닫힘")"
           fi

@@ -357,14 +357,18 @@ Supabase Free 플랜은 대시보드 백업이 없어 GitHub Actions 두 개로 
 ### 시크릿 등록 (처음 한 번, 값은 화면·채팅에 붙이지 않는다)
 
 ```bash
-# 1) DB 접속 문자열: 모임 계정 대시보드 → Connect → "Session pooler" URI 복사
-#    ([YOUR-PASSWORD] 를 DB 비밀번호로 바꾼 뒤, 아래 명령 실행 후 붙여넣기)
-#    tamanRaja pooler 호스트는 aws-1-ap-southeast-1 (aws-0 이면 'tenant/user not found')
-#    비밀번호에 @ : / ? # % 가 있으면 퍼센트 인코딩(@→%40 등)하거나 영숫자 비밀번호로 재설정
-gh secret set SUPABASE_DB_URL
+# 1) Supabase 액세스 토큰: 모임 계정으로 로그인 → Account → Access Tokens
+#    (https://supabase.com/dashboard/account/tokens) → Generate new token
+#    이름 tamanRaja-backup, 만료 없음(또는 최대 기간). 아래 명령 실행 후 붙여넣기
+#    DB 비밀번호는 필요 없다. CLI 가 토큰으로 임시 로그인 역할을 받아 덤프한다.
+gh secret set SUPABASE_ACCESS_TOKEN
 
-# 2) 구글 드라이브: 브라우저 인증 창이 뜨면 백업을 받을 구글 계정으로 허용
+# 2) 구글 드라이브: rclone 공용 클라이언트는 구글 한도 초과(403 rate_limit_exceeded)가 잦다.
+#    Google Cloud 에서 Drive API 사용 설정 + OAuth 클라이언트(데스크톱 앱)를 만들고,
+#    동의 화면을 "프로덕션"으로 게시한다(테스트 상태면 토큰이 7일 뒤 만료).
+#    브라우저 인증 창이 뜨면 백업을 받을 구글 계정으로 허용
 rclone config create tamanraja-gdrive drive scope=drive.file \
+  client_id=<클라이언트 ID> client_secret=<클라이언트 보안 비밀> \
   --config ~/.config/rclone/tamanraja.conf
 gh secret set RCLONE_CONF < ~/.config/rclone/tamanraja.conf
 
@@ -373,7 +377,8 @@ gh workflow run supabase-backup.yml && gh run watch
 ```
 
 - `drive.file` 권한이라 rclone 이 만든 폴더·파일만 다룬다. 드라이브의 다른 파일은 보지 못한다.
-- DB 비밀번호를 바꾸면 1) 을, 구글 인증이 만료되면 2) 를 다시 한다.
+- 토큰을 지우거나 만료되면 1) 을, 구글 인증이 만료되면 2) 를 다시 한다.
+- 토큰은 모임 계정 전체 권한이다. 저장소 시크릿 외에는 보관하지 않는다.
 
 ### 복원
 
@@ -381,6 +386,7 @@ gh workflow run supabase-backup.yml && gh run watch
 
 ```bash
 gunzip -c tamanRaja_2027-01-01_0243.sql.gz | psql "<새 프로젝트 Session pooler URI>"
+# 파일 안은 구조(스키마) → 데이터 순서
 ```
 
 - `public` 스키마가 이미 있어 `CREATE SCHEMA` 오류 한 줄은 나올 수 있다. 무시해도 된다.
