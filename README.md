@@ -359,6 +359,7 @@ Supabase Free 플랜은 대시보드 백업이 없어 GitHub Actions 두 개로 
 ```bash
 # 1) DB 접속 문자열: 모임 계정 대시보드 → Connect → "Session pooler" URI 복사
 #    ([YOUR-PASSWORD] 를 DB 비밀번호로 바꾼 뒤, 아래 명령 실행 후 붙여넣기)
+#    비밀번호에 @ : / ? # % 가 있으면 퍼센트 인코딩(@→%40 등)하거나 영숫자 비밀번호로 재설정
 gh secret set SUPABASE_DB_URL
 
 # 2) 구글 드라이브: 브라우저 인증 창이 뜨면 백업을 받을 구글 계정으로 허용
