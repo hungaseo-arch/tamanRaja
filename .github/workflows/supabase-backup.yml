@@ -50,6 +50,12 @@ jobs:
           if [ -z "$SUPABASE_DB_URL" ]; then
             echo "::error::SUPABASE_DB_URL 시크릿이 없습니다."; exit 1
           fi
+          # 붙여넣을 때 섞이기 쉬운 앞뒤 공백·따옴표를 걷어내고 URI 형식인지 본다(값은 출력하지 않는다)
+          SUPABASE_DB_URL=$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+$//")
+          if [[ ! "$SUPABASE_DB_URL" =~ ^postgres(ql)?://[^@]+:.+@[^@/]+(:[0-9]+)?/ ]]; then
+            echo "::error::SUPABASE_DB_URL 형식 오류(길이 ${#SUPABASE_DB_URL}자) — postgresql://postgres.<ref>:<비밀번호>@<pooler 호스트>:5432/postgres 전체를 등록하세요."
+            exit 1
+          fi
           stamp=$(TZ=Asia/Jakarta date +%Y-%m-%d_%H%M)
           out="$RUNNER_TEMP/tamanRaja_${stamp}.sql.gz"
           # 접속 문자열이 틀리면 libpq 오류에 그 조각(호스트·사용자·비밀번호 일부)이 찍힐 수 있다.
