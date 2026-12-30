@@ -1,0 +1,126 @@
+# Supabase Free 플랜은 대시보드 백업이 없다. 매일 public 스키마 전체(구조+데이터+RLS)를
+# pg_dump 로 떠서 구글 드라이브 "tamanRaja-백업" 폴더에 올리고, 90일 지난 파일은 지운다.
+#
+# 공개 저장소라 덤프를 Actions 아티팩트나 로그에 남기지 않는다(회원 이름·PIN 해시 포함).
+# 실패하면 "Supabase 백업 실패" 이슈를 열고, 다음 성공 때 자동으로 닫는다.
+#
+# 필요한 시크릿 (등록·복원 방법은 README "백업·복원")
+#   SUPABASE_DB_URL : 대시보드 Connect → Session pooler 접속 문자열(비밀번호 포함)
+#                     직접 연결(db.<ref>.supabase.co)은 IPv6 전용이라 Actions 에서 안 붙는다.
+#   RCLONE_CONF     : rclone 구글 드라이브 설정 파일 내용(원격 이름 tamanraja-gdrive)
+name: Supabase backup
+
+on:
+  schedule:
+    - cron: '43 19 * * *' # 매일 19:43 UTC (자카르타 02:43)
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: supabase-backup
+  cancel-in-progress: false
+
+env:
+  ISSUE_TITLE: 'Supabase 백업 실패'
+  REMOTE: 'tamanraja-gdrive:tamanRaja-백업'
+  KEEP_DAYS: '90'
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install pg_dump 17, rclone
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common rclone >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          echo "PG_BIN=/usr/lib/postgresql/17/bin" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/17/bin/pg_dump --version
+          rclone version | head -1
+
+      - name: Dump public schema
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::SUPABASE_DB_URL 시크릿이 없습니다."; exit 1
+          fi
+          stamp=$(TZ=Asia/Jakarta date +%Y-%m-%d_%H%M)
+          out="$RUNNER_TEMP/tamanRaja_${stamp}.sql.gz"
+          "$PG_BIN/pg_dump" "$SUPABASE_DB_URL" --schema=public --no-owner \
+            --quote-all-identifiers | gzip -9 > "$out"
+
+          # 테이블별 행 수 — 숫자만 기록한다(내용은 출력하지 않는다)
+          "$PG_BIN/psql" "$SUPABASE_DB_URL" -X -A -t -F $'\t' -v ON_ERROR_STOP=1 -c "
+            select table_name,
+                   (xpath('/row/c/text()', query_to_xml(
+                     format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text
+              from information_schema.tables
+             where table_schema = 'public' and table_type = 'BASE TABLE'
+             order by 1" > "$RUNNER_TEMP/rows.tsv"
+          { echo "backup: $(basename "$out")"; echo "size: $(stat -c %s "$out") bytes"; cat "$RUNNER_TEMP/rows.tsv"; } \
+            > "${out%.sql.gz}.rows.txt"
+          cat "${out%.sql.gz}.rows.txt"
+
+          # 덤프가 비었거나 잘렸으면 실패로 본다
+          tables=$(gzip -dc "$out" | grep -c '^CREATE TABLE' || true)
+          tail_text=$(gzip -dc "$out" | tail -5)
+          if [ "$tables" -lt 3 ] || [[ "$tail_text" != *'PostgreSQL database dump complete'* ]]; then
+            echo "::error::덤프 검증 실패 (CREATE TABLE ${tables}개 또는 끝 표시 없음)"; exit 1
+          fi
+          echo "DUMP=$out" >> "$GITHUB_ENV"
+
+      - name: Upload to Google Drive
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RCLONE_CONF" ]; then
+            echo "::error::RCLONE_CONF 시크릿이 없습니다."; exit 1
+          fi
+          export RCLONE_CONFIG="$RUNNER_TEMP/rclone.conf"
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG"
+          rclone copy "$DUMP" "$REMOTE" --stats-one-line
+          rclone copy "${DUMP%.sql.gz}.rows.txt" "$REMOTE"
+          found=$(rclone lsf "$REMOTE" --include "$(basename "$DUMP")")
+          [ -n "$found" ] || { echo "::error::드라이브에서 업로드 파일을 찾지 못했습니다."; exit 1; }
+          rclone delete "$REMOTE" --min-age "${KEEP_DAYS}d"
+          echo "드라이브 보관 파일 수: $(rclone lsf "$REMOTE" --include '*.sql.gz' | wc -l)"
+
+      - name: Remove local dump
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/tamanRaja_* "$RUNNER_TEMP/rclone.conf" "$RUNNER_TEMP/rows.tsv"
+
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          num=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number -q '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "다시 실패: $RUN_URL"
+          else
+            gh issue create --title "$ISSUE_TITLE" --assignee "${{ github.repository_owner }}" --body "$(printf '%s\n' \
+              "구글 드라이브 백업이 실패했습니다: $RUN_URL" \
+              "" \
+              "- 덤프 단계 실패: 프로젝트 정지 여부, SUPABASE_DB_URL(비밀번호 변경 여부) 확인" \
+              "- 업로드 단계 실패: 구글 인증 만료 가능 → README '백업·복원'의 RCLONE_CONF 재등록" \
+              "- 고친 뒤 Actions 에서 Supabase backup 수동 실행 → 성공하면 이 이슈는 자동으로 닫힘")"
+          fi
+
+      - name: Close issue on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for num in $(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number -q '.[].number'); do
+            gh issue close "$num" --comment "백업 정상 복구 확인 — 자동 종료"
+          done

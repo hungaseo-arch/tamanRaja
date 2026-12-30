@@ -341,6 +341,51 @@ npm run deploy            # = npm run build && gh-pages -d dist
 
 ---
 
+## 백업·복원
+
+Supabase Free 플랜은 대시보드 백업이 없어 GitHub Actions 두 개로 대신한다.
+
+| 워크플로 | 주기 | 하는 일 |
+|---|---|---|
+| `supabase-keepalive.yml` | 매일 00:17 UTC | `login_members` 실조회로 일시정지 방지 |
+| `supabase-backup.yml` | 매일 19:43 UTC | `public` 스키마 전체 덤프 → 구글 드라이브 `tamanRaja-백업`, 90일 보관 |
+
+- 둘 다 실패하면 이슈(`Supabase keepalive 실패` / `Supabase 백업 실패`)가 열리고, 다음 성공 때 닫힌다.
+- 공개 저장소라 덤프는 아티팩트·로그에 남기지 않는다. 드라이브 폴더도 공유하지 않는다.
+- 드라이브에는 `tamanRaja_YYYY-MM-DD_HHMM.sql.gz`(덤프)와 `.rows.txt`(테이블별 행 수)가 쌓인다.
+
+### 시크릿 등록 (처음 한 번, 값은 화면·채팅에 붙이지 않는다)
+
+```bash
+# 1) DB 접속 문자열: 모임 계정 대시보드 → Connect → "Session pooler" URI 복사
+#    ([YOUR-PASSWORD] 를 DB 비밀번호로 바꾼 뒤, 아래 명령 실행 후 붙여넣기)
+gh secret set SUPABASE_DB_URL
+
+# 2) 구글 드라이브: 브라우저 인증 창이 뜨면 백업을 받을 구글 계정으로 허용
+rclone config create tamanraja-gdrive drive scope=drive.file \
+  --config ~/.config/rclone/tamanraja.conf
+gh secret set RCLONE_CONF < ~/.config/rclone/tamanraja.conf
+
+# 3) 확인
+gh workflow run supabase-backup.yml && gh run watch
+```
+
+- `drive.file` 권한이라 rclone 이 만든 폴더·파일만 다룬다. 드라이브의 다른 파일은 보지 못한다.
+- DB 비밀번호를 바꾸면 1) 을, 구글 인증이 만료되면 2) 를 다시 한다.
+
+### 복원
+
+새 Supabase 프로젝트(또는 비운 프로젝트)에 넣는다. 운영 DB 에 덮어쓰지 않는다.
+
+```bash
+gunzip -c tamanRaja_2027-01-01_0243.sql.gz | psql "<새 프로젝트 Session pooler URI>"
+```
+
+- `public` 스키마가 이미 있어 `CREATE SCHEMA` 오류 한 줄은 나올 수 있다. 무시해도 된다.
+- 복원 뒤 `.rows.txt` 의 행 수와 `select count(*)` 를 대조하고, `.env` 의 URL·키를 새 프로젝트로 바꾼다.
+
+---
+
 ## 알려진 제한
 
 - 골프장 이름은 자유 입력이라 표기가 갈릴 수 있다.
