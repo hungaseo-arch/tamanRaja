@@ -33,9 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: supabase/setup-cli@v1
+      # 토큰이 모임 계정 전체 권한이라 액션·CLI 모두 버전을 고정한다(갱신 시 검토 후 변경)
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
-          version: latest
+          version: 3.8.0
 
       - name: Install rclone
         run: |
