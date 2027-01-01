@@ -117,6 +117,9 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
 // 열어 둔 채 떠나지 않도록 로그아웃만은 열어 둔다.
 const mustChangePin = computed(() => isLoggedIn.value && currentMember.value?.mustChange === true);
 
+// 강제 PIN 변경 저장 중에는 로그아웃을 막는다. 저장 결과를 못 본 채 나가지 않게.
+const forcedPinSaving = ref(false);
+
 async function logoutFromPinChange(): Promise<void> {
   await logout();
   router.replace(ROUTE_PATHS.HOME);
@@ -210,16 +213,16 @@ onMounted(async () => {
       <DialogTitle class="mb-0">처음 쓰는 PIN 정하기</DialogTitle>
       <!-- 신규 회원·PIN 초기화 회원이 임시 PIN 으로 처음 들어왔을 때의 안내. -->
       <div class="rounded-md bg-muted px-3 py-2 text-sm space-y-1">
-        <p class="font-medium">임시 PIN 으로 로그인한 상태</p>
+        <p class="font-medium">임시 PIN으로 로그인한 상태</p>
         <ul class="list-disc pl-4 text-muted-foreground space-y-0.5">
           <li>임시 PIN은 관리자에게 받은 4자리</li>
           <li>본인만 아는 새 4자리로 변경 후 이용 가능</li>
           <li>PIN 분실 시 관리자에게 초기화 요청</li>
         </ul>
       </div>
-      <PinChangeForm old-label="임시 PIN" @changed="onForcedPinChanged" />
+      <PinChangeForm old-label="임시 PIN" @changed="onForcedPinChanged" @busy="(v: boolean) => (forcedPinSaving = v)" />
       <div class="border-t border-border pt-3">
-        <Button variant="ghost" size="sm" class="w-full" @click="logoutFromPinChange">
+        <Button variant="ghost" size="sm" class="w-full" :disabled="forcedPinSaving" @click="logoutFromPinChange">
           나중에 바꾸기 (로그아웃)
         </Button>
       </div>

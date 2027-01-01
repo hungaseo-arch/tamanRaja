@@ -101,18 +101,30 @@ export function describeLoginError(result: Exclude<LoginResult, { ok: true }>): 
         ? `PIN 불일치 (남은 시도 ${result.remainingAttempts}회)`
         : 'PIN 불일치';
     case 'network':
-      return '서버 연결 실패 · PIN 확인 전이라 시도 횟수 차감 없음 · 인터넷 연결 확인 후 다시 시도';
+      // 요청이 서버에 닿은 뒤 응답만 끊겼을 수도 있어 시도 횟수 차감 여부는 단정하지 않는다.
+      return '서버 연결 실패 · 인터넷 연결 확인 후 다시 시도';
     default:
       // 서버 원문(영문)은 화면에 내지 않는다. 사용자가 할 수 있는 일만 알린다.
       return '서버 오류로 로그인 실패 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의';
   }
 }
 
-/** PIN 변경 실패 사유를 사용자 문구로 옮긴다. */
-export function describeChangePinError(result: Exclude<ChangePinResult, { ok: true }>): string {
+/** PIN 변경 통신 실패 문구. 폼의 예외 처리와 함께 쓰는 한 벌. */
+export const CHANGE_PIN_NETWORK_MESSAGE = '서버 연결 실패 · PIN은 바뀌지 않음 · 인터넷 연결 확인 후 다시 시도';
+
+/**
+ * PIN 변경 실패 사유를 사용자 문구로 옮긴다.
+ * oldLabel : 기존 PIN 칸 이름. "임시 PIN" 으로 들어온 회원에게만 임시 PIN 안내를 붙인다.
+ */
+export function describeChangePinError(
+  result: Exclude<ChangePinResult, { ok: true }>,
+  oldLabel = '기존 PIN'
+): string {
   switch (result.reason) {
     case 'invalid':
-      return '기존 PIN 불일치 · 임시 PIN은 관리자에게 받은 4자리';
+      return oldLabel === '임시 PIN'
+        ? '임시 PIN 불일치 · 관리자에게 받은 4자리 확인'
+        : `${oldLabel} 불일치`;
     case 'same':
       return '새 PIN이 기존 PIN과 같음';
     case 'weak':
@@ -122,11 +134,11 @@ export function describeChangePinError(result: Exclude<ChangePinResult, { ok: tr
     case 'locked':
       return '로그인 일시 잠김 · 잠시 후 다시 시도';
     case 'unauthenticated':
-      return '세션 만료 · 다시 로그인 필요';
+      return '로그인 만료 · 다시 로그인 필요';
     case 'network':
-      return '서버 연결 실패 · PIN 은 바뀌지 않음 · 인터넷 연결 확인 후 다시 시도';
+      return CHANGE_PIN_NETWORK_MESSAGE;
     default:
-      return '서버 오류로 저장 실패 · PIN 은 바뀌지 않음 · 잠시 후 다시 시도';
+      return '서버 오류로 저장 실패 · PIN은 바뀌지 않음 · 잠시 후 다시 시도';
   }
 }
 

@@ -195,8 +195,10 @@ async function handleLogin(e: Event): Promise<void> {
     <Button type="submit" class="w-full" :disabled="submitting || membersUnavailable">
       {{ submitting ? '확인 중…' : '로그인' }}
     </Button>
-    <p class="text-sm text-muted-foreground text-center">
-      PIN 분실 시 관리자(서종환·조학영)에게 초기화 요청
-    </p>
+    <div class="text-sm text-muted-foreground text-center space-y-0.5">
+      <p>PIN 분실 시 관리자(서종환·조학영)에게 초기화 요청</p>
+      <!-- 휴면 회원은 명단에서 빠진다. 쉬다 돌아온 회원이 이름을 못 찾고 막히지 않게 -->
+      <p>명단에 이름이 없으면 휴면 상태 · 관리자에게 복귀 요청</p>
+    </div>
   </form>
 </template>

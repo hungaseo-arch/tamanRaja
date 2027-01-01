@@ -43,6 +43,8 @@ const loginForm = ref<InstanceType<typeof LoginForm> | null>(null);
 
 // PIN 변경 폼은 PinChangeForm 이 들고 있다. 창을 닫을 때 key 를 바꿔 입력값을 비운다.
 const pinFormKey = ref(0);
+// PIN 변경 저장 중에는 창을 닫지 않는다 (참석 저장과 같은 처리).
+const pinSaving = ref(false);
 
 const isOpen = computed({
   get: () => props.open,
@@ -81,7 +83,7 @@ async function handleLogout(): Promise<void> {
 </script>
 
 <template>
-  <Dialog v-model:open="isOpen" content-class="sm:max-w-sm" :close-on-outside="false" :busy="!!savingAttendance" :label="isLoggedIn ? '계정' : '로그인'">
+  <Dialog v-model:open="isOpen" content-class="sm:max-w-sm" :close-on-outside="false" :busy="!!savingAttendance || pinSaving" :label="isLoggedIn ? '계정' : '로그인'">
     <!-- 로그인 상태 → 이름 줄(로그아웃) + [참석 확인] / [PIN 변경]
          로그아웃은 탭 밖 이름 줄에 둔다. 창은 늘 참석 확인 탭으로 열리므로,
          PIN 변경 탭 안에 두면 로그아웃하려고 탭을 한 번 더 눌러야 했다. -->
@@ -117,7 +119,7 @@ async function handleLogout(): Promise<void> {
         </TabsContent>
 
         <TabsContent value="pin" class="pt-3">
-          <PinChangeForm :key="pinFormKey" />
+          <PinChangeForm :key="pinFormKey" @busy="(v: boolean) => (pinSaving = v)" />
         </TabsContent>
       </Tabs>
     </div>

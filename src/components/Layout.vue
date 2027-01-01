@@ -156,7 +156,7 @@ function isActive(path: string): boolean {
               variant="outline"
               size="sm"
               class="h-11 sm:h-11 gap-2 max-w-40 px-2.5"
-              :aria-label="`${currentMember.name} 님 · 참석 응답·PIN 변경·로그아웃`"
+              :aria-label="`${currentMember.name} 참석 응답 · 계정 창 열기(PIN 변경·로그아웃)`"
               @click="onLoginClick"
             >
               <User class="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />

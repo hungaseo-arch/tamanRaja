@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, useId } from 'vue';
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { AlertCircle, CheckCircle2 } from 'lucide-vue-next';
-import { describeChangePinError, useAuth } from '@/composables/useAuth';
+import { CHANGE_PIN_NETWORK_MESSAGE, describeChangePinError, useAuth } from '@/composables/useAuth';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Label from '@/components/ui/Label.vue';
@@ -19,7 +19,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), { oldLabel: '기존 PIN' });
-const emit = defineEmits<{ (e: 'changed'): void }>();
+const emit = defineEmits<{ (e: 'changed'): void; (e: 'busy', value: boolean): void }>();
 
 const { changePin } = useAuth();
 
@@ -29,6 +29,9 @@ const confirmPin = ref('');
 const error = ref('');
 const success = ref(false);
 const loading = ref(false);
+// 저장 중에는 감싼 창이 닫히지 않도록 알린다. 닫히면 결과를 못 본 채 PIN 만 바뀐다.
+watch(loading, (v) => emit('busy', v));
+onBeforeUnmount(() => emit('busy', false));
 
 type Field = 'old' | 'new' | 'confirm';
 const errorField = ref<Field | null>(null);
@@ -76,7 +79,7 @@ async function handleSubmit(e: Event): Promise<void> {
     return;
   }
   if (newPin.value !== confirmPin.value) {
-    await fail('confirm', '새 PIN 과 확인 PIN 이 다름');
+    await fail('confirm', '새 PIN과 확인 PIN이 다름');
     return;
   }
 
@@ -95,16 +98,16 @@ async function handleSubmit(e: Event): Promise<void> {
       // 서버에 닿지 못했거나 서버 오류면 입력 칸 잘못이 아니다. 칸을 빨갛게 하지 않고
       // 입력도 그대로 둔다.
       if (result.reason === 'network' || result.reason === 'error') {
-        error.value = describeChangePinError(result);
+        error.value = describeChangePinError(result, props.oldLabel);
         errorField.value = null;
         return;
       }
       const field: Field = result.reason === 'same' || result.reason === 'weak' ? 'new' : 'old';
-      await fail(field, describeChangePinError(result));
+      await fail(field, describeChangePinError(result, props.oldLabel));
     }
   } catch {
     // 서버에 닿지 못했다. PIN 은 바뀌지 않았으니 입력을 그대로 두고 다시 누르게 한다.
-    error.value = '네트워크 오류로 저장 실패 · PIN 은 바뀌지 않음 · 연결 확인 후 다시 시도';
+    error.value = CHANGE_PIN_NETWORK_MESSAGE;
     errorField.value = null;
   } finally {
     loading.value = false;
