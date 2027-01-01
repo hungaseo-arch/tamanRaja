@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { getMonthlyData, getAvailableMonths, getAttendanceMonth, getDefaultMonth, canAnswerAttendance, firstSaturday, GOLF_COURSES, MEETINGS, MEETING_RESULTS, loadData, dataError } from '@/data';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { getMonthlyData, getAvailableMonths, getAttendanceMonth, getDefaultMonth, canAnswerAttendance, firstSaturday, GOLF_COURSES, MEETINGS, MEETING_RESULTS, loadData, dataError, dataInitialized } from '@/data';
 import { useAuth } from '@/composables/useAuth';
 import { useToast } from '@/composables/useToast';
 import { supabase } from '@/lib/supabase';
@@ -15,8 +15,10 @@ import Dialog from '@/components/ui/Dialog.vue';
 import DialogTitle from '@/components/ui/DialogTitle.vue';
 import DialogFooter from '@/components/ui/DialogFooter.vue';
 import Button from '@/components/ui/Button.vue';
+import Alert from '@/components/ui/Alert.vue';
 
 const availableMonths = computed(() => getAvailableMonths());
+const { currentMember, isAdmin } = useAuth();
 
 const today = new Date();
 const currentYM = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
@@ -24,29 +26,71 @@ const currentYM = `${today.getFullYear()}-${String(today.getMonth() + 1).padStar
 const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
 const nextYM = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
+// 현재월·다음달은 미팅 없어도 선택 가능
+const SELECTABLE = new Set([currentYM, nextYM]);
+const existingMonths = computed(() => new Set(availableMonths.value.map((m) => m.year_month)));
+const isSelectable = (ym: string): boolean => existingMonths.value.has(ym) || SELECTABLE.has(ym);
+
+// ── 주소 ?month= 검증 ─────────────────────────────────────────────────────────
+// 단톡방에 붙인 주소의 오타('2027-1')나 모임이 없는 과거 달이 그대로 열리면, 모임 행이
+// 없는 달은 미래 달로 판정돼 관리자에게 편집 모드가 뜨고 저장 시 과거 달 모임이 새로
+// 생길 수 있다. 형식이 틀리면 바로 거절하고, 달의 존재 여부는 모임 목록이 온 뒤에 본다.
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+function isValidMonthQuery(m: string): boolean {
+  if (!MONTH_PATTERN.test(m)) return false;
+  return !dataInitialized.value || isSelectable(m);
+}
+
 // 기본은 이번 달이다. 모임 행은 보통 모임이 끝난 뒤에야 저장되므로, 행이 있는
 // 달을 기준으로 고르면 달이 바뀌어도 지난달에 머문다.
 const route = useRoute();
-const queryMonth = route.query.month as string | undefined;
+const router = useRouter();
+const { toast } = useToast();
+const rawQueryMonth = typeof route.query.month === 'string' ? route.query.month : undefined;
+const queryMonth = rawQueryMonth && isValidMonthQuery(rawQueryMonth) ? rawQueryMonth : undefined;
 // 참석 확인 대상 달. 이번 달 모임이 아직이면 이번 달, 끝났으면 다음 달.
 const attendanceYM = computed(() => getAttendanceMonth());
 // #/attendance 는 이 화면을 배경으로 쓰는 참석 확인 창이다. 뒤에 깔리는 표도
 // 확인 대상 달이어야 한다.
 // 평소 첫 화면은 이번 달이고, 이번 달 모임일 + 14일이 지나면 다음 달이다.
-const defaultMonth = queryMonth
-  ?? (route.path === ROUTE_PATHS.ATTENDANCE ? attendanceYM.value : getDefaultMonth());
+const fallbackMonth = (): string =>
+  route.path === ROUTE_PATHS.ATTENDANCE ? attendanceYM.value : getDefaultMonth();
+const defaultMonth = queryMonth ?? fallbackMonth();
 const selectedMonth = ref<string>(defaultMonth);
 
-const router = useRouter();
+// 주소의 달을 버리고 다른 달을 보여 줄 때 이유를 알린다. 주소도 보이는 달로 고친다.
+function rejectQueryMonth(m: string): void {
+  toast({
+    title: '없는 달',
+    description: `주소의 달(${m.slice(0, 20)}) 기록 없음 · ${formatYearMonth(selectedMonth.value)} 표시`,
+  });
+  if (route.path === ROUTE_PATHS.MONTHLY) {
+    void router.replace({ query: { ...route.query, month: selectedMonth.value } });
+  }
+}
+onMounted(() => {
+  if (rawQueryMonth && !queryMonth) rejectQueryMonth(rawQueryMonth);
+});
+// 모임 목록보다 주소가 먼저 온 경우. 목록이 온 뒤 없는 달이면 기본 달로 옮긴다.
+watch(dataInitialized, (ready) => {
+  if (!ready || !queryMonth || selectedMonth.value !== queryMonth || isSelectable(queryMonth)) return;
+  selectedMonth.value = fallbackMonth();
+  rejectQueryMonth(queryMonth);
+});
 
 // ── 저장하지 않은 입력 보호 ────────────────────────────────────────────────────
 // 표가 알려 주는 변경분 여부. 있는 채로 달이 바뀌면 입력값이 통째로 사라지므로
 // 달을 바꾸는 모든 길(월·연도 선택, 주소 ?month=, 참석 대상 달)이 requestMonth 를 지난다.
+// 다른 화면으로 가는 길(하단 탭·헤더 링크·뒤로 가기)은 onBeforeRouteLeave 가 같은 창으로 묻는다.
 const hasUnsaved = ref(false);
 const pendingMonth = ref<string | null>(null);
+const pendingRoute = ref<string | null>(null);
+let leaveApproved = false;
 const leaveOpen = ref(false);
 // 취소하면 올라 있던 select 가 고른 값을 그대로 보여 주므로, 번호를 올려 칸을 새로 그린다.
 const selectRevision = ref(0);
+
+const leaveTitle = computed(() => (pendingRoute.value ? '화면 이동 확인' : '달 이동 확인'));
 
 function requestMonth(ym: string): void {
   if (ym === selectedMonth.value) return;
@@ -60,8 +104,15 @@ function requestMonth(ym: string): void {
 
 function confirmLeave(): void {
   const ym = pendingMonth.value;
+  const to = pendingRoute.value;
   pendingMonth.value = null;
+  pendingRoute.value = null;
   leaveOpen.value = false;
+  if (to) {
+    leaveApproved = true;
+    void router.push(to).finally(() => { leaveApproved = false; });
+    return;
+  }
   if (ym) selectedMonth.value = ym;
 }
 
@@ -69,6 +120,7 @@ function confirmLeave(): void {
 // 주소와 화면이 어긋나지 않게 한다.
 function stayOnMonth(): void {
   pendingMonth.value = null;
+  pendingRoute.value = null;
   leaveOpen.value = false;
   selectRevision.value++;
   if (route.path === ROUTE_PATHS.MONTHLY && route.query.month !== selectedMonth.value) {
@@ -83,12 +135,24 @@ function warnBeforeUnload(e: BeforeUnloadEvent): void {
   e.returnValue = '';
 }
 onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload));
+
+// 앱 안에서 다른 화면으로 갈 때. #/monthly ↔ #/attendance 는 같은 화면이라 입력이
+// 남으므로 막지 않는다. 로그아웃(자동 로그아웃 포함)은 세션이 먼저 끊기므로 그대로 보낸다.
+onBeforeRouteLeave((to) => {
+  if (leaveApproved || !hasUnsaved.value || !currentMember.value) return true;
+  if (to.path === ROUTE_PATHS.MONTHLY || to.path === ROUTE_PATHS.ATTENDANCE) return true;
+  pendingRoute.value = to.fullPath;
+  leaveOpen.value = true;
+  return false;
+});
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload));
 
 // ?month= 와 고른 달은 양쪽으로 맞춘다 — 주소를 단톡방에 붙이면 같은 달이 열린다.
 // 참석 창(#/attendance)은 이 화면을 배경으로 빌려 쓸 뿐이라 주소를 건드리지 않는다.
 watch(() => route.query.month, (m) => {
-  if (m && typeof m === 'string') requestMonth(m);
+  if (!m || typeof m !== 'string' || m === selectedMonth.value) return;
+  if (isValidMonthQuery(m)) requestMonth(m);
+  else rejectQueryMonth(m);
 });
 // 링크로 바로 들어오면 모임 목록이 늦게 와서 대상 달이 바뀔 수 있다.
 watch(attendanceYM, (ym) => {
@@ -116,11 +180,6 @@ const selectedMeeting = computed(() =>
 );
 
 
-// 현재월·다음달은 미팅 없어도 선택 가능
-const SELECTABLE = new Set([currentYM, nextYM]);
-const existingMonths = computed(() => new Set(availableMonths.value.map((m) => m.year_month)));
-const isSelectable = (ym: string): boolean => existingMonths.value.has(ym) || SELECTABLE.has(ym);
-
 // 연도 → 월 2단 선택 (4-1). 연도는 기록이 있는 해와 고를 수 있는 달(이번 달·
 // 다음 달)이 속한 해. 고를 달이 하나도 없는 해는 넣지 않는다.
 const yearOptions = computed(() => {
@@ -142,7 +201,14 @@ const selectedYear = computed({
 const monthOptions = computed(() =>
   Array.from({ length: 12 }, (_, i) => {
     const ym = `${selectedYear.value}-${String(12 - i).padStart(2, '0')}`;
-    return { value: ym, label: `${12 - i}월`, disabled: !isSelectable(ym) };
+    // 고를 수 없는 달의 사유. 지난 달은 모임 기록이 없는 달이고, 다음 달 뒤는 아직 열리지 않은 달이다.
+    const disabled = !isSelectable(ym);
+    return {
+      value: ym,
+      label: `${12 - i}월`,
+      disabled,
+      disabledReason: disabled ? (ym < currentYM ? '기록 없음' : '예정') : undefined,
+    };
   })
 );
 
@@ -175,8 +241,6 @@ const isFutureMonth = computed(() => {
   return !hasScores;
 });
 
-const { currentMember, isAdmin } = useAuth();
-const { toast } = useToast();
 
 // 참석 창(App.vue, #/attendance)은 본인 참석만 바꾼다. 아직 답할 수 있는 달
 // (확인 대상 달과 그 뒤)을 볼 때 본인 줄의 이름·참석 칸을 그 창으로 잇고,
@@ -276,6 +340,29 @@ function clearSaveError(): void {
 const saveState = ref<'idle' | 'saving' | 'error'>('idle');
 watch(selectedMonth, clearSaveError);
 
+// save_meeting_results 가 돌려주는 거절 사유(서버 문장)를 개조식 + 다음 행동으로 바꾼다.
+// 서버 문구가 바뀌어 맞는 규칙이 없으면 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
+// 입력값이 남아 있다는 복구 경로는 표 하단 저장 줄이 따로 적는다.
+const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string }[] = [
+  { pattern: /경기일을 입력/, text: () => '경기일 없음 · 모임 날짜 입력 후 다시 저장' },
+  { pattern: /저장할 권한이 없습니다/, text: () => '저장 권한 없음(관리자·전월 Host 한정) · 다시 로그인 후 시도' },
+  { pattern: /스코어는 (-?\d+)~(-?\d+) 사이의 정수여야 합니다\s*[—-]\s*(.+)$/, text: (m) => `스코어 범위 오류(${m[1]}~${m[2]} 정수) · 확인할 회원 ${m[3].trim()}` },
+  { pattern: /당월 핸디가 없는 회원이 있어 저장할 수 없습니다\s*[—-]\s*([^.]+)/, text: (m) => `당월 핸디 없는 회원(${m[1].trim()}) · 직전 달 결과 저장 후 다시 저장` },
+  { pattern: /Host 는 한 명만/, text: () => 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장' },
+  { pattern: /Host 지정이 결과 표와 맞지 않습니다/, text: () => 'Host 지정이 최신 기록과 다름 · 새로고침 후 다시 입력' },
+  { pattern: /회원 행이 비었거나/, text: () => '회원 목록이 최신과 다름 · 새로고침 후 다시 입력' },
+  { pattern: /조는 1등조·2등조/, text: () => '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장' },
+  { pattern: /시상은 Winner·Medalist·Host/, text: () => '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장' },
+];
+function describeSaveError(err: unknown): string {
+  const text = describeError(err, '저장 실패');
+  for (const rule of SAVE_ERROR_RULES) {
+    const m = text.match(rule.pattern);
+    if (m) return rule.text(m);
+  }
+  return text;
+}
+
 async function handleSaveMonth(payload: SavePayload): Promise<void> {
   if (saveState.value === 'saving') return;
   saveError.value = null;
@@ -325,68 +412,70 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
     if (noteFailed) {
       toast({ title: '수정 사유 기록 실패', description: '결과는 저장 완료 · 사유는 관리자가 따로 기록 필요', variant: 'destructive' });
     }
+    // 서버 규칙(참석 또는 스코어 있음 = 참석)대로 센다. 전체 회원 행 수를 적으면 참석자 수로 읽힌다.
+    const attendedCount = rows.filter((r) => r.attended || r.score.trim() !== '').length;
+    const scoredCount = rows.filter((r) => r.score.trim() !== '').length;
     toast({
       title: '저장 완료',
-      description: `${formatYearMonth(selectedMonth.value)} 기록 ${res.saved ?? rows.length}건`,
+      description: `${formatYearMonth(selectedMonth.value)} 참석 ${attendedCount}명 · 스코어 ${scoredCount}명`,
     });
   } catch (err) {
     // 인라인 문구는 남겨 둔다 — 토스트는 몇 초 뒤 사라지는데, 저장에 실패했다는
     // 사실은 다시 저장할 때까지 화면에 남아 있어야 한다.
-    saveError.value = describeError(err, '저장 실패');
+    saveError.value = describeSaveError(err);
     saveState.value = 'error';
-    toast({ title: '저장 실패', description: saveError.value, variant: 'destructive' });
+    toast({ title: '저장 실패', description: `${saveError.value} · 입력값 유지`, variant: 'destructive' });
   }
 }
-
-
 </script>
 
 <template>
   <div class="w-full bg-background">
     <div class="container mx-auto px-4 py-2 max-w-5xl">
-        <div
-          v-if="reloadFailed"
-          role="alert"
-          class="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          <span class="min-w-0 flex-1">저장은 완료됨. 최신 기록을 불러오지 못해 표가 이전 값일 수 있음.</span>
-          <Button type="button" size="xs" variant="outline" :disabled="reloading" @click="retryReload">
-            {{ reloading ? '불러오는 중…' : '다시 불러오기' }}
-          </Button>
-        </div>
-        <MonthlyTable
-          :year-month="selectedMonth"
-          :monthly-data="monthlyData"
-          :meeting-date="effectiveMeetingDate"
-          :course-name="effectiveCourseName"
-          :is-manager="isManager"
-          :can-unlock="canUnlock"
-          :is-future-month="isFutureMonth"
-          :is-editable="isEditableMonth"
-          v-model:selected-month="monthModel"
-          v-model:selected-year="selectedYear"
-          :year-options="yearOptions"
-          :month-options="monthOptions"
-          v-model:manual-date="manualDate"
-          v-model:manual-course="manualCourse"
-          :save-state="saveState"
-          :save-error="saveError"
-          :attendance-member-id="attendanceMemberId"
-          :select-revision="selectRevision"
-          @dirty-change="hasUnsaved = $event"
-          @save="handleSaveMonth"
-          @clear-save-error="clearSaveError"
-          @open-attendance="openAttendance"
-        />
-      
-      <!-- 저장하지 않은 입력이 있는 채로 달을 바꾸려 할 때 -->
-      <Dialog :open="leaveOpen" label="달 이동 확인" content-class="sm:max-w-sm" @update:open="(v: boolean) => { if (!v && pendingMonth) stayOnMonth(); }">
+      <!-- 저장은 끝났고 재조회만 실패한 상태라 오류가 아니라 주의다. 오류색이면 저장 실패로 읽힌다. -->
+      <Alert
+        v-if="reloadFailed"
+        class="mb-3 flex flex-wrap items-center gap-2 rounded-md border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
+      >
+        <span class="min-w-0 flex-1">저장 완료 · 최신 기록 불러오기 실패로 표가 이전 값일 수 있음</span>
+        <Button type="button" size="xs" variant="outline" :disabled="reloading" @click="retryReload">
+          {{ reloading ? '불러오는 중…' : '다시 불러오기' }}
+        </Button>
+      </Alert>
+      <MonthlyTable
+        :year-month="selectedMonth"
+        :monthly-data="monthlyData"
+        :meeting-date="effectiveMeetingDate"
+        :course-name="effectiveCourseName"
+        :is-manager="isManager"
+        :can-unlock="canUnlock"
+        :is-future-month="isFutureMonth"
+        :is-editable="isEditableMonth"
+        v-model:selected-month="monthModel"
+        v-model:selected-year="selectedYear"
+        :year-options="yearOptions"
+        :month-options="monthOptions"
+        v-model:manual-date="manualDate"
+        v-model:manual-course="manualCourse"
+        :save-state="saveState"
+        :save-error="saveError"
+        :attendance-member-id="attendanceMemberId"
+        :select-revision="selectRevision"
+        @dirty-change="hasUnsaved = $event"
+        @save="handleSaveMonth"
+        @clear-save-error="clearSaveError"
+        @open-attendance="openAttendance"
+      />
+
+      <!-- 저장하지 않은 입력이 있는 채로 달을 바꾸거나 다른 화면으로 가려 할 때 -->
+      <Dialog :open="leaveOpen" :label="leaveTitle" content-class="sm:max-w-sm" @update:open="(v: boolean) => { if (!v && (pendingMonth || pendingRoute)) stayOnMonth(); }">
         <div class="space-y-3">
-          <DialogTitle class="mb-0">달 이동 확인</DialogTitle>
-          <p class="text-sm">저장하지 않은 입력 있음. 다른 달로 이동하면 입력한 내용 삭제</p>
+          <DialogTitle class="mb-0">{{ leaveTitle }}</DialogTitle>
+          <p v-if="pendingRoute" class="text-sm">저장하지 않은 입력 있음. 다른 화면으로 이동하면 입력한 내용 삭제</p>
+          <p v-else class="text-sm">저장하지 않은 입력 있음. 다른 달로 이동하면 입력한 내용 삭제</p>
           <p v-if="pendingMonth" class="text-sm text-muted-foreground">{{ formatYearMonth(selectedMonth) }} → {{ formatYearMonth(pendingMonth) }}</p>
           <DialogFooter>
-            <Button type="button" variant="outline" @click="stayOnMonth">이 달에 머물기</Button>
+            <Button type="button" variant="outline" @click="stayOnMonth">{{ pendingRoute ? '이 화면에 머물기' : '이 달에 머물기' }}</Button>
             <Button type="button" variant="destructive" @click="confirmLeave">입력 폐기하고 이동</Button>
           </DialogFooter>
         </div>

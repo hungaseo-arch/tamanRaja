@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import { Check, CircleCheck, CircleHelp, CircleX } from 'lucide-vue-next';
+import { CalendarDays, Check, CircleCheck, CircleHelp, CircleX } from 'lucide-vue-next';
 import { nextRovingIndex } from '@/components/ui/roving';
 import type { SessionMember } from '@/lib/session';
 import { formatValue, formatYearMonth } from '@/lib/format';
-import { resolveHandicap } from '@/data';
+import { GOLF_COURSES, MEETINGS, MONTHLY_HANDICAPS, firstSaturday, resolveHandicap } from '@/data';
 import Button from '@/components/ui/Button.vue';
 import DialogFooter from '@/components/ui/DialogFooter.vue';
 
@@ -61,19 +61,44 @@ function onRadioKeydown(e: KeyboardEvent): void {
   void nextTick(() => radioRefs.value[next]?.focus());
 }
 
-// 이전 달(현재달) 핸디캡 → 기준핸디 / 차월 핸디 표시
-const prevYM = computed(() => {
-  const [y, m] = props.yearMonth.split('-').map(Number);
-  const pm = m === 1 ? 12 : m - 1;
-  const py = m === 1 ? y - 1 : y;
-  return `${py}-${String(pm).padStart(2, '0')}`;
-});
-
 const monthLabel = computed(() => formatYearMonth(props.yearMonth));
 
-// 표와 같은 규칙을 쓴다 — 직전 달 스코어가 아직 안 들어왔으면 차월 핸디는
-// 정해지지 않은 것이라 '-' 로 나온다.
-const handicap = computed(() => resolveHandicap(props.member.id, prevYM.value));
+// ── 모임 날짜·골프장 ──────────────────────────────────────────────────────────
+// 참석 여부는 날짜와 장소를 보고 정한다. 계정 창에서 열면 뒤에 월간 표가 없어
+// 여기 말고는 알 길이 없다. 모임 행이 아직 없으면 첫째 주 토요일을 예정일로 적는다.
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+function shortDate(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00`);
+  if (isNaN(d.getTime())) return '';
+  return `${d.getMonth() + 1}월 ${d.getDate()}일(${WEEKDAYS[d.getDay()]})`;
+}
+// 응답 마감. 모임 날이 지나면(또는 결과가 저장되면) 참석 확인 대상이 다음 달로 넘어가
+// 이 달 응답은 바꿀 수 없다 (getAttendanceMonth·canAnswerAttendance). 날짜가 없으면 첫째 주 토요일 기준.
+const deadlineLine = computed(() => {
+  const meeting = MEETINGS.find((m) => m.year_month === props.yearMonth);
+  const date = shortDate(meeting?.meeting_date || firstSaturday(props.yearMonth));
+  return date ? `응답 변경 ${date} 모임 당일까지 · 이후 변경 불가` : '';
+});
+const meetingLine = computed(() => {
+  const meeting = MEETINGS.find((m) => m.year_month === props.yearMonth);
+  const date = meeting?.meeting_date ? shortDate(meeting.meeting_date) : '';
+  const course = meeting
+    ? GOLF_COURSES.find((c) => c.id === meeting.golf_course_id)?.name?.trim() ?? ''
+    : '';
+  const when = date || `${shortDate(firstSaturday(props.yearMonth))} 예정`;
+  return `${when} · ${course || '골프장 미정'}`;
+});
+
+// ── 핸디 ──────────────────────────────────────────────────────────────────────
+// 대상 달 기준으로 읽는다. 직전 달로 읽으면 1월 창에 지난해 기준핸디가 나와,
+// 새해 당월 핸디와 서로 다른 해의 값이 한 상자에 놓인다. 대상 달 행이 없으면
+// resolveHandicap 이 직전 행으로 채우므로, 1월에 그 경우면 지난해 값임을 적는다.
+const handicap = computed(() => resolveHandicap(props.member.id, props.yearMonth));
+const stdFromLastYear = computed(() =>
+  props.yearMonth.endsWith('-01')
+  && !MONTHLY_HANDICAPS.some((h) => h.member_id === props.member.id && h.year_month === props.yearMonth),
+);
+const targetYear = computed(() => Number(props.yearMonth.slice(0, 4)));
 
 // 저장 결과를 아는 쪽은 바깥이다. 여기서 미리 "저장 완료"를 띄우고 창을 닫으면
 // 서버가 거절해도 성공한 것처럼 보인다.
@@ -87,7 +112,13 @@ function handleSubmit(e: Event): void {
 <template>
   <form class="space-y-4" @submit="handleSubmit">
     <!-- 참석 / 미정 / 불참 선택 -->
-    <p class="text-lg font-bold text-center m-0">{{ monthLabel }} 모임에 참석하시나요?</p>
+    <div class="space-y-1 text-center">
+      <p class="text-lg font-bold m-0">{{ monthLabel }} 모임에 참석하시나요?</p>
+      <p class="m-0 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+        <CalendarDays class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{{ meetingLine }}</span>
+      </p>
+    </div>
     <div
       class="grid grid-cols-3 gap-2"
       role="radiogroup"
@@ -106,7 +137,7 @@ function handleSubmit(e: Event): void {
         :class="[
           attended === opt.value
             ? opt.value === true
-              ? 'border-primary bg-primary/10 text-primary font-semibold'
+              ? 'border-primary bg-primary/10 text-primary-strong font-semibold'
               : opt.value === null
                 ? 'border-warning-border bg-warning-surface text-warning font-semibold'
                 : 'border-destructive bg-destructive/10 text-destructive font-semibold'
@@ -121,7 +152,6 @@ function handleSubmit(e: Event): void {
         />
         <component :is="opt.icon" class="h-6 w-6" aria-hidden="true" />
         <div class="text-sm font-medium">{{ opt.label }}</div>
-        <span v-if="attended === opt.value" class="sr-only">선택됨</span>
       </button>
     </div>
 
@@ -129,14 +159,22 @@ function handleSubmit(e: Event): void {
     <div v-if="handicap" class="rounded-lg border border-border bg-muted/40 p-3">
       <div class="grid grid-cols-2 gap-4">
         <div class="text-center">
-          <div class="text-muted-foreground text-sm mb-1">기준핸디</div>
+          <div class="text-muted-foreground text-sm mb-1">
+            {{ stdFromLastYear ? `${targetYear - 1}년 기준핸디` : '기준핸디' }}
+          </div>
           <div class="font-mono font-bold text-xl">{{ formatValue(handicap.std_hc) }}</div>
         </div>
         <div class="text-center">
           <div class="text-muted-foreground text-sm mb-1">당월 핸디</div>
-          <div class="font-mono font-bold text-xl text-primary">{{ formatValue(handicap.next_hc) }}</div>
+          <!-- 표와 같은 무채색. 초록은 바로 위 '참석' 선택 상태의 색이다. -->
+          <div :class="handicap.app_hc === null ? 'text-base font-medium text-muted-foreground leading-7' : 'font-mono font-bold text-xl'">
+            {{ formatValue(handicap.app_hc, '산정 전') }}
+          </div>
         </div>
       </div>
+      <p v-if="stdFromLastYear" class="m-0 mt-2 text-sm text-muted-foreground text-center">
+        {{ targetYear }}년 기준핸디 산정 후 갱신
+      </p>
     </div>
     <div v-else class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground text-center">
       <p class="m-0">핸디 정보 없음</p>
@@ -144,6 +182,7 @@ function handleSubmit(e: Event): void {
     </div>
 
     <p v-if="!hasChoice" class="m-0 text-sm text-muted-foreground text-center">응답 전 · 하나 선택 필요</p>
+    <p v-if="deadlineLine" class="m-0 text-sm text-muted-foreground text-center">{{ deadlineLine }}</p>
 
     <DialogFooter>
       <Button type="button" variant="outline" :disabled="saving" @click="emit('cancel')">취소</Button>

@@ -9,9 +9,11 @@ const route = vi.hoisted(() => ({
   path: '/monthly',
   query: {} as Record<string, string>,
 }));
+const leaveGuard = vi.hoisted(() => ({ fn: null as null | ((to: { path: string; fullPath: string }) => unknown) }));
 vi.mock('vue-router', () => ({
   useRoute: () => route,
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  onBeforeRouteLeave: (fn: (to: { path: string; fullPath: string }) => unknown) => { leaveGuard.fn = fn; },
 }));
 vi.mock('@/composables/useAuth', async () => {
   const { ref } = await import('vue');
@@ -31,7 +33,7 @@ vi.mock('@/components/MonthlyTable.vue', async () => {
   };
 });
 
-import { MEETINGS, MEETING_RESULTS } from '@/data';
+import { MEETINGS, MEETING_RESULTS, dataInitialized } from '@/data';
 import { ROUTE_PATHS } from '@/lib';
 import type { Meeting } from '@/lib';
 import Monthly from './Monthly.vue';
@@ -52,6 +54,7 @@ describe('월간 기록 기본 달', () => {
     route.query = {};
     MEETINGS.splice(0);
     MEETING_RESULTS.splice(0);
+    dataInitialized.value = true;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -73,8 +76,32 @@ describe('월간 기록 기본 달', () => {
   });
 
   it('주소에 ?month= 가 있으면 그 달을 연다', async () => {
+    MEETINGS.push(meeting('m09', '2026-09', '2026-09-05'));
     route.query = { month: '2026-09' };
     expect(await openedMonth()).toBe('2026-09');
+  });
+
+  it('?month= 형식이 틀리면 기본 달을 연다', async () => {
+    route.query = { month: '2026-9' };
+    expect(await openedMonth()).toBe('2026-11');
+    route.query = { month: '2026-13' };
+    expect(await openedMonth()).toBe('2026-11');
+  });
+
+  it('?month= 가 모임 없는 과거 달이면 기본 달을 연다', async () => {
+    route.query = { month: '2025-03' };
+    expect(await openedMonth()).toBe('2026-11');
+  });
+
+  it('모임 목록이 오기 전에는 형식만 보고 주소의 달을 연다', async () => {
+    dataInitialized.value = false;
+    route.query = { month: '2025-03' };
+    expect(await openedMonth()).toBe('2025-03');
+  });
+
+  it('다른 화면 이동 가드는 변경분이 없으면 그대로 보낸다', async () => {
+    await openedMonth();
+    expect(leaveGuard.fn?.({ path: '/ranking', fullPath: '/ranking' })).toBe(true);
   });
 
   it('참석 창 배경은 참석 확인 대상 달을 연다', async () => {
