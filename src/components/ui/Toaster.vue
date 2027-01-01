@@ -10,7 +10,9 @@ const { toasts, dismiss, pause, resume } = useToast();
     <!-- 토스트는 화면 낭독기에 자동으로 읽히지 않는다. 컨테이너를 라이브 영역으로
          선언해 두면 안에 새 토스트가 들어올 때 읽어준다. 컨테이너 자체가 항상
          떠 있어야 하므로 v-if 로 감싸지 말 것 — 나중에 생긴 라이브 영역은
-         브라우저가 무시한다. (P2-1) -->
+         브라우저가 무시한다. (P2-1)
+         오류 토스트에 role=alert 를 따로 달지 않는다. 이 라이브 영역 안에
+         또 라이브 영역을 두면 같은 글을 두 번 읽는 낭독기가 있다. -->
     <div
       class="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] left-4 right-4 sm:left-auto lg:bottom-4 z-60 flex sm:w-full sm:max-w-sm flex-col gap-2"
       role="status"
@@ -28,24 +30,23 @@ const { toasts, dismiss, pause, resume } = useToast();
         <div
           v-for="t in toasts"
           :key="t.id"
-          :role="t.variant === 'destructive' ? 'alert' : undefined"
           @pointerenter="(e: PointerEvent) => e.pointerType === 'mouse' && pause(t.id)"
           @pointerleave="(e: PointerEvent) => e.pointerType === 'mouse' && resume(t.id)"
           @focusin="pause(t.id)"
           @focusout="resume(t.id)"
           :class="cn(
-            'pointer-events-auto rounded-md border p-4 shadow-md bg-background',
+            'pointer-events-auto rounded-md border border-border p-4 bg-background',
             t.variant === 'destructive' && 'border-destructive/50 bg-destructive text-destructive-foreground'
           )"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="space-y-1">
               <div v-if="t.title" class="text-sm font-semibold">{{ t.title }}</div>
-              <div v-if="t.description" class="text-sm opacity-90">{{ t.description }}</div>
+              <div v-if="t.description" class="text-sm">{{ t.description }}</div>
               <button
                 v-if="t.action"
                 type="button"
-                class="mt-2 min-h-9 rounded-md border border-current px-3 text-sm font-medium hover:bg-foreground/10"
+                class="mt-2 min-h-11 rounded-md border border-current px-3 text-sm font-medium hover:bg-foreground/10"
                 @click="t.action.onClick(); dismiss(t.id);"
               >
                 {{ t.action.label }}

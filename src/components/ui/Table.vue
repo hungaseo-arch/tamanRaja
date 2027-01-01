@@ -9,7 +9,12 @@ import { cn } from '@/lib/utils';
 // 바깥(페이지)이 맡고 이 상자는 아무것도 자르지 않는다 — 열 제목의 sticky 는
 // 가장 가까운 스크롤 상자를 기준으로 걸리므로, 표 위쪽 카드까지 함께 밀려
 // 올라가게 하려면 중간에 자르는 상자가 없어야 한다.
-interface Props { class?: string; caption?: string; scroll?: boolean }
+//
+// maxHeightClass: scroll 일 때 스크롤 상자 높이를 묶는 클래스(예: 'max-h-[calc(100dvh-13rem)]').
+// 기본은 없음 — 상자가 가로로만 밀리고 세로는 표 높이 그대로다. 그러면 세로 스크롤은 바깥이 맡아
+// 열 제목(sticky top)이 표와 함께 화면 밖으로 나간다. 높이를 묶으면 상자가 세로도 맡아 열 제목이
+// 상자 맨 위에 남는다. 월간 기록의 좁은 화면 편집 모드만 쓴다.
+interface Props { class?: string; caption?: string; scroll?: boolean; maxHeightClass?: string }
 const props = withDefaults(defineProps<Props>(), { scroll: true });
 
 // 오른쪽에 아직 가려진 열이 있는지. 좁은 화면에서 표만 옆으로 밀릴 때
@@ -44,7 +49,7 @@ useResizeObserver([scroller, tableEl], updateHint);
     <div
       ref="scroller"
       :class="props.scroll
-        ? 'w-full h-full overflow-auto focus-visible:outline-2 focus-visible:outline-ring'
+        ? cn('w-full h-full overflow-auto focus-visible:outline-2 focus-visible:outline-ring', props.maxHeightClass)
         : 'w-full'"
       :tabindex="props.scroll ? 0 : undefined"
       :role="props.scroll && props.caption ? 'region' : undefined"

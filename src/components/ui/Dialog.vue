@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onKeyStroke, useScrollLock } from '@vueuse/core';
-import { computed, nextTick, useTemplateRef, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch, watchEffect } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
+import { openDialogStack } from './dialogStack';
 
 /**
  * Dialog (Headless 모달)
@@ -27,9 +28,14 @@ interface Props {
    * 입력 칸이 든 창에 쓴다 — 스크롤하다 배경을 잘못 눌러 입력이 사라지는 것을 막는다.
    */
   closeOnOutside?: boolean;
+  /**
+   * true 인 동안(저장 중)은 닫기 버튼·Esc·바깥 클릭으로 닫히지 않는다.
+   * 저장 도중 창이 닫혀 결과를 못 보거나 입력이 사라지는 것을 막는다.
+   */
+  busy?: boolean;
 }
 
-const props = withDefaults(defineProps<Props>(), { dismissible: true, closeOnOutside: true });
+const props = withDefaults(defineProps<Props>(), { dismissible: true, closeOnOutside: true, busy: false });
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void;
@@ -47,12 +53,29 @@ watchEffect(() => {
   isLocked.value = isOpen.value;
 });
 
+// 창이 겹쳐 열리면 Esc 는 맨 위 창 하나만 닫는다.
+const openStack = openDialogStack;
+const selfKey = Symbol('dialog');
+watch(
+  isOpen,
+  (open) => {
+    const i = openStack.indexOf(selfKey);
+    if (open && i === -1) openStack.push(selfKey);
+    if (!open && i !== -1) openStack.splice(i, 1);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  const i = openStack.indexOf(selfKey);
+  if (i !== -1) openStack.splice(i, 1);
+});
+
 onKeyStroke('Escape', () => {
-  if (isOpen.value) close();
+  if (isOpen.value && openStack[openStack.length - 1] === selfKey) close();
 });
 
 function close(): void {
-  if (!props.dismissible) return;
+  if (!props.dismissible || props.busy) return;
   isOpen.value = false;
 }
 
@@ -66,6 +89,9 @@ const FOCUSABLE =
 
 // 열기 직전에 포커스가 있던 요소. 닫을 때 여기로 되돌린다.
 let lastFocused: HTMLElement | null = null;
+// 열 때의 주소. 닫힐 때 주소가 바뀌었으면(메뉴 선택으로 화면 이동) 초점 복귀를 건너뛴다.
+// 화면 이동 시 Layout 이 본문으로 옮긴 초점(낭독 위치 초기화)을 되돌리지 않기 위함.
+let openedAt = '';
 
 function focusables(): HTMLElement[] {
   const root = bodyRef.value;
@@ -77,12 +103,16 @@ function focusables(): HTMLElement[] {
 watch(isOpen, async (open) => {
   if (open) {
     lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openedAt = location.hash;
     await nextTick();
     // 첫 입력칸이 있으면 거기로, 없으면 모달 자신에게.
     const first = focusables().find((el) => el.tagName === 'INPUT' || el.tagName === 'SELECT');
     (first ?? focusables()[0] ?? bodyRef.value)?.focus();
   } else {
-    lastFocused?.focus();
+    // 창을 연 버튼이 그사이 사라졌으면(목록 갱신·화면 이동) 초점을 옮기지 않는다.
+    // 문서에서 떨어진 요소에 focus() 를 부르면 초점이 body 로 빠진다.
+    const moved = location.hash !== openedAt;
+    if (!moved && lastFocused?.isConnected) lastFocused.focus();
     lastFocused = null;
   }
 });
@@ -120,7 +150,7 @@ function onTab(e: KeyboardEvent): void {
     >
       <div
         v-if="isOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
         @click.self="props.closeOnOutside && close()"
       >
         <Transition
@@ -137,9 +167,10 @@ function onTab(e: KeyboardEvent): void {
             role="dialog"
             aria-modal="true"
             :aria-label="label"
+            :aria-busy="busy || undefined"
             tabindex="-1"
             :class="cn(
-              'relative w-full max-w-lg rounded-lg border bg-background p-4 sm:p-6 shadow-lg sm:max-w-md overflow-y-auto overscroll-contain max-h-[calc(100dvh-2rem)]',
+              'relative w-full max-w-lg rounded-lg border bg-background p-4 sm:p-6 sm:max-w-md overflow-y-auto overscroll-contain max-h-[calc(100dvh-2rem)]',
               contentClass
             )"
             @click.stop
@@ -149,7 +180,8 @@ function onTab(e: KeyboardEvent): void {
               v-if="dismissible"
               type="button"
               aria-label="닫기"
-              class="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              :disabled="busy"
+              class="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-30"
               @click="close"
             >
               <X class="h-4 w-4" />

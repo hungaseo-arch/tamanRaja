@@ -14,6 +14,9 @@ const tabsTrigger = read('components/ui/TabsTrigger.vue');
 const loginModal = read('components/LoginModal.vue');
 const attendance = read('components/AttendancePanel.vue');
 const monthlyTable = read('components/MonthlyTable.vue');
+const members = read('pages/AdminMembers.vue');
+const toaster = read('components/ui/Toaster.vue');
+const dropdown = read('components/ui/DropdownMenu.vue');
 
 describe('컨트롤 글자 크기', () => {
   it('Button xs 는 모든 폭에서 13px, Input·Select 는 모바일 16px(iOS 확대 방지)·sm 이상 14px/13px', () => {
@@ -55,9 +58,48 @@ describe('모달 구조', () => {
     expect(loginModal).toMatch(/flex items-center gap-3 pr-12/);
   });
 
+  it('계정 창 로그아웃은 모바일 44px(size sm), 두 번째 탭 이름은 내용과 같은 "PIN 변경"', () => {
+    expect(loginModal).toMatch(/<Button variant="outline" size="sm"[^>]*@click="handleLogout"/);
+    expect(loginModal).toContain('<TabsTrigger value="pin">PIN 변경</TabsTrigger>');
+    expect(loginModal).not.toContain('>계정</TabsTrigger>');
+  });
+
   it('참석 패널은 이모지 대신 아이콘, 12px 라벨 없음', () => {
     expect(attendance).not.toMatch(/✅|🤔|❌/);
     expect(attendance).not.toContain('text-xs');
     expect(attendance).toContain('<DialogFooter>');
+  });
+});
+
+describe('회원 관리 저장 창', () => {
+  it('저장 창은 모두 저장 중 닫힘을 막는다 (busy)', () => {
+    for (const flag of ['addSaving', 'roleSaving', 'dormantSaving', 'resetSaving', 'deleteSaving']) {
+      expect(members).toContain(`:busy="${flag}"`);
+    }
+  });
+
+  it('확인·입력 창은 모두 바깥 누르기로 닫히지 않는다 (삭제 창 포함)', () => {
+    const dialogs = [...members.matchAll(/<Dialog\b[\s\S]*?>/g)].map((m) => m[0]);
+    const confirmDialogs = dialogs.filter((d) => /:busy="(addSaving|roleSaving|dormantSaving|resetSaving|deleteSaving)"/.test(d));
+    expect(confirmDialogs).toHaveLength(5);
+    for (const d of confirmDialogs) expect(d).toContain(':close-on-outside="false"');
+  });
+
+  it('입력 창 두 개는 form 이라 Enter 로 제출된다', () => {
+    expect(members).toContain('@submit.prevent="submitAdd()"');
+    expect(members).toContain('@submit.prevent="submitDormant()"');
+  });
+});
+
+describe('떠 있는 요소', () => {
+  it('토스트·드롭다운은 그림자 대신 테두리, 토스트 안에 라이브 영역을 겹치지 않는다', () => {
+    expect(toaster).not.toMatch(/shadow-(md|lg)/);
+    expect(dropdown).not.toMatch(/shadow-(md|lg)/);
+    expect(toaster).not.toContain("'alert'");
+    expect(toaster).toContain('min-h-11');
+  });
+
+  it('막힌 메뉴 항목의 이유 문구는 흐리게 하지 않는다', () => {
+    expect(dropdown).not.toContain('disabled:opacity-50');
   });
 });

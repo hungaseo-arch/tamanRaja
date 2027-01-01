@@ -21,13 +21,21 @@ interface Props {
   readonly?: boolean;
   disabled?: boolean;
   required?: boolean;
+  /** 툴바에 놓일 때는 'xs'. Select·Button 의 size="xs" 와 높이·글자 크기가 같다. */
+  size?: 'default' | 'xs';
   class?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   modelValue: '',
   type: 'text',
+  size: 'default',
 });
+
+const SIZE_CLASS = {
+  default: 'h-11 px-3 py-2 text-base sm:text-sm sm:h-10',
+  xs: 'h-8 px-2.5 py-0 text-base sm:text-[13px] sm:h-7',
+} as const;
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void;
@@ -67,7 +75,8 @@ function onInput(event: Event): void {
     :disabled="disabled"
     :required="required"
     :class="cn(
-      'flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm sm:h-10 ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+      'flex w-full rounded-md border border-input bg-background ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+      SIZE_CLASS[props.size],
       ariaInvalid && 'border-destructive',
       props.class
     )"

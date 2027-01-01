@@ -8,6 +8,8 @@ interface Props {
   id?: string;
   disabled?: boolean;
   class?: string;
+  /** 보조 설명 문단의 id. 낭독기가 체크 상자와 함께 읽는다. */
+  describedBy?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), { modelValue: false });
@@ -30,6 +32,7 @@ function toggle(): void {
     type="button"
     role="checkbox"
     :aria-checked="checked"
+    :aria-describedby="describedBy"
     :disabled="disabled"
     :class="cn(
       'peer relative h-5 w-5 shrink-0 rounded-sm before:absolute before:-inset-3 sm:h-4 sm:w-4 sm:before:-inset-2.5 border border-primary ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',

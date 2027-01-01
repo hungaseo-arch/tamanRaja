@@ -12,12 +12,16 @@ colors:
   muted-foreground: "oklch(0.48 0.015 145)"
   accent: "oklch(0.88 0.03 145)"
   border: "oklch(0.88 0.015 145)"
+  input: "oklch(0.64 0.02 145)"
+  primary-strong: "oklch(0.45 0.14 145)"
   destructive: "oklch(0.55 0.22 25)"
   net-plus: "oklch(0.546 0.245 262.881)"
   net-minus: "oklch(0.553 0.195 38.402)"
   delta-up: "oklch(0.55 0.22 25)"
   delta-down: "oklch(0.546 0.245 262.881)"
   std-accent: "oklch(0.491 0.27 292.581)"
+  avg-score: "oklch(0.32 0.02 145)"
+  row-self: "oklch(0.97 0.025 145)"
 typography:
   body:
     fontFamily: "Noto Sans KR, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
@@ -29,12 +33,16 @@ typography:
     fontWeight: 700
   table:
     fontFamily: "Noto Sans KR, system-ui, sans-serif"
-    fontSize: "0.75rem"
+    fontSize: "0.875rem"
     fontWeight: 400
   numeric:
     fontFamily: "JetBrains Mono, Courier New, monospace"
-    fontSize: "0.75rem"
+    fontSize: "0.875rem"
     fontWeight: 500
+  caption:
+    fontFamily: "Noto Sans KR, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
 rounded:
   sm: "4px"
   md: "6px"
@@ -87,13 +95,19 @@ components:
 
 ### Primary
 - **잔디 초록** (oklch(0.52 0.15 145)): 기본 버튼, 링크, 포커스 링, 선택 상태. `--primary`, `--ring`, `--sidebar-primary`가 같은 값
+- **짙은 잔디 초록** (oklch(0.45 0.14 145)): 옅은 초록 바탕(`bg-primary/10`, `--row-self`) 위 초록 글자. 그 위에서 4.5:1 이상. `--primary-strong`
 
 ### Neutral
 - **옅은 잔디 종이** (oklch(0.99 0.005 145)): 페이지 배경
 - **카드 종이** (oklch(0.98 0.008 145)): 카드 면
 - **먹색 잉크** (oklch(0.15 0.01 145)): 본문 글자
 - **흐린 잉크** (oklch(0.48 0.015 145)): 보조 글자, 표 머리글, Medalist 숫자
-- **연한 풀빛 테두리** (oklch(0.88 0.015 145)): 카드·입력·표 구분선
+- **연한 풀빛 테두리** (oklch(0.88 0.015 145)): 카드·표 구분선 (장식 선)
+- **입력 테두리** (oklch(0.64 0.02 145)): 입력 칸·선택 상자 경계. 조작 요소라 바탕 대비 3:1 이상 (WCAG 1.4.11). `--input`
+- **본인 행 바탕** (oklch(0.97 0.025 145)): 로그인 회원 본인 행. 의미색 글자 모두 4.5:1 이상 유지. `--row-self`
+- **인간미 청록** (oklch(0.48 0.1 195)): 핸디 인간미 보정값. 인상 빨강·인하 파랑과 구분, 흰 바탕 4.5:1 이상. `--humanity`
+- **주의 호박색** (oklch(0.554 0.135 66.442)): 주의 글자. 바탕 `--warning-surface`, 테두리 `--warning-border`와 한 묶음. `--warning`
+- **평균 스코어 잉크** (oklch(0.32 0.02 145)): 연간 랭킹 평균 스코어 숫자. Host 보라와 겹치지 않게 무채색. `--avg-score`
 - **연한 풀빛 면** (oklch(0.92 0.02 145) / oklch(0.88 0.03 145)): secondary, accent(호버)
 
 ### 의미색 (화면에 직접 값을 쓰지 않고 토큰으로만 사용)
@@ -103,9 +117,9 @@ components:
 - **2027 기준핸디 보라** (oklch(0.491 0.27 292.581)): 2027 기준핸디 강조. `--std-accent`
 
 ### Named Rules
-**The 열 색 약속 Rule.** 기준핸디는 주황, 당월·차월 핸디와 Net은 파랑, 원점수는 무채색. 열마다 정해진 색을 다른 뜻으로 재사용하지 않음.
+**The 열 색 약속 Rule.** 색은 숫자의 부호·방향에만 씀. Net·평균 Net은 `+`면 `net-plus`(파랑, 굵게), `-`면 `net-minus`(주황). 원점수·핸디·조 같은 나머지 열은 무채색. 열마다 정해진 색을 다른 뜻으로 재사용하지 않음.
 **The 토큰 단일 출처 Rule.** 의미색은 `:root` 토큰에서만 정함. 화면에 `blue-600`, `#2563eb` 같은 값을 직접 쓰지 않음.
-**The 시상 배지 한 곳 Rule.** Winner(금)·Medalist(은)·Host(보라) 색은 `src/lib/rank.ts`에서만 정함. 2027 기준핸디 보라와 뜻이 다르므로 합치지 않음.
+**The 시상 배지 한 곳 Rule.** Winner(금)·Medalist(은)·Host(보라) 색은 `src/lib/rank.ts`에서만 정함. 2027 기준핸디 보라와 뜻이 다르므로 합치지 않음. 숫자 강조색은 상위 4명 카드 바탕 위에서도 4.5:1 이상 (Winner `yellow-800`).
 
 ## Typography
 
@@ -117,8 +131,9 @@ components:
 ### Hierarchy
 - **Title** (700, 1.125rem / text-lg): 화면 제목 h1
 - **Body** (400, 0.875rem / text-sm): 메뉴, 본문. 메뉴는 14px
-- **Table** (400, 0.75rem → sm 이상 0.875rem): 표 안 글자만 한 칸 작음
+- **Table** (400, 0.875rem / text-sm): 표 안 글자도 모바일 포함 14px. 넘치면 글자를 줄이지 않고 열을 숨김(값은 줄 상세 창)
 - **Numeric** (500, font-mono): 점수·핸디·순위 칸. `font-mono`를 빠뜨리지 않음
+- **Caption** (400, 13px / text-[13px]): 가장 작은 글자. 보조 줄·배지·툴바·열 제목 부제. 12px 이하 없음
 
 ### Named Rules
 **The 숫자는 고정폭 Rule.** 숫자 칸에는 항상 `font-mono`를 적용해 자릿수가 세로로 맞게 함.
@@ -144,25 +159,26 @@ components:
 - **Shape:** 6px 모서리, `inline-flex`, 글자 text-sm font-medium
 - **Primary:** 잔디 초록 면 + 밝은 글자, 높이 40px, 패딩 8px 16px. 호버 시 90% 투명도
 - **Variants:** destructive, outline(테두리+배경), secondary, ghost, link
-- **툴바 규격:** `size="xs"`(높이 32px, text-xs). 화면마다 h-7/h-8을 덮어쓰지 않음
+- **툴바 규격:** `size="xs"`(모바일 32px, sm 이상 28px, 글자 13px). 화면마다 h-7/h-8을 덮어쓰지 않음
 - **Focus:** `ring-2 ring-ring` + offset 2px. 전역 `:focus-visible`이 2px 아웃라인을 받침
 
 ### Cards / Containers
 - **Corner Style:** 8px
-- **Background:** 카드 종이색, 1px 테두리, `shadow-sm`
+- **Background:** 카드 종이색, 1px 테두리, `shadow-card` (그림자는 카드·섹션만, 떠 있는 요소는 테두리로 구분)
 - **Internal Padding:** CardHeader·CardContent 컴포넌트 기준
 
 ### Inputs / Fields
-- **Style:** 높이 40px(모바일 44px, 글자 16px), 1px `--input` 테두리, 6px 모서리, 배경색은 페이지 배경
+- **Style:** 높이 40px(모바일 44px, 글자 16px), 1px `--input` 테두리(3:1), 6px 모서리, 배경색은 페이지 배경
+- **Toolbar (size="xs"):** Input·Select·Button 공통. 모바일 32px·16px, sm 이상 28px·13px
 - **Focus:** `ring-2 ring-ring` + offset 2px
 - **Error:** `border-destructive bg-destructive/10`, `aria-invalid` 병행
 
 ### Tables
-- **Style:** 글자 text-xs sm:text-sm, 열 제목 sticky, 숫자 칸 font-mono, 첫 두 열 sticky
+- **Style:** 글자 text-sm(14px), 보조 부제 13px, 열 제목 sticky, 숫자 칸 font-mono, 첫 두 열 sticky
 - **정렬:** 열 제목 버튼으로 정렬. `aria-sort` 표시
 
 ### Badges
-- 6px 모서리, text-xs font-semibold. default/secondary/destructive/outline 변형
+- 6px 모서리, 13px font-semibold, hover·focus 없음(누를 수 없는 표시). default/secondary/destructive/outline 변형
 - 시상 배지(Winner·Medalist·Host)는 `RankBadge`와 `rank.ts`가 담당
 
 ## Do's and Don'ts
@@ -170,15 +186,15 @@ components:
 ### Do:
 - **Do** 숫자와 순위를 먼저 읽히게 하고, 숫자 칸에 `font-mono`를 쓴다.
 - **Do** 의미색은 `--net-plus` 같은 토큰으로만 쓰고, 부호·라벨을 함께 둔다(색만으로 뜻 전달 금지).
-- **Do** 터치 영역 44px 이상, 본문 14px 이상, 텍스트 대비 AA 4.5 이상을 목표로 한다. 예외로 표 안 라벨(11px)과 산정결과 표의 관리자 버튼(12px, 32px)은 밀도를 위해 작게 둔다.
+- **Do** 터치 영역 44px 이상, 본문 14px 이상, 텍스트 대비 AA 4.5 이상을 목표로 한다. 밀도가 필요한 곳(표 안 라벨, 산정결과 표의 관리자 버튼)도 글자는 13px, 버튼은 32px 이상(모바일 44px)으로 둔다.
 - **Do** 움직임은 `prefers-reduced-motion: reduce` 에서 전역으로 꺼진다(`index.css` base). 새 애니메이션도 이 규칙에 맡긴다.
 - **Do** 브라우저 표면 색(`theme-color`, manifest `theme_color`, favicon)은 `--primary`(#1b7e2a)와 같은 값을 쓴다.
-- **Do** 입력 칸(Input, Select)은 모바일(<sm)에서 16px다. iOS 가 16px 미만 칸에 포커스하면 화면을 확대하기 때문이다. sm 이상은 Input·Select 14px, Select xs 13px. Button 은 14px, 본문은 16px이다. 산정결과 라벨은 한도 빨강, 부족 주황, 휴면 회색으로 구분한다.
+- **Do** 입력 칸(Input, Select)은 모바일(<sm)에서 16px다. iOS 가 16px 미만 칸에 포커스하면 화면을 확대하기 때문이다. sm 이상은 Input·Select 14px, xs 크기 13px. Button 은 14px, 본문은 14px, 가장 작은 글자(보조 줄·배지·툴바)는 13px이다. 12px 이하는 쓰지 않는다. 산정결과 라벨은 한도 빨강, 부족 주황, 휴면 회색으로 구분한다.
 - **Do** 모달은 `body`로 옮겨지므로 화면 전용 변수가 아니라 `:root` 토큰을 쓴다.
 
 ### Don't:
 - **Don't** 화려한 그라데이션, 네온, 게임 같은 연출, 과한 그림자를 쓰지 않는다. (시상 배지의 기존 그라데이션은 `rank.ts` 한 곳에 한정된 예외)
 - **Don't** 다크 팔레트를 켜는 코드 없이 다크 변수를 추가하지 않는다.
 - **Don't** ASCENDO 사내 BI(파랑 #0062C6)를 이 앱에 적용하지 않는다.
-- **Don't** 표 안에서 세로 스크롤을 만들지 않는다(sticky 머리글이 깨짐).
+- **Don't** 표 안에서 세로 스크롤을 만들지 않는다(sticky 머리글이 깨짐). 예외 : 월간 기록의 모바일 편집 표는 입력 중 열 제목을 잃지 않도록 `Table maxHeightClass`로 높이를 제한한 스크롤 상자를 씀(머리글 sticky는 상자 기준).
 - **Don't** Layout의 main에 `max-w`를 두지 않는다. 화면 쪽 선언이 무시됨.

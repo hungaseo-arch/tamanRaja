@@ -24,7 +24,7 @@ withDefaults(defineProps<Props>(), { enabled: true });
     type="button"
     aria-haspopup="dialog"
     :aria-label="`${label} 상세 보기`"
-    class="-mx-1 inline-flex min-h-11 items-center rounded-sm px-1 py-1 text-left sm:min-h-0 underline decoration-dotted decoration-muted-foreground/70 underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    class="-mx-1 inline-flex min-h-11 items-center rounded-sm px-1 py-1 text-left sm:min-h-8 underline decoration-dotted decoration-muted-foreground/70 underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   ><slot /></button>
   <slot v-else />
 </template>

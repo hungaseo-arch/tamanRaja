@@ -117,7 +117,7 @@ useEventListener(window, 'resize', () => close(false));
       ref="menu"
       role="menu"
       :aria-label="props.label"
-      class="fixed z-50 min-w-36 rounded-md border border-border bg-popover text-popover-foreground shadow-md p-1"
+      class="fixed z-50 min-w-36 rounded-md border border-border bg-popover text-popover-foreground p-1"
       :style="menuStyle"
       @keydown="onKeydown"
     >
@@ -130,12 +130,14 @@ useEventListener(window, 'resize', () => close(false));
         :disabled="item.disabled"
         :class="cn(
           'flex min-h-11 w-full flex-col items-start justify-center rounded-sm px-2 py-2 text-left text-sm sm:min-h-0',
-          'focus:outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring hover:bg-accent disabled:pointer-events-none disabled:opacity-50',
+          'focus:outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring hover:bg-accent disabled:pointer-events-none',
           item.destructive && 'text-destructive'
         )"
         @click="select(item)"
       >
-        <span>{{ item.label }}</span>
+        <!-- 막힌 항목은 이름만 흐리게 한다. 이유 문구까지 흐리면 가장 필요한
+             설명이 가장 읽기 어려워진다 — 이유는 불투명 그대로 둔다. -->
+        <span :class="item.disabled && 'opacity-50'">{{ item.label }}</span>
         <span v-if="item.disabled && item.hint" class="text-sm text-muted-foreground">{{ item.hint }}</span>
       </button>
     </div>

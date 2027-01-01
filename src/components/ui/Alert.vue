@@ -20,16 +20,20 @@ type AlertVariant = VariantProps<typeof alertVariants>['variant'];
 
 interface Props {
   variant?: AlertVariant;
+  /** 기본: 오류(destructive)는 alert(즉시 읽음), 그 밖의 안내는 status(차례에 읽음). */
+  role?: 'alert' | 'status' | 'none';
   class?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), { variant: 'default', class: '' });
 
+const resolvedRole = computed(() => props.role ?? (props.variant === 'destructive' ? 'alert' : 'status'));
+
 const classes = computed(() => cn(alertVariants({ variant: props.variant }), props.class));
 </script>
 
 <template>
-  <div role="alert" :class="classes">
+  <div :role="resolvedRole === 'none' ? undefined : resolvedRole" :class="classes">
     <slot />
   </div>
 </template>

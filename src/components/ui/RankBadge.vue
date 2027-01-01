@@ -19,7 +19,7 @@ const label = computed(() => (props.count == null ? props.rank : `${props.rank} 
 </script>
 
 <template>
-  <Badge :class="cn(style.badge, 'border-0 shadow-md whitespace-nowrap', props.class)">
+  <Badge :class="cn(style.badge, 'border-0 whitespace-nowrap', props.class)">
     <component :is="style.icon" class="w-3 h-3 mr-1" aria-hidden="true" />{{ label }}
   </Badge>
 </template>

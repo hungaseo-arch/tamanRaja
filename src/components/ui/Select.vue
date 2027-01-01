@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SelectHTMLAttributes } from 'vue';
+import { computed, useAttrs, type SelectHTMLAttributes } from 'vue';
 import { cn } from '@/lib/utils';
 import { ChevronDown } from 'lucide-vue-next';
 
@@ -21,6 +21,8 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  /** 고를 수 없는 이유. 이름 뒤 괄호에 붙는다. 없으면 '예정' */
+  disabledReason?: string;
 }
 
 // aria-label 등 네이티브 속성은 아래 $attrs 를 타고 <select> 에 붙는다.
@@ -56,6 +58,13 @@ const emit = defineEmits<{
 // 기본 동작대로면 라벨이 래퍼에 걸려 화면 낭독기가 읽지 못한다. (P2-1)
 defineOptions({ inheritAttrs: false });
 
+// aria-invalid 이 붙으면 Input 과 같이 빨간 테두리로 오류 칸을 눈으로도 알린다.
+const attrs = useAttrs();
+const invalid = computed(() => {
+  const v = attrs['aria-invalid'];
+  return v === true || v === 'true';
+});
+
 function onChange(event: Event): void {
   const target = event.target as HTMLSelectElement;
   emit('update:modelValue', target.value);
@@ -72,13 +81,14 @@ function onChange(event: Event): void {
       :class="cn(
         'flex w-full appearance-none items-center justify-between rounded-md border border-input bg-background px-3 pr-9 ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
         SIZE_CLASS[props.size],
+        invalid && 'border-destructive focus:ring-destructive',
         props.selectClass
       )"
       @change="onChange"
     >
       <option v-if="placeholder" value="" disabled>{{ placeholder }}</option>
       <option v-for="opt in options" :key="opt.value" :value="opt.value" :disabled="opt.disabled">
-        {{ opt.label }}{{ opt.disabled ? ' (예정)' : '' }}
+        {{ opt.label }}{{ opt.disabled ? ` (${opt.disabledReason ?? '선택 불가'})` : '' }}
       </option>
       <slot />
     </select>
