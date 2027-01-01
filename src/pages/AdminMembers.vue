@@ -453,7 +453,8 @@ async function restore(row: AdminMemberRow): Promise<void> {
   toast({
     title: `${row.name} 회원 현역 복귀 완료`,
     action: prevFrom ? { label: '되돌리기', onClick: () => void undoRestore(row, prevFrom) } : undefined,
-    duration: prevFrom ? 8000 : undefined,
+    // 확인 창 없는 휴면 해제의 유일한 복구 수단이라 손가락 사용자도 누를 시간을 넉넉히 둔다.
+    duration: prevFrom ? 15000 : undefined,
   });
   await load();
 }
@@ -726,7 +727,7 @@ watch(compact, (isCompact) => {
                       class="font-medium whitespace-nowrap sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
                     >
                       <RowDetailButton
-                        :label="`${row.name} 상세`"
+                        :label="row.name"
                         :enabled="compact"
                         @click="openDetail(row)"
                       >{{ row.name }}</RowDetailButton>
@@ -790,7 +791,7 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || isSelf(row)"
-                          :title="isSelf(row) ? '본인 PIN은 계정 창에서 변경' : '임시 PIN 을 새로 발급'"
+                          :title="isSelf(row) ? '본인 PIN은 계정 창에서 변경' : '임시 PIN을 새로 발급'"
                           @click="openReset(row)"
                         >PIN 초기화</Button>
                         <!-- 지울 수 없는 회원에게는 버튼을 아예 두지 않는다 (5-3).

@@ -30,7 +30,7 @@ import DetailItem from '@/components/ui/DetailItem.vue';
  *
  * 원본은 app.member_auth_events 이고, 이 화면은 public.auth_sessions RPC 로만
  * 읽는다 — 그 함수가 첫 줄에서 관리자 여부를 따진다. 로그인과 그 세션의
- * 종료(로그아웃·자동 로그아웃·세션 만료)는 서버가 session_hash 로 짝지어 한 줄로 준다. 아래 라우팅 가드는
+ * 종료(로그아웃·자동 로그아웃·로그인 만료)는 서버가 session_hash 로 짝지어 한 줄로 준다. 아래 라우팅 가드는
  * 편의일 뿐 권한 경계가 아니다 (관리자가 아니면 RPC 가 거절한다).
  */
 
@@ -68,7 +68,7 @@ const EVENT_META = {
   open:         { label: '접속 중',      variant: 'default'     },
   logout:       { label: '로그아웃',     variant: 'secondary'   },
   idle_timeout: { label: '자동 로그아웃', variant: 'outline'     },
-  expired:      { label: '세션 만료',    variant: 'outline'     },
+  expired:      { label: '로그인 만료',  variant: 'outline'     },
   login_failed: { label: 'PIN 실패',     variant: 'destructive' },
   locked:       { label: '잠금',         variant: 'destructive' },
   pin_reset:    { label: 'PIN 초기화',   variant: 'secondary'   },
@@ -119,7 +119,7 @@ const memberOptions = computed(() => [
 ]);
 
 // 접속(로그인~종료)은 한 줄이라 구분 필터도 하나로 묶는다. 이름은 표의 구분
-// 배지(접속 중·로그아웃·자동 로그아웃·세션 만료)와 같은 말로 적는다.
+// 배지(접속 중·로그아웃·자동 로그아웃·로그인 만료)와 같은 말로 적는다.
 const eventOptions = [
   { value: '', label: '전체 구분' },
   { value: 'session', label: '접속 중·로그아웃·만료' },
