@@ -13,8 +13,13 @@ describe('나의 기록 기본 연도', () => {
     expect(vue).not.toMatch(/historyYear\.value = years\[0\]/);
   });
   it('결과가 늦게 도착해도 사용자가 고르기 전이면 기본 연도를 다시 맞춘다', () => {
-    expect(vue).toMatch(/\[availableYears\.value, MEETING_RESULTS\.length\] as const/);
+    expect(vue).toMatch(/\[availableYears\.value, MEETING_RESULTS\.length, queryYear\.value\] as const/);
     expect(vue).toMatch(/function pickYear/);
+  });
+  it('고른 연도를 ?year= 로 남기고 초기값으로 읽는다 (랭킹 보기 뒤 뒤로 가기)', () => {
+    expect(vue).toMatch(/route\.query\.year/);
+    expect(vue).toMatch(/q && years\.includes\(q\)/);
+    expect(vue).toMatch(/router\.replace\(\{ query: \{ \.\.\.route\.query, year: y \} \}\)/);
   });
   it('연간 랭킹은 올해 이하에서 스코어가 있는 해를 고른다 (getDefaultRankingYear)', () => {
     const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
@@ -129,5 +134,14 @@ describe('경계·실패 상태 (re3)', () => {
   it('순위 규칙은 참석 기준 한 줄 + 접기', () => {
     expect(ranking).toMatch(/<details[^>]*>/);
     expect(ranking).toContain('순위 규칙 자세히');
+  });
+  it('"순위 순으로 보기"를 누르면 사라지는 버튼 대신 기준 열 정렬 버튼으로 포커스를 옮긴다', () => {
+    const reset = ranking.slice(ranking.indexOf('async function resetToRankOrder'), ranking.indexOf('function sortAriaSort'));
+    expect(reset).toMatch(/await nextTick\(\)/);
+    expect(reset).toMatch(/ranking-sort-\$\{rankBasis\.value\}/);
+    expect(ranking).toMatch(/:id="`ranking-sort-\$\{col\.key\}`"/);
+  });
+  it('랭킹 표 상세 버튼은 md 미만 44px (compact-below="md")', () => {
+    expect(ranking).toMatch(/:enabled="compact" compact-below="md"/);
   });
 });

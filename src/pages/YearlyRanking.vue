@@ -249,9 +249,13 @@ async function moveBasis(e: KeyboardEvent, index: 0 | 1): Promise<void> {
 // 표가 순위 순서가 아닐 때만 "순위 순으로 보기"를 띄운다.
 const inRankOrder = computed(() => sortKey.value === rankBasis.value && sortAsc.value);
 const sortKeyLabel = computed(() => sortColumns.value.find((c) => c.key === sortKey.value)?.label ?? '');
-function resetToRankOrder(): void {
+// 누른 버튼이 든 안내줄이 v-if 로 사라지므로 포커스가 body 로 빠진다.
+// 바로 아래 표의 기준 열 정렬 버튼(이제 순위 순, 오름차순)으로 옮겨 자리를 잇는다.
+async function resetToRankOrder(): Promise<void> {
   sortKey.value = rankBasis.value;
   sortAsc.value = true;
+  await nextTick();
+  document.getElementById(`ranking-sort-${rankBasis.value}`)?.focus({ preventScroll: true });
 }
 
 function sortAriaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
@@ -713,6 +717,7 @@ watch(rankable, (ok) => {
                       type="button"
                       class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary"
                       :aria-label="`${col.label} 순으로 정렬(순위는 그대로)`"
+                      :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"
                     >
                       {{ col.label }}
@@ -760,7 +765,7 @@ watch(rankable, (ok) => {
                       :tabindex="isSelf(entry.row) ? -1 : undefined"
                       :class="cn('font-medium whitespace-nowrap left-14 scroll-mt-24', STICKY_BASE, stickyTint(entry.rank, isSelf(entry.row)))"
                     >
-                      <RowDetailButton :label="entry.row.member_name" :enabled="compact" @click="openDetail(entry)">{{ entry.row.member_name }}</RowDetailButton>
+                      <RowDetailButton :label="entry.row.member_name" :enabled="compact" compact-below="md" @click="openDetail(entry)">{{ entry.row.member_name }}</RowDetailButton>
                       <!-- 본인 줄 : 바탕색 말고도 글자로 알린다 -->
                       <span
                         v-if="isSelf(entry.row)"

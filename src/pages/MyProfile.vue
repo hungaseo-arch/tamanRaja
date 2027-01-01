@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ChevronRight, Download, RefreshCw } from 'lucide-vue-next';
 import { useAuth } from '@/composables/useAuth';
 import { useRecordExport } from '@/composables/useRecordExport';
@@ -57,6 +57,7 @@ import TableHead from '@/components/ui/TableHead.vue';
 import TableCell from '@/components/ui/TableCell.vue';
 
 const router = useRouter();
+const route = useRoute();
 const { isLoggedIn, isAdmin, currentMember } = useAuth();
 
 // 유휴 자동 로그아웃으로 세션이 끊겨도 빈 화면에 남지 않도록, 시작할 때 한 번이
@@ -119,9 +120,21 @@ function defaultHistoryYear(years: string[]): string {
   if (years.includes(ranking)) return ranking;
   return years.find((y) => y <= nowYM.slice(0, 4)) ?? years[years.length - 1];
 }
+// 주소의 ?year=YYYY. 고른 연도를 주소에 남겨 "랭킹 보기" 뒤 뒤로 가기·새로고침에도
+// 같은 해가 열린다. 연간 랭킹과 같은 규칙으로, 고를 수 있는 연도 목록에 있을 때만 쓴다.
+const queryYear = computed<string | null>(() => {
+  const raw = route.query.year;
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return typeof v === 'string' && /^\d{4}$/.test(v) ? v : null;
+});
 watch(
-  () => [availableYears.value, MEETING_RESULTS.length] as const,
-  ([years]) => {
+  () => [availableYears.value, MEETING_RESULTS.length, queryYear.value] as const,
+  ([years, , q]) => {
+    if (years.length === 0) return;
+    if (q && years.includes(q)) {
+      historyYear.value = q;
+      return;
+    }
     if (!userPickedYear.value || !years.includes(historyYear.value)) {
       historyYear.value = defaultHistoryYear(years);
     }
@@ -131,6 +144,7 @@ watch(
 function pickYear(y: string): void {
   userPickedYear.value = true;
   historyYear.value = y;
+  void router.replace({ query: { ...route.query, year: y } });
 }
 
 // ── 지난 해 기록 ────────────────────────────────────────────────────────────
