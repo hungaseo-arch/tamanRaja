@@ -36,3 +36,19 @@ describe('getDefaultRankingYear (스코어가 있는 가장 최근 해)', () => 
     expect(getDefaultRankingYear(new Date(2026, 11, 20))).toBe('2026');
   });
 });
+
+describe('isRankingBasisAvailable (참석 기준을 셀 수 있는 해)', () => {
+  it('조회 창(최근 2년) 안의 해는 순위를 매긴다', async () => {
+    const { isRankingBasisAvailable } = await import('@/data');
+    const now = new Date(2027, 0, 1);
+    expect(isRankingBasisAvailable('2027', now)).toBe(true);
+    expect(isRankingBasisAvailable('2025', now)).toBe(true);
+  });
+
+  it('조회 창 밖의 해는 분모가 0 이라 순위를 막는다', async () => {
+    const { isRankingBasisAvailable } = await import('@/data');
+    const now = new Date(2027, 0, 1);
+    expect(isRankingBasisAvailable('2024', now)).toBe(false);
+    expect(isRankingBasisAvailable('2022', now)).toBe(false);
+  });
+});

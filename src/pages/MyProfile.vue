@@ -1,11 +1,27 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Download } from 'lucide-vue-next';
+import { ChevronRight, Download, RefreshCw } from 'lucide-vue-next';
 import { useAuth } from '@/composables/useAuth';
 import { useRecordExport } from '@/composables/useRecordExport';
 import { useCompactTable } from '@/composables/useCompactTable';
-import { MEETINGS, MEETING_RESULTS, MONTHLY_HANDICAPS, GOLF_COURSES, resolveHandicap, setting, recordsFromYear } from '@/data';
+import {
+  MEETINGS,
+  MEETING_RESULTS,
+  MONTHLY_HANDICAPS,
+  GOLF_COURSES,
+  resolveHandicap,
+  setting,
+  recordsFromYear,
+  isRankingBasisAvailable,
+  getDefaultRankingYear,
+  getYearlySummary,
+  hasYearlySummary,
+  loadYearlySummary,
+  yearlyRankingVersion,
+  yearlyRankingError,
+  yearlyRankingLoading,
+} from '@/data';
 import {
   getMemberScores,
   getMemberHandicaps,
@@ -21,6 +37,7 @@ import { formatPending, formatValue } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { RANK_STYLE, isRankName } from '@/lib/rank';
 import type { ResultRank } from '@/lib';
+import { DEFAULT_RANK_BASIS, RANK_BASIS_LABEL, assignRanks, countPlayedMeetings, minRoundsFor } from '@/lib/ranking';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import RowDetailDialog from '@/components/ui/RowDetailDialog.vue';
 import RowDetailButton from '@/components/ui/RowDetailButton.vue';
@@ -55,7 +72,7 @@ watch(
 interface HistoryRow {
   year_month: string;
   // 아직 정해지지 않은 값은 null 로 둔다. `?? 0` 으로 채우면 확정된 핸디 0 과
-  // 구분되지 않아 미래 달이 "차월 핸디 0" 으로 보인다. (P1-1)
+  // 구분되지 않아 미래 달이 "차월 핸디 0" 으로 보인다.
   course_name: string | null;
   std_hc: number | null;
   app_hc: number | null;
@@ -88,21 +105,33 @@ const availableYears = computed(() => {
 });
 const yearOptions = computed(() => availableYears.value.map((y) => ({ value: y, label: `${y}년` })));
 
-// 표에 담을 연도. 기본은 올해 이하에서 가장 최근 해 (4-1).
-// 12월 핸디가 다음 해 1월로 이월되면 그 해가 목록에 먼저 생기지만, 아직 경기가
-// 없으므로 기본으로 열지 않는다 (고르면 볼 수는 있다).
-// 이 값 하나가 표의 12줄과 위쪽 통계 카드의 범위를 함께 정한다 — 예전에는
-// 달 목록을 데이터에서 그러모으느라 연도가 섞여도 '몇 월'로만 보였다.
+// 표에 담을 연도. 기본은 연간 랭킹과 같은 getDefaultRankingYear (올해 이하에서
+// 스코어가 있는 가장 최근 해). 새해 첫날처럼 1월 이월 핸디·일정만 있는 해는
+// 치른 경기가 없어 기본으로 열지 않는다 (고르면 볼 수는 있다). 두 화면이 같은
+// 해를 열어야 "랭킹 보기"로 넘어가도 같은 해 순위가 보인다.
+// 그 해가 목록에 없으면(본인 기록만 있는 해 등) 올해 이하 최신 해로 물러선다.
+// 이 값 하나가 표의 12줄과 위쪽 통계 카드의 범위를 함께 정한다.
 const historyYear = ref('');
+// 사용자가 고르기 전까지는 모임·결과가 늦게 도착해도 기본 연도를 다시 맞춘다.
+const userPickedYear = ref(false);
+function defaultHistoryYear(years: string[]): string {
+  const ranking = getDefaultRankingYear();
+  if (years.includes(ranking)) return ranking;
+  return years.find((y) => y <= nowYM.slice(0, 4)) ?? years[years.length - 1];
+}
 watch(
-  availableYears,
-  (years) => {
-    if (!years.includes(historyYear.value)) {
-      historyYear.value = years.find((y) => y <= nowYM.slice(0, 4)) ?? years[years.length - 1];
+  () => [availableYears.value, MEETING_RESULTS.length] as const,
+  ([years]) => {
+    if (!userPickedYear.value || !years.includes(historyYear.value)) {
+      historyYear.value = defaultHistoryYear(years);
     }
   },
   { immediate: true }
 );
+function pickYear(y: string): void {
+  userPickedYear.value = true;
+  historyYear.value = y;
+}
 
 // ── 지난 해 기록 ────────────────────────────────────────────────────────────
 // 화면이 처음 받는 기록(MEETING_RESULTS·MONTHLY_HANDICAPS)은 최근 2년뿐이다.
@@ -213,6 +242,14 @@ const hasRecord = computed(() =>
   history.value.some((r) => r.course_name !== null || r.std_hc !== null)
 );
 
+// 그해 서버 집계(yearly_ranking)의 내 줄. 순위와 같은 값으로 평균을 보이려고 쓴다.
+const myServerRow = computed(() => {
+  const year = historyYear.value;
+  const memberId = currentMember.value?.id;
+  if (!year || memberId == null || !isRankingBasisAvailable(year) || !hasYearlySummary(year)) return null;
+  return getYearlySummary(year).find((r) => String(r.member_id) === String(memberId)) ?? null;
+});
+
 const derived = computed(() => {
   let attendedCount = 0, winnerCount = 0, medalistCount = 0, hostCount = 0;
   let netSum = 0, netCount = 0, scoreSum = 0, scoreCount = 0;
@@ -223,20 +260,92 @@ const derived = computed(() => {
     else if (r.result_rank === 'Host')     hostCount++;
     if (!r.attended) continue;
     attendedCount++;
-    if (r.score     !== null) { scoreSum += r.score;     scoreCount++; }
-    if (r.net_score !== null) { netSum   += r.net_score; netCount++;   }
+    // 평균은 연간 랭킹(서버 집계)과 같이 스코어가 0 보다 큰 라운드만 센다.
+    if (r.score === null || r.score <= 0) continue;
+    scoreSum += r.score; scoreCount++;
+    if (r.net_score !== null) { netSum += r.net_score; netCount++; }
   }
 
-  const fmt = (sum: number, n: number, digits = 1) => n > 0 ? (sum / n).toFixed(digits) : '-';
+  // 평균은 서버 집계(순위 계산에 쓴 값)가 있으면 그 값을 쓴다. 화면에서 따로
+  // 계산하면 "이 평균인데 왜 이 순위냐"가 생길 수 있다. 서버 값이 없는 해
+  // (조회 창 밖·불러오는 중)만 표의 월별 기록으로 계산한다.
+  const server = myServerRow.value;
+  const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
+  const serverScore = server?.avg_score ?? null;
+  const localNet = netCount > 0 ? netSum / netCount : null;
+  const localScore = scoreCount > 0 ? scoreSum / scoreCount : null;
+  const avgScore = server ? serverScore : localScore;
 
   return {
     attendedCount, winnerCount, medalistCount, hostCount,
-    avgNet:   netCount   > 0 ? netSum   / netCount   : null,
-    scoreAvg: fmt(scoreSum, scoreCount),
-    // 평균 Net 은 연간 랭킹과 같은 소수 둘째 자리로 맞춘다.
-    netAvg:   fmt(netSum,   netCount, 2),
+    avgNet: server ? serverNet : localNet,
+    scoreAvg: avgScore !== null ? avgScore.toFixed(1) : '-',
   };
 });
+
+// ── 그해 순위·현재 핸디 요약 ─────────────────────────────────────────────────
+// 연간 랭킹과 같은 규칙 : 그해 치른 경기의 50% 이상 참석자 중 평균 스코어 → 평균 Net
+// 낮은 순, 같으면 공동 순위. 랭킹 화면의 기본 기준(평균 스코어)과 같은 순위를 보인다.
+// 조회 창 밖의 해는 참석 기준을 셀 수 없어 랭킹 화면처럼 순위를 매기지 않는다.
+watch(
+  [historyYear, yearlyRankingVersion],
+  ([year]) => {
+    if (year && isRankingBasisAvailable(year)) void loadYearlySummary(year);
+  },
+  { immediate: true }
+);
+
+// 순위 규칙은 lib/ranking.ts 하나 (연간 랭킹 화면과 같은 함수).
+const rankBasisLabel = RANK_BASIS_LABEL[DEFAULT_RANK_BASIS];
+
+type RankSummary =
+  | { kind: 'unavailable' }
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'noGames' }
+  | { kind: 'none'; attended: number; min: number }
+  | { kind: 'ranked'; rank: number; tied: boolean; total: number; attended: number; min: number };
+
+const myRank = computed<RankSummary>(() => {
+  const year = historyYear.value;
+  const memberId = currentMember.value?.id;
+  if (!year || memberId == null || !isRankingBasisAvailable(year)) return { kind: 'unavailable' };
+  // 치른 경기가 0회인 해(새해 첫 경기 전)는 기준도 0회가 되어 뜻이 없다. 순위를 막는다.
+  const played = countPlayedMeetings(year, MEETINGS, MEETING_RESULTS);
+  if (played === 0) return { kind: 'noGames' };
+  if (!hasYearlySummary(year)) {
+    // 실패하면 "불러오는 중"에 멈추지 않고 오류와 다시 시도를 보인다.
+    if (yearlyRankingError.value && !yearlyRankingLoading.value) {
+      return { kind: 'error', message: yearlyRankingError.value };
+    }
+    return { kind: 'loading' };
+  }
+  const min = minRoundsFor(played);
+  const rows = getYearlySummary(year);
+  const me = rows.find((r) => String(r.member_id) === String(memberId));
+  if (!me || me.attended_count < min) return { kind: 'none', attended: me?.attended_count ?? 0, min };
+  const { ranks, tied, ordered } = assignRanks(rows, min, DEFAULT_RANK_BASIS);
+  return {
+    kind: 'ranked',
+    rank: ranks.get(String(me.member_id)) ?? ordered.length,
+    tied: tied.has(String(me.member_id)),
+    total: ordered.length,
+    attended: me.attended_count,
+    min,
+  };
+});
+
+function retryRank(): void {
+  if (historyYear.value) void loadYearlySummary(historyYear.value, true);
+}
+
+// 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이다.
+const currentHandicap = computed(() => {
+  const memberId = currentMember.value?.id;
+  if (memberId == null) return null;
+  return resolveHandicap(String(memberId), nowYM)?.app_hc ?? null;
+});
+const nowMonthLabel = `${nowYM.slice(0, 4)}년 ${parseInt(nowYM.slice(5), 10)}월`;
 
 function formatMonth(ym: string): string {
   return `${parseInt(ym.slice(5), 10)}월`;
@@ -256,8 +365,16 @@ function scoreEmptyLabel(row: HistoryRow): string {
   return '-';
 }
 
+// 상세 창의 참석 칸. 표의 스코어 칸과 같은 기준으로 읽는다.
+function attendLabel(row: HistoryRow): string {
+  if (row.attended) return '참석';
+  const label = scoreEmptyLabel(row);
+  if (label !== '-') return label;
+  return row.has_meeting ? '기록 없음' : '일정 없음';
+}
+
 // ── 엑셀(CSV) 다운로드 ────────────────────────────────────────────────────────
-// 화면의 표와 같은 행·같은 순서로 내보낸다. 평균 행은 파일에 넣지 않는다 —
+// 화면의 표와 같은 행·같은 순서로 내보낸다. 평균 행은 파일에 넣지 않는다.
 // 엑셀에서 정렬·필터를 걸면 합계 행이 섞여 들어가 계산을 망친다.
 const { exportMyRecords } = useRecordExport();
 
@@ -288,7 +405,7 @@ function handleExport(): void {
       <template v-if="currentMember">
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <h1 class="text-lg font-bold text-foreground mr-auto">
-            나의 기록 <span class="text-muted-foreground font-medium text-sm">— {{ currentMember.name }} 님</span>
+            나의 기록 <span class="text-muted-foreground font-medium text-sm">· {{ currentMember.name }} 님</span>
           </h1>
           <!-- 고를 연도가 하나뿐이면 드롭다운을 띄우지 않는다 (연간 랭킹과 같다).
                그 연도는 표의 첫 열 제목에 이미 나온다. -->
@@ -296,18 +413,19 @@ function handleExport(): void {
             <label for="profile-year" class="sr-only">연도 선택</label>
             <Select
               id="profile-year"
-              v-model="historyYear"
+              :model-value="historyYear"
+              @update:model-value="(v: string) => pickYear(v)"
               :options="yearOptions"
               placeholder=""
               size="xs"
-              class="w-28 sm:w-24 shrink-0 [&>select]:h-11 sm:[&>select]:h-7"
+              class="w-28 sm:w-24 shrink-0"
             />
           </template>
           <!-- 좁은 화면에서는 글자가 숨겨져 아이콘만 남으므로 이름을 따로 준다. -->
           <Button
             variant="outline"
             size="xs"
-            class="shrink-0 gap-1 h-11 min-w-11 sm:h-7 sm:min-w-0"
+            class="shrink-0 gap-1"
             :title="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             :aria-label="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             @click="handleExport"
@@ -317,57 +435,121 @@ function handleExport(): void {
           </Button>
         </div>
 
-        <!-- 통계 카드 -->
-        <!-- 모바일은 3+2 줄. 둘째 줄 두 카드가 폭을 나눠 가져 빈 칸이 남지 않는다. -->
-        <div class="grid grid-cols-6 sm:grid-cols-5 gap-2 sm:gap-4">
-          <Card class="col-span-2 sm:col-span-1">
-            <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-              <p class="text-sm text-muted-foreground mb-1">참석 횟수</p>
-              <p class="text-xl font-bold">{{ derived.attendedCount }}회</p>
-            </CardContent>
-          </Card>
-          <Card class="col-span-2 sm:col-span-1">
-            <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-              <p class="text-sm text-muted-foreground mb-1">평균 Net</p>
-              <p class="text-xl font-bold font-mono">
-                <template v-if="derived.avgNet !== null">
-                  <span :class="derived.avgNet >= 0 ? 'text-net-plus' : 'text-net-minus'">
-                    {{ derived.avgNet >= 0 ? '+' : '' }}{{ derived.avgNet.toFixed(2) }}
-                  </span>
-                </template>
-                <span v-else class="text-muted-foreground text-base">-</span>
-              </p>
-            </CardContent>
-          </Card>
-          <Card class="col-span-2 sm:col-span-1">
-            <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-              <p class="text-sm text-muted-foreground mb-1">Winner</p>
-              <p :class="cn('text-xl font-bold', RANK_STYLE.Winner.text)">{{ derived.winnerCount }}회</p>
-            </CardContent>
-          </Card>
-          <Card class="col-span-3 sm:col-span-1">
-            <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-              <p class="text-sm text-muted-foreground mb-1">Medalist</p>
-              <p :class="cn('text-xl font-bold', RANK_STYLE.Medalist.text)">{{ derived.medalistCount }}회</p>
-            </CardContent>
-          </Card>
-          <Card class="col-span-3 sm:col-span-1">
-            <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-              <p class="text-sm text-muted-foreground mb-1">Host</p>
-              <p :class="cn('text-xl font-bold', RANK_STYLE.Host.text)">{{ derived.hostCount }}회</p>
-            </CardContent>
-          </Card>
-        </div>
+        <!-- 그해 요약 : 순위 한 줄 → 성적 카드. 카드가 어느 해 것인지 머리에 적는다. -->
+        <section aria-labelledby="profile-summary-title" class="space-y-2">
+          <h2 id="profile-summary-title" class="text-sm font-bold m-0">{{ historyYear }}년 요약</h2>
 
-        <!-- 최근 5년 스코어: 월 막대 + 연간 평균선 (선택한 연도와 무관) -->
-        <MemberScoreTrend :member-id="currentMember.id" />
+          <!-- 내 순위 한 줄 : "N위 / M명 · 참석 n회(기준 k회)". 순위 기준을 함께 적어
+               연간 랭킹 화면의 기본 기준과 같은 순위임을 밝힌다. -->
+          <Card>
+            <CardContent class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 px-3 sm:px-4">
+              <div class="min-w-0 flex-1">
+                <p class="m-0 text-sm text-muted-foreground">
+                  연간 순위 <span class="text-[13px]">· {{ rankBasisLabel }} 기준</span>
+                </p>
+                <p v-if="myRank.kind === 'ranked'" class="m-0 text-base text-foreground">
+                  <strong class="text-xl font-bold"><span v-if="myRank.tied" class="text-base font-semibold">공동 </span><span class="font-mono">{{ myRank.rank }}</span>위</strong>
+                  <span class="text-muted-foreground"> / {{ myRank.total }}명</span>
+                  <span class="text-muted-foreground"> · </span>
+                  <span class="text-sm">참석 <span class="font-mono font-semibold">{{ myRank.attended }}</span>회(기준 {{ myRank.min }}회)</span>
+                </p>
+                <p v-else-if="myRank.kind === 'none'" class="m-0 text-base text-foreground">
+                  <strong class="font-semibold">순위 제외</strong><span class="text-sm text-muted-foreground">(참석 기준 미달)</span>
+                  <span class="text-muted-foreground"> · </span>
+                  <span class="text-sm">참석 <span class="font-mono font-semibold">{{ myRank.attended }}</span>회(기준 {{ myRank.min }}회)</span>
+                </p>
+                <template v-else-if="myRank.kind === 'noGames'">
+                  <p class="m-0 text-base text-foreground"><strong class="font-semibold">아직 치른 경기 없음</strong></p>
+                  <p class="m-0 text-[13px] text-muted-foreground">첫 경기 스코어 저장 후 순위 표시</p>
+                </template>
+                <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
+                <div v-else-if="myRank.kind === 'error'" class="flex flex-wrap items-center gap-x-2 gap-y-1" role="alert">
+                  <p class="m-0 text-sm text-destructive">순위 불러오기 실패 · 잠시 후 다시 시도</p>
+                  <Button variant="outline" size="sm" class="gap-1.5" @click="retryRank">
+                    <RefreshCw class="w-4 h-4" aria-hidden="true" />
+                    다시 시도
+                  </Button>
+                </div>
+                <template v-else>
+                  <p class="m-0 text-base text-foreground">
+                    <strong class="font-semibold">순위 미산정</strong>
+                    <span class="text-muted-foreground"> · </span>
+                    <span class="text-sm">참석 <span class="font-mono font-semibold">{{ derived.attendedCount }}</span>회</span>
+                  </p>
+                  <p class="m-0 text-[13px] text-muted-foreground">순위 계산은 최근 2년({{ recordsFromYear() }}년~) 경기 기록으로만</p>
+                </template>
+              </div>
+              <RouterLink
+                v-if="myRank.kind === 'ranked' || myRank.kind === 'none'"
+                :to="{ path: ROUTE_PATHS.RANKING, query: { year: historyYear } }"
+                :aria-label="`${historyYear}년 연간 랭킹 보기`"
+                class="-mr-1 inline-flex min-h-11 sm:min-h-9 items-center gap-0.5 rounded-md px-2 text-sm font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
+              >
+                랭킹 보기<ChevronRight class="w-4 h-4" aria-hidden="true" />
+              </RouterLink>
+            </CardContent>
+          </Card>
+
+          <!-- 성적 카드. 모바일 3+3, sm 이상 한 줄 6칸. 참석 횟수는 위 순위 줄에 있어 당월 핸디를 둔다. -->
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-4">
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4 text-center">
+                <p class="text-sm text-muted-foreground mb-1">당월 핸디 <span class="block text-[13px] whitespace-nowrap">{{ nowMonthLabel }}</span></p>
+                <p class="text-xl font-bold font-mono">
+                  <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
+                  <span v-else class="text-base text-muted-foreground">미정</span>
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
+                <p class="text-sm text-muted-foreground mb-1">평균 스코어</p>
+                <p class="text-xl font-bold font-mono">
+                  <span v-if="derived.scoreAvg !== '-'" class="text-avg-score">{{ derived.scoreAvg }}</span>
+                  <span v-else class="text-muted-foreground text-base">-</span>
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
+                <p class="text-sm text-muted-foreground mb-1">평균 Net</p>
+                <p class="text-xl font-bold font-mono">
+                  <template v-if="derived.avgNet !== null">
+                    <span :class="derived.avgNet >= 0 ? 'text-net-plus' : 'text-net-minus'">
+                      {{ derived.avgNet >= 0 ? '+' : '' }}{{ derived.avgNet.toFixed(2) }}
+                    </span>
+                  </template>
+                  <span v-else class="text-muted-foreground text-base">-</span>
+                </p>
+              </CardContent>
+            </Card>
+            <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
+                <p class="text-sm text-muted-foreground mb-1">Winner</p>
+                <p :class="cn('text-xl font-bold', derived.winnerCount ? RANK_STYLE.Winner.text : 'text-muted-foreground font-medium')">{{ derived.winnerCount }}회</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
+                <p class="text-sm text-muted-foreground mb-1">Medalist</p>
+                <p :class="cn('text-xl font-bold', derived.medalistCount ? RANK_STYLE.Medalist.text : 'text-muted-foreground font-medium')">{{ derived.medalistCount }}회</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
+                <p class="text-sm text-muted-foreground mb-1">Host</p>
+                <p :class="cn('text-xl font-bold', derived.hostCount ? RANK_STYLE.Host.text : 'text-muted-foreground font-medium')">{{ derived.hostCount }}회</p>
+              </CardContent>
+            </Card>
+          </div>
+        </section>
 
         <!-- 월별 히스토리 테이블 -->
-        <!-- 넓은 화면: 카드가 표의 최소 폭(w-min)을 따라가고, 남으면 min-w-full 로
-             가득 채운다. 스크롤은 페이지가 한다.
-             좁은 화면(compact): 골프장 이름 때문에 표가 화면보다 넓어진다. 이때는
-             표가 스스로 옆으로 밀고 카드는 화면 폭에 머문다. (3-3) -->
-        <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
+        <!-- 카드가 표의 최소 폭(w-min)을 따라가고, 남으면 min-w-full 로 가득 채운다.
+             좁은 화면은 골프장·핸디 열이 숨어 4열만 남아 밀 것이 없다. 스크롤은 늘
+             페이지가 해서 열 제목이 페이지 기준으로 붙고 탭 정지도 하나 줄어든다. -->
+        <Card class="w-min min-w-full">
           <CardContent class="px-2 sm:px-6">
             <AsyncState
               :loading="archiveLoading"
@@ -379,10 +561,10 @@ function handleExport(): void {
               empty-hint="모임 참석 후 스코어가 저장되면 여기에 누적"
             >
             <div class="pt-4">
-              <!-- 넓은 화면은 스크롤을 페이지가 한다. 그래야 위쪽 요약 카드가
+              <!-- 스크롤은 페이지가 한다. 그래야 위쪽 요약 카드가
                    함께 밀려 올라가고, 열 제목만 화면 맨 위에 남는다. -->
               <Table
-                :scroll="compact"
+                :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
                 caption="월별 참석·핸디·스코어 기록"
               >
@@ -390,13 +572,13 @@ function handleExport(): void {
                   <TableRow>
                     <!-- 표가 옆으로 밀려도 몇 월 줄인지는 남는다 -->
                     <TableHead class="font-bold text-foreground whitespace-nowrap sticky left-0 z-30 bg-card">
-                      <Badge variant="default">{{ historyYear }}년</Badge>
+                      <Badge variant="outline" class="border-border bg-muted text-foreground">{{ historyYear }}년</Badge>
                     </TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap hidden sm:table-cell">골프장</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">기준핸디</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">당월 핸디</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">차월 핸디</TableHead>
-                    <TableHead class="font-bold text-center whitespace-nowrap">스코어(오버파)</TableHead>
+                    <TableHead class="font-bold text-center whitespace-nowrap">스코어</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">Net</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">결과</TableHead>
                   </TableRow>
@@ -452,44 +634,26 @@ function handleExport(): void {
                     <TableCell class="text-center whitespace-nowrap">
                       <RankBadge v-if="isRankName(row.result_rank)" :rank="row.result_rank" />
                       <Badge
-                        v-else-if="row.result_group"
-                        :variant="row.result_group === '1등조' ? 'default' : 'secondary'"
-                      >
-                        {{ row.result_group }}
-                      </Badge>
+                        v-else-if="row.result_group === '1등조'"
+                        class="border-0 bg-group-first text-group-first-foreground hover:bg-group-first"
+                      >1등조</Badge>
+                      <Badge v-else-if="row.result_group" variant="secondary">{{ row.result_group }}</Badge>
                     </TableCell>
                   </TableRow>
 
-                  <!-- 평균 행 -->
-                  <TableRow class="border-t-2 border-border bg-muted/40 font-semibold">
-                    <TableCell class="text-sm text-muted-foreground whitespace-nowrap pl-7">평균</TableCell>
-                    <TableCell class="hidden sm:table-cell" />
-                    <TableCell class="hidden sm:table-cell" />
-                    <TableCell class="hidden sm:table-cell" />
-                    <TableCell class="hidden sm:table-cell" />
-                    <TableCell class="text-center font-mono whitespace-nowrap">{{ derived.scoreAvg }}</TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap">
-                      <span
-                        v-if="derived.netAvg !== '-'"
-                        :class="parseFloat(derived.netAvg) >= 0
-                          ? 'text-net-plus'
-                          : 'text-net-minus'"
-                      >
-                        {{ parseFloat(derived.netAvg) >= 0 ? '+' : '' }}{{ derived.netAvg }}
-                      </span>
-                      <span v-else class="text-muted-foreground">-</span>
-                    </TableCell>
-                    <TableCell />
-                  </TableRow>
+                  <!-- 평균은 위 요약 카드(평균 스코어·평균 Net)에 있어 표에 다시 두지 않는다. -->
                 </TableBody>
               </Table>
-              <p v-if="setting('handicap_notice')" class="text-xs text-muted-foreground mt-2 px-4">
+              <p v-if="setting('handicap_notice')" class="text-[13px] text-muted-foreground mt-2 px-4">
                 {{ setting('handicap_notice') }}
               </p>
             </div>
             </AsyncState>
           </CardContent>
         </Card>
+
+        <!-- 최근 5년 스코어: 월 막대 + 연간 평균선. 선택한 연도와 무관해 연도별 표 뒤에 둔다. -->
+        <MemberScoreTrend :member-id="currentMember.id" />
 
         <!-- 그달 기록 전부 -->
         <RowDetailDialog
@@ -501,7 +665,7 @@ function handleExport(): void {
             <DetailItem label="골프장">{{ formatCourse(detailRow) }}</DetailItem>
             <DetailItem label="참석">
               <span v-if="detailRow.attended" class="text-primary">참석</span>
-              <span v-else class="text-muted-foreground font-normal">불참</span>
+              <span v-else class="text-muted-foreground font-normal">{{ attendLabel(detailRow) }}</span>
             </DetailItem>
             <DetailItem label="기준핸디"><span class="font-mono">{{ formatValue(detailRow.std_hc) }}</span></DetailItem>
             <DetailItem label="당월 핸디"><span class="font-mono">{{ formatValue(detailRow.app_hc) }}</span></DetailItem>
@@ -509,21 +673,24 @@ function handleExport(): void {
               <span class="font-mono">{{ formatValue(detailRow.next_hc) }}</span>
               <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ 저장값 불일치(관리자 확인 필요)</Badge>
             </DetailItem>
-            <DetailItem label="스코어(오버파)">
+            <DetailItem label="스코어">
               <span v-if="detailRow.attended && detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
+              <span v-else class="text-muted-foreground font-normal">-</span>
             </DetailItem>
             <DetailItem label="Net">
               <span
                 v-if="detailRow.attended && detailRow.net_score !== null"
                 :class="cn('font-mono', detailRow.net_score >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus')"
               >{{ detailRow.net_score >= 0 ? '+' : '' }}{{ detailRow.net_score }}</span>
+              <span v-else class="text-muted-foreground font-normal">-</span>
             </DetailItem>
             <DetailItem label="결과">
               <RankBadge v-if="isRankName(detailRow.result_rank)" :rank="detailRow.result_rank" />
               <Badge
-                v-else-if="detailRow.result_group"
-                :variant="detailRow.result_group === '1등조' ? 'default' : 'secondary'"
-              >{{ detailRow.result_group }}</Badge>
+                v-else-if="detailRow.result_group === '1등조'"
+                class="border-0 bg-group-first text-group-first-foreground hover:bg-group-first"
+              >1등조</Badge>
+              <Badge v-else-if="detailRow.result_group" variant="secondary">{{ detailRow.result_group }}</Badge>
             </DetailItem>
           </template>
         </RowDetailDialog>

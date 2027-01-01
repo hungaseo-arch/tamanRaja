@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
+import { ChevronLeft, ChevronRight } from 'lucide-vue-next';
 import { getMemberScores, hasMemberScores, loadMemberScores, scoresError } from '@/data/history';
+import { nextRovingIndex } from '@/components/ui/roving';
 import Card from '@/components/ui/Card.vue';
 import CardContent from '@/components/ui/CardContent.vue';
 import AsyncState from '@/components/ui/AsyncState.vue';
+import Button from '@/components/ui/Button.vue';
 
 // 나의 기록 : 최근 5년 스코어 타임라인. 본인 전 기간 성적(v_meeting_scores, 읽기 전용)을 쓴다.
-//   막대 : 참석 라운드마다 파 기준 오버(T/T). 0 에서 시작한다.
+//   막대 : 참석 라운드마다 스코어(파 대비 오버 타수). 0 에서 시작한다.
 //   계단선 : 그해 참석 라운드 평균. 그해 막대 구간 위에 수평으로 긋는다.
 // 세로축은 하나다 (둘 다 같은 단위). 선택한 연도와 무관하게 올해 이하 스코어가 있는 최근 5개 해.
 const props = defineProps<{ memberId: string | number }>();
@@ -63,39 +67,86 @@ const groups = computed<YearGroup[]>(() => {
 
 const fmt = (v: number) => v.toFixed(1);
 
-// 연도별 색 (범주형). dataviz 기준 팔레트 앞 5색(파랑·주황·청록·노랑·분홍)을 고정 순서로 쓴다.
-// 색은 연도 값으로 정한다 (year % 5): 5년 창이 밀려도 같은 해는 같은 색이다.
-// 분홍→파랑으로 돌아오는 이웃까지 색각 이상·일반 시각 구분 기준 통과 (validate_palette, light).
-// 일부 색은 배경 대비 3:1 미만이라 연도 글자·평균값을 직접 적고, 해 사이 빈칸·점선을 둔다.
-const YEAR_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
-const yearColor = (year: number) => YEAR_COLORS[((year % YEAR_COLORS.length) + YEAR_COLORS.length) % YEAR_COLORS.length];
+// 연도별 색 (범주형). 색은 index.css 의 --year-0..4 토큰이 정한다 (흰 바탕 3:1 이상,
+// Net 파랑·주황과 다른 색상대). 연도 값으로 고른다 (year % 5): 5년 창이 밀려도 같은 해는 같은 색이다.
+// 막대는 늘 불투명하게 그린다. 흐리게 하면 그래픽 대비 3:1 을 잃는다.
+const YEAR_TOKENS = 5;
+const yearIndex = (year: number) => ((year % YEAR_TOKENS) + YEAR_TOKENS) % YEAR_TOKENS;
+const yearColor = (year: number) => `var(--year-${yearIndex(year)})`;
+const yearTint = (year: number) => `color-mix(in oklab, ${yearColor(year)} 15%, transparent)`;
 
 // ── 막대 선택 (누르면 그 라운드의 월·골프장·스코어를 위에 보인다) ────────────
 // 키는 year_month. 한 회원은 한 달에 한 라운드다 (같은 달 두 번째 모임은 빈 달로 옮겨 적는다).
 const selectedYm = ref<string | null>(null);
 watch(memberKey, () => (selectedYm.value = null));
-const selected = computed(() => {
-  const ym = selectedYm.value;
-  if (!ym) return null;
-  for (const g of groups.value) {
-    const r = g.rounds.find((x) => x.ym === ym);
-    if (r) return r;
-  }
-  return null;
-});
+const allRounds = computed(() => groups.value.flatMap((g) => g.rounds));
+const selected = computed(() => allRounds.value.find((r) => r.ym === selectedYm.value) ?? null);
 function toggle(ym: string): void {
   selectedYm.value = selectedYm.value === ym ? null : ym;
 }
 
+// 막대는 좁아 손가락으로 옆 막대를 다시 짚기 어렵다. 고른 뒤에는 44px 버튼으로 앞뒤 라운드로 옮긴다.
+const selectedIndex = computed(() => allRounds.value.findIndex((r) => r.ym === selectedYm.value));
+// 끝에 닿아도 disabled 로 두지 않는다. disabled 가 되는 순간 포커스가 body 로 빠져
+// 키보드·화면 낭독기 사용자가 그래프 위치를 잃는다. aria-disabled 로 알리고 눌림만 막는다.
+const atFirst = computed(() => selectedIndex.value <= 0);
+const atLast = computed(() => selectedIndex.value >= allRounds.value.length - 1);
+function step(delta: -1 | 1): void {
+  const next = allRounds.value[selectedIndex.value + delta];
+  if (!next) return;
+  selectedYm.value = next.ym;
+  // 옆으로 밀리는 그래프면 고른 막대가 보이게 끌어온다.
+  // 움직임 줄이기 설정이면 바로 이동한다 (behavior 가 CSS scroll-behavior 보다 우선한다).
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  void nextTick(() =>
+    barEls[next.ym]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+  );
+}
+
+// ── 키보드 : 그래프는 Tab 한 번에 들어가고 좌우 화살표로 막대를 옮긴다 ────────
+// Tab 이 멈추는 막대는 고른 막대, 없으면 가장 최근 막대다.
+const focusYm = ref<string | null>(null);
+const tabYm = computed(() => {
+  const list = allRounds.value;
+  if (list.some((r) => r.ym === focusYm.value)) return focusYm.value;
+  if (selected.value) return selected.value.ym;
+  return list.length > 0 ? list[list.length - 1].ym : null;
+});
+const barEls: Record<string, SVGGElement | undefined> = {};
+function setBarEl(ym: string, el: unknown): void {
+  barEls[ym] = el instanceof SVGGElement ? el : undefined;
+}
+function onBarKeydown(e: KeyboardEvent, ym: string): void {
+  const list = allRounds.value;
+  const next = nextRovingIndex(e.key, list.findIndex((r) => r.ym === ym), list.length, 'horizontal', true);
+  if (next === null) return;
+  e.preventDefault();
+  focusYm.value = list[next].ym;
+  barEls[list[next].ym]?.focus();
+}
+
 // ── 그리기 ──────────────────────────────────────────────────────────────────
-const W = 320;
-const H = 150;
-const PAD_L = 20; // 세로축 눈금 글자
+// 화면 픽셀 그대로(1:1) 그린다. 그래야 글자가 13px 로 고정되고 막대 누름 폭을
+// 실제 픽셀로 보장할 수 있다. 라운드가 많아 한 화면에 32px 씩 못 들어가면
+// 그래프만 옆으로 밀리고(세로축 눈금은 왼쪽에 남는다) 처음에는 최근 해가 보인다.
+const H = 180;
+const AXIS_W = 28; // 세로축 눈금 글자 (스크롤 밖에 고정)
 const PAD_R = 4;
-const PAD_T = 14; // 평균 라벨 자리
-const PAD_B = 16; // 연도 글자
-const YEAR_GAP = 8; // 해 사이 빈칸
-const BAR_GAP = 2; // 막대 사이 표면 간격
+const PAD_T = 20; // 평균 라벨 자리
+const PAD_B = 22; // 연도 글자
+const YEAR_GAP = 10; // 해 사이 빈칸
+const BAR_GAP = 3; // 막대 사이 표면 간격
+// 막대 하나의 누름 폭 하한. WCAG 2.5.8 의 24px 로는 중장년 회원이 옆 막대를 잘못 짚어
+// 32px 로 넓혔다. 44px 는 5년치가 너무 길게 밀려 대신 앞뒤 이동 버튼(44px)을 둔다.
+const MIN_SLOT = 32;
+const MAX_BAR = 18;
+
+const scroller = ref<HTMLElement | null>(null);
+const viewW = ref(300);
+useResizeObserver(scroller, (entries) => {
+  const w = Math.floor(entries[0].contentRect.width);
+  if (w > 0) viewW.value = w;
+});
 
 const chart = computed(() => {
   const gs = groups.value;
@@ -107,10 +158,12 @@ const chart = computed(() => {
   const plotH = H - PAD_T - PAD_B;
   const baseY = PAD_T + plotH;
   const y = (v: number) => baseY - (v / top) * plotH;
-  const slot = (W - PAD_L - PAD_R - YEAR_GAP * (gs.length - 1)) / n;
-  const barW = Math.max(1.5, Math.min(14, slot - BAR_GAP));
+  const gaps = YEAR_GAP * (gs.length - 1);
+  const width = Math.max(viewW.value, gaps + n * MIN_SLOT + PAD_R);
+  const slot = (width - PAD_R - gaps) / n;
+  const barW = Math.min(MAX_BAR, slot - BAR_GAP);
 
-  let x = PAD_L;
+  let x = 0;
   const years = gs.map((g, gi) => {
     if (gi > 0) x += YEAR_GAP;
     const x0 = x;
@@ -122,13 +175,26 @@ const chart = computed(() => {
     return { year: g.year, avg: g.avg, x0, x1: x, avgY: y(g.avg), bars, sep: gi > 0 ? x0 - YEAR_GAP / 2 : null };
   });
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => ({ v: i * step, y: y(i * step) }));
-  return { years, ticks, baseY, barW, slot, plotTop: PAD_T };
+  return { years, ticks, baseY, barW, slot, width, plotTop: PAD_T, overflow: width > viewW.value };
 });
+
+// 옆으로 밀리는 그래프는 처음에 가장 최근 해(오른쪽 끝)를 보인다.
+watch(
+  () => [memberKey.value, chart.value?.width, chart.value?.overflow] as const,
+  async ([, , overflow]) => {
+    if (!overflow) return;
+    await nextTick();
+    const el = scroller.value;
+    if (el) el.scrollLeft = el.scrollWidth;
+  },
+  { flush: 'post' },
+);
 
 const ariaLabel = computed(
   () =>
-    '최근 5년 스코어(파 기준 오버). 연간 평균: ' +
-    groups.value.map((g) => `${g.year}년 ${fmt(g.avg)} (${g.rounds.length}라운드)`).join(', '),
+    '최근 5년 스코어, 낮을수록 좋음. 연간 평균: ' +
+    groups.value.map((g) => `${g.year}년 ${fmt(g.avg)} (${g.rounds.length}라운드)`).join(', ') +
+    '. 좌우 화살표로 막대 이동, Enter 로 선택',
 );
 </script>
 
@@ -136,12 +202,20 @@ const ariaLabel = computed(
   <Card>
     <CardContent class="py-3 px-3 sm:px-4">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2">
-        <h2 class="text-sm font-bold m-0">최근 5년 스코어 <span class="font-normal text-xs text-muted-foreground">파 기준 오버(T/T)</span></h2>
+        <h2 class="text-sm font-bold m-0">
+          최근 5년 스코어
+          <span class="font-normal text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></span>
+        </h2>
         <!-- 범례: 계열이 둘이라 항상 둔다 -->
-        <div class="flex items-center gap-3 text-xs text-muted-foreground">
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-2 h-3 rounded-t-sm bg-muted-foreground/40" aria-hidden="true" />월 스코어</span>
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-muted-foreground" aria-hidden="true" />연간 평균</span>
-          <span>색 = 연도</span>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="inline-flex items-end gap-px" aria-hidden="true">
+              <span class="inline-block w-1.5 h-3 rounded-t-sm" :style="{ backgroundColor: yearColor(0) }" />
+              <span class="inline-block w-1.5 h-2 rounded-t-sm" :style="{ backgroundColor: yearColor(2) }" />
+            </span>
+            월 스코어(색 = 연도)
+          </span>
+          <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-foreground" aria-hidden="true" />연간 평균</span>
         </div>
       </div>
       <AsyncState
@@ -155,13 +229,26 @@ const ariaLabel = computed(
         @retry="retry"
       >
         <template v-if="chart">
-          <!-- 고른 막대의 상세. 자리를 미리 잡아 두어 눌러도 그래프가 밀리지 않는다. -->
-          <div class="min-h-10 mb-1 flex items-center justify-center text-sm" aria-live="polite">
+          <!-- 고른 막대의 상세. 자리를 미리 잡아 두어 눌러도 그래프가 밀리지 않는다.
+               좁은 화면에서 골프장 이름이 길면 두 줄이 되므로 그 높이까지 잡는다. -->
+          <div class="min-h-16 sm:min-h-11 mb-1 flex items-center justify-center gap-1 text-sm">
+            <Button
+              v-if="selected"
+              variant="ghost"
+              size="icon"
+              :class="atFirst ? 'shrink-0 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0'"
+              aria-label="이전 라운드"
+              :aria-disabled="atFirst"
+              @click="step(-1)"
+            >
+              <ChevronLeft class="size-5" aria-hidden="true" />
+            </Button>
+            <div class="min-w-0 flex justify-center" aria-live="polite">
             <!-- 연도 색은 연한 바탕(15%)·테두리·앞 점으로만 쓴다. 글씨는 기본 진한 글씨라 어느 색이든 잘 읽힌다. -->
             <p
               v-if="selected"
-              class="m-0 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 rounded-md border-2 px-3 py-2 leading-none text-foreground"
-              :style="{ backgroundColor: `${yearColor(selected.year)}26`, borderColor: yearColor(selected.year) }"
+              class="m-0 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md border-2 px-3 py-2 leading-tight text-foreground"
+              :style="{ backgroundColor: yearTint(selected.year), borderColor: yearColor(selected.year) }"
             >
               <span class="inline-flex items-center gap-1.5 font-bold">
                 <span class="inline-block size-2.5 rounded-full" :style="{ backgroundColor: yearColor(selected.year) }" aria-hidden="true" />
@@ -170,57 +257,120 @@ const ariaLabel = computed(
               <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
               <span>스코어 <b class="text-base leading-none font-bold">{{ selected.score }}</b></span>
             </p>
-            <p v-else class="m-0 text-xs text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
+            <p v-else class="m-0 text-sm text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
+            </div>
+            <Button
+              v-if="selected"
+              variant="ghost"
+              size="icon"
+              :class="atLast ? 'shrink-0 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0'"
+              aria-label="다음 라운드"
+              :aria-disabled="atLast"
+              @click="step(1)"
+            >
+              <ChevronRight class="size-5" aria-hidden="true" />
+            </Button>
           </div>
-          <svg
-            :viewBox="`0 0 ${W} ${H}`"
-            class="block w-full max-w-2xl h-auto mx-auto text-primary"
-            role="group"
-            :aria-label="ariaLabel"
-            preserveAspectRatio="xMidYMid meet"
-          >
-            <!-- 눈금선 (흐리게) -->
-            <g v-for="t in chart.ticks" :key="t.v">
-              <line :x1="20" :x2="W - 4" :y1="t.y" :y2="t.y" class="stroke-border" :stroke-width="t.v === 0 ? 1 : 0.5" />
-              <text :x="16" :y="t.y + 3" text-anchor="end" class="fill-muted-foreground text-[7.5px]">{{ t.v }}</text>
-            </g>
-            <g v-for="g in chart.years" :key="g.year">
-              <!-- 해 경계 -->
-              <line v-if="g.sep !== null" :x1="g.sep" :x2="g.sep" :y1="chart.plotTop" :y2="chart.baseY" class="stroke-border" stroke-width="0.5" stroke-dasharray="2 2" />
-              <!-- 월 스코어 막대: 누를 자리는 막대보다 넓게 (슬롯 전체 높이) -->
-              <g
-                v-for="b in g.bars"
-                :key="b.ym"
-                class="group cursor-pointer outline-none"
-                role="button"
-                tabindex="0"
-                :aria-pressed="selectedYm === b.ym"
-                :aria-label="`${b.year}년 ${b.month}월 ${b.course ?? ''} 스코어 ${b.score}`"
-                @click="toggle(b.ym)"
-                @keydown.enter.prevent="toggle(b.ym)"
-                @keydown.space.prevent="toggle(b.ym)"
+          <div class="flex max-w-2xl mx-auto">
+            <!-- 세로축 눈금. 그래프가 옆으로 밀려도 남는다. -->
+            <svg :width="AXIS_W" :height="H" class="block shrink-0" aria-hidden="true">
+              <text
+                v-for="t in chart.ticks"
+                :key="t.v"
+                :x="AXIS_W - 6"
+                :y="t.y + 4"
+                text-anchor="end"
+                class="fill-muted-foreground text-[13px] font-mono"
+              >{{ t.v }}</text>
+            </svg>
+            <div ref="scroller" class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain">
+              <svg
+                :width="chart.width"
+                :height="H"
+                :viewBox="`0 0 ${chart.width} ${H}`"
+                class="block"
+                role="group"
+                :aria-label="ariaLabel"
               >
-                <title>{{ b.year }}년 {{ b.month }}월 · {{ b.score }}{{ b.course ? ` · ${b.course}` : '' }}</title>
-                <rect :x="b.hitX" :y="chart.plotTop" :width="chart.slot" :height="chart.baseY - chart.plotTop" fill="transparent" />
-                <rect
-                  :x="b.x"
-                  :y="b.y"
-                  :width="chart.barW"
-                  :height="b.h"
-                  rx="1"
-                  :fill="yearColor(b.year)"
-                  :class="[
-                    'transition-opacity group-focus-visible:opacity-70',
-                    selectedYm === b.ym ? 'opacity-100' : selectedYm ? 'opacity-30 group-hover:opacity-70' : 'opacity-50 group-hover:opacity-80',
-                  ]"
+                <!-- 눈금선 (흐리게) -->
+                <line
+                  v-for="t in chart.ticks"
+                  :key="t.v"
+                  :x1="0"
+                  :x2="chart.width"
+                  :y1="t.y"
+                  :y2="t.y"
+                  class="stroke-border"
+                  :stroke-width="t.v === 0 ? 1 : 0.5"
                 />
-              </g>
-              <!-- 연간 평균: 그해 구간 위 수평선 + 값 -->
-              <line :x1="g.x0" :x2="g.x1" :y1="g.avgY" :y2="g.avgY" :stroke="yearColor(g.year)" stroke-width="2" stroke-linecap="round" pointer-events="none" />
-              <text :x="(g.x0 + g.x1) / 2" :y="g.avgY - 4" text-anchor="middle" class="fill-foreground stroke-card text-[8.5px] font-bold" stroke-width="3" paint-order="stroke" pointer-events="none">{{ fmt(g.avg) }}</text>
-              <text :x="(g.x0 + g.x1) / 2" :y="H - 3" text-anchor="middle" class="fill-muted-foreground text-[8.5px]">{{ g.year }}</text>
-            </g>
-          </svg>
+                <g v-for="g in chart.years" :key="g.year">
+                  <!-- 해 경계 -->
+                  <line v-if="g.sep !== null" :x1="g.sep" :x2="g.sep" :y1="chart.plotTop" :y2="chart.baseY" class="stroke-border" stroke-width="1" stroke-dasharray="3 3" />
+                  <!-- 월 스코어 막대. 누를 자리는 슬롯 전체(폭 32px 이상·그래프 높이 전체).
+                       포커스·선택은 불투명도가 아니라 윤곽선으로 보인다. -->
+                  <g
+                    v-for="b in g.bars"
+                    :key="b.ym"
+                    :ref="(el) => setBarEl(b.ym, el)"
+                    class="group cursor-pointer outline-none"
+                    role="button"
+                    :tabindex="tabYm === b.ym ? 0 : -1"
+                    :aria-pressed="selectedYm === b.ym"
+                    :aria-label="`${b.year}년 ${b.month}월 ${b.course ?? ''} 스코어 ${b.score}`"
+                    @click="toggle(b.ym)"
+                    @focus="focusYm = b.ym"
+                    @keydown.enter.prevent="toggle(b.ym)"
+                    @keydown.space.prevent="toggle(b.ym)"
+                    @keydown="onBarKeydown($event, b.ym)"
+                  >
+                    <title>{{ b.year }}년 {{ b.month }}월 · {{ b.score }}{{ b.course ? ` · ${b.course}` : '' }}</title>
+                    <rect
+                      :x="b.hitX"
+                      :y="chart.plotTop"
+                      :width="chart.slot"
+                      :height="chart.baseY - chart.plotTop"
+                      rx="3"
+                      class="fill-transparent transition-colors group-hover:fill-muted"
+                    />
+                    <rect
+                      :x="b.x"
+                      :y="b.y"
+                      :width="chart.barW"
+                      :height="b.h"
+                      rx="1.5"
+                      :fill="yearColor(b.year)"
+                      :class="selectedYm === b.ym ? 'stroke-foreground' : 'stroke-none'"
+                      stroke-width="2"
+                    />
+                    <!-- 고른 막대 위 표시 (색 말고도 모양으로 구분) -->
+                    <path
+                      v-if="selectedYm === b.ym"
+                      :d="`M ${b.x + chart.barW / 2 - 4} ${b.y - 9} h 8 l -4 5 z`"
+                      class="fill-foreground"
+                    />
+                    <!-- 키보드 포커스 윤곽 -->
+                    <rect
+                      :x="b.hitX + 1"
+                      :y="chart.plotTop - 1"
+                      :width="chart.slot - 2"
+                      :height="chart.baseY - chart.plotTop + 2"
+                      rx="3"
+                      class="fill-none stroke-ring opacity-0 group-focus-visible:opacity-100"
+                      stroke-width="2"
+                    />
+                  </g>
+                  <!-- 연간 평균: 그해 구간 위 수평선 + 값. 같은 색 막대 위를 지나도 보이게 바탕색 테두리를 먼저 깐다. -->
+                  <line :x1="g.x0 + 1" :x2="g.x1 - 1" :y1="g.avgY" :y2="g.avgY" class="stroke-card" stroke-width="6" stroke-linecap="round" pointer-events="none" />
+                  <line :x1="g.x0 + 1" :x2="g.x1 - 1" :y1="g.avgY" :y2="g.avgY" class="stroke-foreground" stroke-width="2.5" stroke-linecap="round" pointer-events="none" />
+                  <text :x="(g.x0 + g.x1) / 2" :y="g.avgY - 6" text-anchor="middle" class="fill-foreground stroke-card text-[13px] font-bold font-mono" stroke-width="4" paint-order="stroke" pointer-events="none">{{ fmt(g.avg) }}</text>
+                  <!-- 연도 글자 앞 색 견본 : 막대 색과 연도를 잇는다 -->
+                  <rect :x="(g.x0 + g.x1) / 2 - 22" :y="H - 13" width="8" height="8" rx="1.5" :fill="yearColor(g.year)" />
+                  <text :x="(g.x0 + g.x1) / 2 + 4" :y="H - 5" text-anchor="middle" class="fill-muted-foreground text-[13px]">{{ g.year }}</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <p v-if="chart.overflow" class="m-0 mt-1 text-sm text-muted-foreground text-center">옆으로 밀어 지난 해 보기</p>
         </template>
       </AsyncState>
     </CardContent>

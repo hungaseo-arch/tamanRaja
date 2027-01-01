@@ -105,8 +105,10 @@ export function useRecordExport() {
   /**
    * 연간 랭킹표. 정렬·최소 참석 기준을 반영한 화면 그대로를 넘겨받아 내보낸다.
    * (여기서 다시 집계하면 화면과 파일이 어긋날 수 있다)
+   * @param minRounds 순위를 매기는 최소 참석 수. null 이면 그해는 순위 미산정
+   *   (조회 창 최근 2년 밖이라 치른 경기 수를 셀 수 없는 해)이라 모든 줄에 그 사유를 적는다.
    */
-  function exportYearlyRanking(year: string, rows: RankingExportRow[], minRounds: number): number {
+  function exportYearlyRanking(year: string, rows: RankingExportRow[], minRounds: number | null): number {
     const body: CsvValue[][] = rows.map((r) => [
       r.rank,
       r.member_name,
@@ -119,7 +121,11 @@ export function useRecordExport() {
       r.medalist_count,
       r.host_count,
       // 순위가 비어 있는 이유를 파일만 봐도 알 수 있게 남긴다
-      r.rank === null ? `50% 미만 참석(${minRounds}회 미만)` : '',
+      minRounds === null
+        ? '최근 2년 밖 연도 · 순위 미산정'
+        : r.rank === null
+          ? `50% 미만 참석(${minRounds}회 미만)`
+          : '',
     ]);
 
     return download(`따만라자_연간랭킹_${year}.csv`, RANKING_HEADERS, body, `${year}년 랭킹`);

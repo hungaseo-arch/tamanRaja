@@ -69,8 +69,17 @@ function defaultFromYearMonth(): string {
 }
 
 /** 위 조회 창의 첫 해. 이보다 앞선 해는 data/history.ts(전 기간 읽기 전용)에서 읽는다. */
-export function recordsFromYear(): string {
-  return String(new Date().getFullYear() - 2);
+export function recordsFromYear(now: Date = new Date()): string {
+  return String(now.getFullYear() - 2);
+}
+
+/**
+ * 연간 랭킹의 참석 기준(치른 경기의 50%)과 기준핸디를 이 해에 대해 셀 수 있는지.
+ * 조회 창(최근 2년) 밖의 해는 경기별 기록이 내려오지 않아 분모가 0 이 되고,
+ * 그대로 두면 1회 참석자까지 전원 순위를 받는다. 그런 해는 순위를 매기지 않는다.
+ */
+export function isRankingBasisAvailable(year: string, now: Date = new Date()): boolean {
+  return year >= recordsFromYear(now);
 }
 
 /**
