@@ -250,7 +250,8 @@ function clearedSummary(memberId: string): string | null {
   const c = clearedOnAbsent[memberId];
   if (!c) return null;
   // 좁은 칸 아래에 붙는 글자라 짧게 쓴다. 조·시상은 스코어를 되살리면 함께 돌아온다.
-  return `${c.score !== undefined ? `스코어 ${c.score}` : '조·시상'} 보관 · 참석 시 복원`;
+  // 보관은 편집 중에만 유효하다. 불참인 채 저장하면 서버도 그 값을 버리므로 끝에 적는다.
+  return `${c.score !== undefined ? `스코어 ${c.score}` : '조·시상'} 보관 · 참석 시 복원 · 저장 시 삭제`;
 }
 
 function setPresent(memberId: string, present: boolean): void {
@@ -487,9 +488,12 @@ function handleSave(): void {
     return;
   }
   validationError.value = null;
+  const lines = saveSummaryLines();
   askConfirm({
     title: '저장 확인',
-    lines: saveSummaryLines(),
+    lines,
+    // 기록이 지워지는 저장이면 확인 버튼도 위험 표시로 바꾼다.
+    destructive: lines.some((l) => typeof l !== 'string'),
     okLabel: '저장',
     cancelLabel: '돌아가기',
     onOk: doSave,
@@ -498,7 +502,16 @@ function handleSave(): void {
 
 // 저장 전 요약 — 화면에 이미 나와 있는 입력값(참석·스코어·시상 칸)을 그대로 읽는다.
 // 시상은 computeAutoFields 가 채운 localRanks 에서 이름만 찾는다.
-function saveSummaryLines(): string[] {
+// 서버에 스코어가 저장돼 있던 회원 중 이번 저장으로 스코어가 빠지는 회원.
+// 불참 전환(칸 아래 '보관'은 편집 중에만 유효)과 참석인 채 스코어 칸을 지운 경우 둘 다
+// 저장하면 서버 기록에서 지워진다. 이름 뒤에 사유를 붙인다.
+function droppedScoreNames(): string[] {
+  return sortedMonthlyData.value
+    .filter((row) => row.score !== null && !hasScore(row.member_id))
+    .map((row) => `${row.member_name}(${localAttendance[row.member_id] === true ? '스코어 지움' : '불참 전환'})`);
+}
+
+function saveSummaryLines(): ConfirmLine[] {
   const attended = props.monthlyData.filter(
     (row) => localAttendance[row.member_id] === true || !!localScores[row.member_id]?.trim(),
   ).length;
@@ -507,7 +520,7 @@ function saveSummaryLines(): string[] {
     return props.monthlyData.find((row) => row.member_id === id)?.member_name ?? '미정';
   };
   const countGroup = (g: string): number => Object.values(localGroups).filter((v) => v === g).length;
-  const lines = [
+  const lines: ConfirmLine[] = [
     heading.value,
     `${attended}명 참석`,
     `Winner ${nameOf('Winner')}`,
@@ -516,6 +529,11 @@ function saveSummaryLines(): string[] {
     `1등조 ${countGroup('1등조')}명 · 2등조 ${countGroup('2등조')}명`,
     `차월 핸디 ${Object.keys(localNextHc).length}명 산정`,
   ];
+  // 파괴적 변경이라 참석 인원 바로 아래에 오류색으로 둔다. 0명이면 줄 없음.
+  const deleted = droppedScoreNames();
+  if (deleted.length) {
+    lines.splice(2, 0, { text: `저장 시 스코어 삭제 ${deleted.length}명: ${deleted.join(', ')}`, danger: true });
+  }
   const manualNames = props.monthlyData
     .filter((row) => manualGroups[row.member_id] || manualRanks[row.member_id])
     .map((row) => row.member_name);
@@ -599,10 +617,12 @@ function requestCancel(): void {
 }
 
 // ── 확인 창 (저장 전 요약·입력 폐기 공용) ─────────────────────────────────────
+// 기록이 지워지는 줄은 danger 로 표시해 오류색으로 그린다.
+type ConfirmLine = string | { text: string; danger: true };
 const confirmDlg = reactive({
   open: false,
   title: '',
-  lines: [] as string[],
+  lines: [] as ConfirmLine[],
   okLabel: '',
   cancelLabel: '',
   destructive: false,
@@ -610,7 +630,7 @@ const confirmDlg = reactive({
 });
 
 function askConfirm(opts: {
-  title: string; lines: string[]; okLabel: string; cancelLabel: string; onOk: () => void; destructive?: boolean;
+  title: string; lines: ConfirmLine[]; okLabel: string; cancelLabel: string; onOk: () => void; destructive?: boolean;
 }): void {
   Object.assign(confirmDlg, { destructive: false }, opts, { open: true });
 }
@@ -1208,7 +1228,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     :class="ATTENDANCE_BUTTON_CLASS"
                     @click="emit('open-attendance')"
                   >{{ row.member_name }}<CalendarCheck class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /></button>
-                  <RowDetailButton v-else-if="!isEditing" :label="row.member_name" :enabled="compact" :class="compact ? '-my-2 sm:my-0' : undefined" @click="openDetail(row)">{{ row.member_name }}</RowDetailButton>
+                  <RowDetailButton v-else-if="!isEditing" :label="row.member_name" :enabled="compact" compact-below="md" :class="compact ? '-my-2 sm:my-0' : undefined" @click="openDetail(row)">{{ row.member_name }}</RowDetailButton>
                   <template v-else>{{ row.member_name }}</template>
                   <!-- 본인 줄 : 바탕색 말고도 글자로 알린다 (연간 랭킹과 같은 테두리 배지) -->
                   <span
@@ -1233,7 +1253,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <!-- 참석 여부. 읽기 모드는 아직 치르지 않은 달의 회원 응답, 편집 모드는 실제 참석 토글이다.
                      토글은 서버 규칙(참석 또는 스코어 있음 = 참석)과 같다: 스코어를 넣으면 켜지고,
                      끄면 그 회원의 스코어·조·시상이 비워진다. 지운 값은 보관해 두고 칸 아래에 보이는 글자로
-                     "보관 · 참석 시 복원"을 적는다(hover title 은 터치에서 안 보인다). 다시 켜면 되살린다.
+                     "보관 · 참석 시 복원 · 저장 시 삭제"를 적는다(hover title 은 터치에서 안 보인다). 다시 켜면 되살린다.
                      응답과 다르면 칸 아래에 응답을 적는다. -->
                 <TableCell v-if="isEditing" class="py-1 text-center">
                   <button
@@ -1566,7 +1586,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <div class="space-y-3">
         <DialogTitle class="mb-0">{{ confirmDlg.title }}</DialogTitle>
         <ul class="space-y-1 text-sm">
-          <li v-for="line in confirmDlg.lines" :key="line">{{ line }}</li>
+          <template v-for="line in confirmDlg.lines" :key="typeof line === 'string' ? line : line.text">
+            <li v-if="typeof line === 'string'">{{ line }}</li>
+            <li v-else class="font-semibold text-destructive">{{ line.text }}</li>
+          </template>
         </ul>
         <DialogFooter>
           <Button type="button" variant="outline" @click="confirmDlg.open = false">{{ confirmDlg.cancelLabel }}</Button>
