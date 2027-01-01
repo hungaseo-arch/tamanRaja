@@ -2,6 +2,7 @@
 import { computed, ref, watch, type Component } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { User, CalendarDays, Trophy, UserRound, History, Users, Scale, Ellipsis } from 'lucide-vue-next';
+import AppLogo from '@/components/AppLogo.vue';
 import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import DialogTitle from '@/components/ui/DialogTitle.vue';
@@ -110,7 +111,7 @@ function isActive(path: string): boolean {
             class="flex items-center gap-2 sm:gap-3 min-w-0 text-foreground no-underline hover:opacity-80"
             aria-label="따만라자 골프모임 홈으로 이동"
           >
-            <span class="text-2xl sm:text-4xl shrink-0" aria-hidden="true">🏌️</span>
+            <AppLogo class="size-8 sm:size-10 shrink-0" />
             <span class="text-base sm:text-xl font-bold whitespace-nowrap truncate">따만라자 골프모임</span>
           </RouterLink>
 
