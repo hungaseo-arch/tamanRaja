@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue';
+import { nextTick, ref, useId } from 'vue';
 import { AlertCircle, CheckCircle2 } from 'lucide-vue-next';
 import { describeChangePinError, useAuth } from '@/composables/useAuth';
 import Button from '@/components/ui/Button.vue';
@@ -37,10 +37,12 @@ const oldInput = ref<InputRef>(null);
 const newInput = ref<InputRef>(null);
 const confirmInput = ref<InputRef>(null);
 const inputs = { old: oldInput, new: newInput, confirm: confirmInput };
-const ERROR_ID = 'pin-change-error';
-
-let successTimer: ReturnType<typeof setTimeout> | undefined;
-onBeforeUnmount(() => clearTimeout(successTimer));
+// 계정 창과 강제 변경 창이 같은 화면에 그려질 수 있어 id 는 인스턴스마다 만든다.
+const uid = useId();
+const ids = { old: `${uid}-old`, new: `${uid}-new`, confirm: `${uid}-confirm`, rule: `${uid}-rule` };
+const ERROR_ID = `${uid}-error`;
+const describedBy = (field: Field): string =>
+  errorField.value === field ? `${ERROR_ID} ${ids.rule}` : ids.rule;
 
 async function fail(field: Field, message: string): Promise<void> {
   error.value = message;
@@ -50,6 +52,8 @@ async function fail(field: Field, message: string): Promise<void> {
 }
 
 function onlyDigits(v: string): string {
+  // 새로 입력을 시작하면 지난 성공 안내는 내린다.
+  success.value = false;
   return v.replace(/\D/g, '').slice(0, 4);
 }
 
@@ -85,15 +89,22 @@ async function handleSubmit(e: Event): Promise<void> {
       oldPin.value = '';
       newPin.value = '';
       confirmPin.value = '';
-      clearTimeout(successTimer);
-      successTimer = setTimeout(() => { success.value = false; }, 5000);
+      // 성공 안내는 다음 입력을 시작할 때까지 남긴다. 5초 뒤 사라지면 확인 전에 놓친다.
       emit('changed');
     } else {
+      // 서버에 닿지 못했거나 서버 오류면 입력 칸 잘못이 아니다. 칸을 빨갛게 하지 않고
+      // 입력도 그대로 둔다.
+      if (result.reason === 'network' || result.reason === 'error') {
+        error.value = describeChangePinError(result);
+        errorField.value = null;
+        return;
+      }
       const field: Field = result.reason === 'same' || result.reason === 'weak' ? 'new' : 'old';
       await fail(field, describeChangePinError(result));
     }
   } catch {
-    error.value = '저장 실패';
+    // 서버에 닿지 못했다. PIN 은 바뀌지 않았으니 입력을 그대로 두고 다시 누르게 한다.
+    error.value = '네트워크 오류로 저장 실패 · PIN 은 바뀌지 않음 · 연결 확인 후 다시 시도';
     errorField.value = null;
   } finally {
     loading.value = false;
@@ -103,16 +114,16 @@ async function handleSubmit(e: Event): Promise<void> {
 
 <template>
   <form class="space-y-4" @submit="handleSubmit">
-    <p class="text-sm text-muted-foreground">본인만 아는 4자리 · 1111, 1234 같은 쉬운 숫자는 불가</p>
+    <p :id="ids.rule" class="text-sm text-muted-foreground">본인만 아는 4자리 · 1111, 1234 같은 쉬운 숫자는 불가</p>
     <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-      <Label for="old-pin" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">{{ oldLabel }}</Label>
+      <Label :for="ids.old" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">{{ oldLabel }}</Label>
       <Input
-        id="old-pin"
+        :id="ids.old"
         ref="oldInput"
         type="password"
         autocomplete="current-password"
         :ariaInvalid="errorField === 'old'"
-        :ariaDescribedby="errorField === 'old' ? ERROR_ID : undefined"
+        :ariaDescribedby="describedBy('old')"
         inputmode="numeric"
         :maxlength="4"
         :model-value="oldPin"
@@ -122,14 +133,14 @@ async function handleSubmit(e: Event): Promise<void> {
     </div>
 
     <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-      <Label for="new-pin" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">새 PIN</Label>
+      <Label :for="ids.new" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">새 PIN</Label>
       <Input
-        id="new-pin"
+        :id="ids.new"
         ref="newInput"
         type="password"
         autocomplete="new-password"
         :ariaInvalid="errorField === 'new'"
-        :ariaDescribedby="errorField === 'new' ? ERROR_ID : undefined"
+        :ariaDescribedby="describedBy('new')"
         inputmode="numeric"
         :maxlength="4"
         :model-value="newPin"
@@ -139,14 +150,14 @@ async function handleSubmit(e: Event): Promise<void> {
     </div>
 
     <div class="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-      <Label for="confirm-pin" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">새 PIN 확인</Label>
+      <Label :for="ids.confirm" class="sm:w-28 shrink-0 sm:text-right whitespace-nowrap">새 PIN 확인</Label>
       <Input
-        id="confirm-pin"
+        :id="ids.confirm"
         ref="confirmInput"
         type="password"
         autocomplete="new-password"
         :ariaInvalid="errorField === 'confirm'"
-        :ariaDescribedby="errorField === 'confirm' ? ERROR_ID : undefined"
+        :ariaDescribedby="describedBy('confirm')"
         inputmode="numeric"
         :maxlength="4"
         :model-value="confirmPin"
@@ -163,8 +174,8 @@ async function handleSubmit(e: Event): Promise<void> {
     </div>
 
     <Alert v-if="success" class="border-primary bg-primary/10">
-      <CheckCircle2 class="h-4 w-4 text-primary" />
-      <AlertDescription class="text-primary">PIN 변경 완료</AlertDescription>
+      <CheckCircle2 class="h-4 w-4 text-primary-strong" />
+      <AlertDescription class="text-primary-strong">PIN 변경 완료 · 다음 로그인부터 새 PIN 사용 · 다른 기기는 로그아웃됨</AlertDescription>
     </Alert>
 
     <Button type="submit" class="w-full" :disabled="loading">

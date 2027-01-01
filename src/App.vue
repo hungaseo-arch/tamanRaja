@@ -12,10 +12,12 @@ import AsyncState from '@/components/ui/AsyncState.vue';
 import { loadData, loadMembers, clearData, dataLoading, dataInitialized, dataError, getMonthlyData, getAttendanceMonth, canAnswerAttendance } from '@/data';
 import { useAuth } from '@/composables/useAuth';
 import { useIdleLogout } from '@/composables/useIdleLogout';
-import { idleTimeoutLabel } from '@/lib/session';
+import { setSessionEndReason } from '@/lib/session';
 import { useAttendance } from '@/composables/useAttendance';
 import { useToast } from '@/composables/useToast';
 import { ROUTE_PATHS } from '@/lib';
+import { formatYearMonth } from '@/lib/format';
+import { loginRoute } from '@/router';
 
 const router = useRouter();
 const route = useRoute();
@@ -79,9 +81,9 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
   if (!currentMember.value || savingAttendance.value) return;
   savingAttendance.value = true;
   const result = await setAttendance(attendanceYM.value, currentMember.value.id, attended);
-  savingAttendance.value = false;
 
   if (!result.ok) {
+    savingAttendance.value = false;
     toast({
       title: '저장 실패',
       // 화면 값은 setAttendance 안에서 이미 원래대로 돌아갔다.
@@ -93,15 +95,20 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
 
   toast({
     title: '저장 완료',
-    description: `${attendanceYM.value} ${ATTENDANCE_LABEL[String(attended)]}(으)로 저장`,
+    description: `${formatYearMonth(attendanceYM.value)} ${ATTENDANCE_LABEL[String(attended)]}(으)로 저장`,
   });
 
-  // 전체 페이지 리로드 대신 데이터만 다시 읽는다 (번들 재다운로드·세션 재검증 회피)
+  // 전체 페이지 리로드 대신 데이터만 다시 읽는다 (번들 재다운로드·세션 재검증 회피).
+  // 다시 읽는 동안에도 저장 중으로 둔다 — 버튼이 먼저 풀리면 같은 응답을 또 누르게 된다.
   await loadData();
+  savingAttendance.value = false;
   loginModalOpen.value = false;
-  // push 가 아니라 replace — 이미 저장한 뒤라 뒤로가기로 확인 창이 다시 열리면
-  // 저장이 안 된 줄 알고 또 누르게 된다.
-  router.replace({ path: ROUTE_PATHS.MONTHLY, query: { month: attendanceYM.value } });
+  // 참석 확인 주소(링크로 연 창)에서 저장했으면 그 달 월간 기록으로 바꾼다.
+  // push 가 아니라 replace — 뒤로가기로 확인 창이 다시 열리면 저장이 안 된 줄 알고
+  // 또 누르게 된다. 계정 버튼으로 연 창이면 보던 화면(랭킹·나의 기록)에 그대로 둔다.
+  if (route.path === ROUTE_PATHS.ATTENDANCE) {
+    router.replace({ path: ROUTE_PATHS.MONTHLY, query: { month: attendanceYM.value } });
+  }
 }
 
 // 임시 PIN(관리자가 새로 만들었거나 초기화한 PIN, 또는 옛 공통 기본값)으로
@@ -116,33 +123,46 @@ async function logoutFromPinChange(): Promise<void> {
 }
 
 function onForcedPinChanged(): void {
-  toast({ title: 'PIN 변경 완료', description: '다음 로그인부터 새 PIN 사용' });
+  toast({ title: 'PIN 변경 완료', description: '다음 로그인부터 새 PIN 사용 · 다른 기기는 로그아웃됨' });
 }
 
 // 일정 시간(회원 3시간, 관리자 30분) 아무 조작이 없으면 스스로 로그아웃한다. 라운드 중 스코어를 보다
 // 자리를 뜬 기기가 그대로 열려 있지 않게 하려는 것이라, "이 기기에서 로그인
 // 유지"를 켠 경우에도 똑같이 걸린다. 서버도 같은 규칙을 갖고 있고(P6-1),
-// 여기서는 그 사실을 사용자에게 알리는 일까지 한다.
+// 안내는 토스트가 아니라 로그인 화면 한 곳에서 한다 — 앱을 다시 열었을 때
+// 유휴로 끊긴 경우와 같은 자리·같은 문구다. 사유는 로그아웃 뒤에 남긴다. 그동안
+// 아래 감시가 먼저 홈으로 보내지 않도록 표시해 둔다. 안내 시간이 역할마다
+// 달라 역할도 함께 남긴다.
+let idleLoggingOut = false;
 useIdleLogout(async () => {
-  const label = idleTimeoutLabel(currentMember.value?.role);
-  await logout('idle');
-  loginModalOpen.value = false;
-  router.replace(ROUTE_PATHS.HOME);
-  toast({
-    title: '자동 로그아웃',
-    description: `${label} 동안 사용 없음 · 다시 로그인 필요`,
-    // 0 = 직접 닫을 때까지. 자리를 비운 사이 뜬 안내라 6초 뒤 사라지면 놓친다.
-    duration: 0,
-  });
+  idleLoggingOut = true;
+  const role = currentMember.value?.role;
+  try {
+    await logout('idle');
+    setSessionEndReason('idle', role);
+  } finally {
+    idleLoggingOut = false;
+  }
+  // 다시 로그인하면 보던 화면으로 돌아가도록 주소를 남긴다.
+  router.replace(loginRoute(route.fullPath));
 });
 
 // 로그인 전에는 members(id, name) 만 가져온다. 나머지 테이블은 세션이 생긴
 // 뒤에야 요청한다 — 서버 RLS 도 같은 규칙으로 막는다. (P1-2)
 // 한 번 불러온 데이터는 모듈 스코프 배열에 남으므로 탭·월을 바꿔도 재요청이
 // 없다. 갱신은 저장 직후 loadData() 를 다시 부를 때만 일어난다.
+//
+// 로그인 상태가 끝나면(본인 로그아웃·유휴·서버 폐기) 어느 화면에 있든 홈으로
+// 보낸다. 보호 화면에 남겨 두면 데이터가 빈 표와 헤더의 "로그인" 버튼만 보여
+// 무슨 일인지 알 수 없다. 사유는 그 전에 session 에 남아 로그인 화면이 보여 준다.
 watch(isLoggedIn, (loggedIn) => {
-  if (loggedIn) loadData();
-  else clearData();
+  if (loggedIn) {
+    loadData();
+    return;
+  }
+  clearData();
+  loginModalOpen.value = false;
+  if (!idleLoggingOut && route.path !== ROUTE_PATHS.HOME) router.replace(loginRoute(route.fullPath));
 });
 
 onMounted(async () => {
@@ -194,7 +214,6 @@ onMounted(async () => {
         <ul class="list-disc pl-4 text-muted-foreground space-y-0.5">
           <li>임시 PIN은 관리자에게 받은 4자리</li>
           <li>본인만 아는 새 4자리로 변경 후 이용 가능</li>
-          <li>다음 로그인부터 새 PIN 사용</li>
           <li>PIN 분실 시 관리자에게 초기화 요청</li>
         </ul>
       </div>

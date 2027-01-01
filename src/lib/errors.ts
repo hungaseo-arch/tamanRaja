@@ -29,5 +29,14 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
   if (/failed to fetch|load failed|networkerror|network request failed/i.test(raw)) {
     return '서버 연결 실패 · 네트워크 상태 확인 후 다시 시도';
   }
-  return raw || fallback;
+  if (/timeout|timed out|statement_timeout/i.test(raw)) {
+    return `${fallback} · 서버 응답 지연 · 잠시 후 다시 시도`;
+  }
+  if (/jwt|permission denied|not authorized|unauthorized|401|403/i.test(raw)) {
+    return `${fallback} · 접근 권한 없음 · 다시 로그인 후 시도`;
+  }
+  // 서버 함수가 직접 내는 안내는 한국어다. 그 밖의 원문(영문 DB·라이브러리 오류)은
+  // 회원이 할 수 있는 일을 알려 주지 못하므로 화면에 그대로 내지 않는다.
+  if (raw && /[가-힣]/.test(raw)) return raw;
+  return raw ? `${fallback} · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의` : fallback;
 }

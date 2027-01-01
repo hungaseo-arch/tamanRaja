@@ -20,12 +20,15 @@ const route = useRoute();
 
 // line1/line2 는 lg~xl 구간에서 두 줄로 접기 위한 것. 좁은 폭(<lg)에서는
 // 상단 nav 자체를 쓰지 않고 하단 탭 바로 내려가므로 label 만 쓴다.
-// tabLabel 은 하단 탭 바 전용 짧은 이름. 탭 라벨은 14px 라 375px 폭의 5칸
-// (칸당 75px, 좌우 여백 4px 를 빼면 글자 폭 71px)에서 한 줄에 들어가야 한다.
-// 14px 한글은 글자당 약 14px 이므로 공백 포함 5자(약 60~66px)까지가 한계다.
-// '27년 핸디' 는 5자라 한 줄에 들어간다.
-// accent 는 확정 전(안) 화면 표시용. 활성 색을 초록 대신 주의색(--warning)으로 쓴다.
-interface NavItem { path: string; label: string; tabLabel?: string; line1: string; line2: string; icon: Component; accent?: boolean }
+// 탭 라벨은 14px 라 375px 폭의 5칸(칸당 75px, 좌우 여백 4px 를 빼면 글자 폭
+// 71px)에서 한 줄에 들어가야 한다. 14px 한글은 글자당 약 14px 이므로 공백
+// 포함 5자(약 60~66px)까지가 한계다. 'NN년 핸디' 는 5자라 한 줄에 들어간다.
+interface NavItem { path: string; label: string; line1: string; line2: string; icon: Component }
+
+// 핸디 정책 화면이 다루는 기준핸디 확정 연도. 해가 바뀌면 이 값 하나만 고친다
+// (메뉴 이름 세 곳이 여기서 나온다).
+const POLICY_YEAR = 2027;
+const policyYY = `${String(POLICY_YEAR).slice(-2)}년`;
 
 const navItems = computed<NavItem[]>(() => {
   const items: NavItem[] = [
@@ -38,14 +41,14 @@ const navItems = computed<NavItem[]>(() => {
     items.push({ path: ROUTE_PATHS.PROFILE, label: '나의 기록', line1: '나의', line2: '기록', icon: UserRound });
     items.push({
       path: ROUTE_PATHS.HANDICAP_POLICY,
-      label: '27년 핸디',
-      line1: '27년',
+      label: `${policyYY} 핸디`,
+      line1: policyYY,
       line2: '핸디',
       icon: Scale,
     });
   }
   // 접속 기록은 관리자에게만 보인다. 메뉴를 감추는 것은 편의일 뿐 권한
-  // 경계가 아니다 — 주소를 직접 쳐도 서버 RPC 가 거절한다.
+  // 경계가 아니다. 주소를 직접 쳐도 서버 RPC 가 거절한다.
   if (isAdmin.value) {
     items.push({ path: ROUTE_PATHS.ADMIN_LOGS, label: '접속 기록', line1: '접속', line2: '기록', icon: History });
     items.push({ path: ROUTE_PATHS.ADMIN_MEMBERS, label: '회원 관리', line1: '회원', line2: '관리', icon: Users });
@@ -96,19 +99,20 @@ function isActive(path: string): boolean {
       class="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
       @click.prevent="focusMain"
     >본문 바로가기</a>
-    <header class="shrink-0 relative z-20 bg-card border-b border-border shadow-sm">
+    <header class="shrink-0 relative z-20 bg-card border-b border-border">
       <div class="w-full px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
         <div class="flex items-center h-14 sm:h-16 gap-x-1.5 sm:gap-x-2">
 
           <!-- 로고. 좁은 폭에서는 메뉴가 하단 탭 바로 내려가 자리가 남으므로
                제목을 숨기지 않는다 (기존에는 sm 미만에서 통째로 사라졌다). -->
           <!-- 사이트 이름은 h1 이 아니다. h1 은 각 페이지가 "무슨 화면인지"를
-               말하는 데 쓴다 — 여기에 h1 을 두면 페이지마다 h1 이 둘이 된다. -->
-          <!-- 누르면 홈 화면으로 간다. 홈 경로가 메인 화면으로 이어 준다. -->
+               말하는 데 쓴다. 여기에 h1 을 두면 페이지마다 h1 이 둘이 된다. -->
+          <!-- 로그인 상태면 월간 기록으로 바로 간다. 홈(로그인 화면)을 거치면
+               월간 화면을 받는 동안 로그인 화면이 비쳐 로그아웃된 것처럼 보인다. -->
           <RouterLink
-            :to="ROUTE_PATHS.HOME"
+            :to="isLoggedIn ? ROUTE_PATHS.MONTHLY : ROUTE_PATHS.HOME"
             class="flex items-center gap-2 sm:gap-3 min-w-0 text-foreground no-underline hover:opacity-80"
-            aria-label="따만라자 골프모임 홈으로 이동"
+            :aria-label="isLoggedIn ? '따만라자 골프모임 · 월간 기록으로 이동' : '따만라자 골프모임 · 홈으로 이동'"
           >
             <span class="text-2xl sm:text-4xl shrink-0" aria-hidden="true">🏌️</span>
             <span class="text-base sm:text-xl font-bold whitespace-nowrap truncate">따만라자 골프모임</span>
@@ -123,7 +127,7 @@ function isActive(path: string): boolean {
               :class="cn(
                 'flex shrink-0 items-center justify-center whitespace-nowrap px-3 xl:px-4 py-1.5 rounded-lg text-sm font-medium transition-colors text-center leading-tight',
                 isActive(item.path)
-                  ? (item.accent ? 'bg-warning text-white' : 'bg-primary text-primary-foreground')
+                  ? 'bg-primary text-primary-foreground'
                   : 'text-muted-foreground hover:text-foreground hover:bg-accent'
               )"
               :aria-current="isActive(item.path) ? 'page' : undefined"
@@ -144,16 +148,22 @@ function isActive(path: string): boolean {
             <!-- 좁은 폭에서도 글자를 숨기지 않는다. 로그인 전에는 '로그인',
                  로그인 후에는 이름을 보이고, 이름이 길면 말줄임(max-w-24=96px)으로
                  자른다. 375px 에서 로고(약 130px)와 합쳐도 헤더 폭 351px 안이다. -->
+            <!-- 참석 응답은 메뉴가 아니라 이 버튼 안(계정 창 첫 탭)에 있다. 이름만
+                 두면 참석을 찾는 회원에게 단서가 없어 두 번째 줄에 '참석 응답'을
+                 적는다. 44px 높이 안에 14px·13px 두 줄이 들어간다. -->
             <Button
               v-if="isLoggedIn && currentMember"
               variant="outline"
               size="sm"
-              class="gap-2 max-w-40"
-              :aria-label="`${currentMember.name} 님 계정`"
+              class="h-11 sm:h-11 gap-2 max-w-40 px-2.5"
+              :aria-label="`${currentMember.name} 님 · 참석 응답·PIN 변경·로그아웃`"
               @click="onLoginClick"
             >
               <User class="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
-              <span class="max-w-24 truncate font-medium sm:max-w-32">{{ currentMember.name }}</span>
+              <span class="flex min-w-0 flex-col items-start leading-tight">
+                <span class="max-w-24 truncate font-medium sm:max-w-32">{{ currentMember.name }}</span>
+                <span class="text-[13px] font-normal text-muted-foreground">참석 응답</span>
+              </span>
             </Button>
             <Button v-else variant="default" size="sm" class="gap-1.5" @click="onLoginClick">
               <User class="w-4 h-4" aria-hidden="true" />
@@ -167,7 +177,7 @@ function isActive(path: string): boolean {
 
     <!-- 이 앱에서 세로로 스크롤되는 상자는 여기 하나다. 각 화면은 자기
          높이를 정하지 않고 내용만큼 길어지고, 넘치는 만큼 여기서 스크롤된다.
-         가로 폭도 여기서 자르지 않는다 — 각 화면이 container … max-w-5xl 로
+         가로 폭도 여기서 자르지 않는다. 각 화면이 container … max-w-5xl 로
          스스로 정한다. 여기에 max-w 를 두면 그 선언이 조용히 무시된다.
          relative 는 빼면 안 된다: sr-only 처럼 기준 상자 없는 absolute 요소가
          main 밖(문서)에 걸려 창 전체가 스크롤되고, 맨 아래에서 위로 끌려 올라간다. -->
@@ -192,7 +202,7 @@ function isActive(path: string): boolean {
           :class="cn(
             'relative flex-1 min-w-0 flex flex-col items-center justify-start pt-1.5 gap-0.5 px-0.5 text-center text-sm whitespace-nowrap leading-tight transition-colors',
             isActive(item.path)
-              ? cn('font-bold', item.accent ? 'text-warning' : 'text-primary')
+              ? 'font-bold text-primary'
               : 'font-medium text-muted-foreground hover:text-foreground'
           )"
           :aria-current="isActive(item.path) ? 'page' : undefined"
@@ -200,11 +210,11 @@ function isActive(path: string): boolean {
           <!-- 색 외 단서: 활성 탭 상단 막대 + 굵은 글씨 -->
           <span
             v-if="isActive(item.path)"
-            :class="cn('absolute inset-x-3 top-0 h-1 rounded-b-full', item.accent ? 'bg-warning' : 'bg-primary')"
+            class="absolute inset-x-3 top-0 h-1 rounded-b-full bg-primary"
             aria-hidden="true"
           />
           <component :is="item.icon" class="w-5 h-5 shrink-0" aria-hidden="true" />
-          <span class="max-w-full truncate">{{ item.tabLabel ?? item.label }}</span>
+          <span class="max-w-full truncate">{{ item.label }}</span>
         </RouterLink>
         <button
           v-if="moreItems.length"
@@ -232,7 +242,7 @@ function isActive(path: string): boolean {
             :to="item.path"
             :class="cn(
               'flex min-h-11 items-center gap-3 rounded-md px-3 text-base font-medium transition-colors hover:bg-accent',
-              isActive(item.path) ? (item.accent ? 'bg-warning/10 font-bold text-warning' : 'bg-primary/10 font-bold text-primary') : 'text-foreground'
+              isActive(item.path) ? 'bg-primary/10 font-bold text-primary-strong' : 'text-foreground'
             )"
             :aria-current="isActive(item.path) ? 'page' : undefined"
           >

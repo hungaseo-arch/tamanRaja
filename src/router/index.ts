@@ -7,6 +7,7 @@ import {
 import { LEGACY_ROUTE_PATHS, ROUTE_PATHS } from '@/lib';
 import { loadSession } from '@/lib/session';
 import { setPageTitle } from '@/lib/title';
+import { safeRedirect } from '@/lib/redirect';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -91,7 +92,7 @@ export const router = createRouter({
   routes,
 });
 
-const AUTH_REQUIRED = new Set<string>([
+export const AUTH_REQUIRED: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.MONTHLY,
   ROUTE_PATHS.RANKING,
   ROUTE_PATHS.PROFILE,
@@ -105,9 +106,23 @@ router.beforeEach((to) => {
   // 없는 경로는 로그인 여부와 무관하게 404 를 보여준다 (홈으로 튕기면
   // 주소가 틀렸다는 사실 자체를 알 수 없다).
   if (AUTH_REQUIRED.has(to.path) && !isLoggedIn()) {
-    return ROUTE_PATHS.HOME;
+    return loginRoute(to.fullPath);
   }
 });
+
+/**
+ * 로그인 화면 주소. 보던 화면을 ?redirect= 로 달아 로그인 뒤 그리로 돌아가게 한다.
+ * 기본 도착지(월간 기록, 쿼리 없음)면 주소를 깔끔하게 두려고 달지 않는다.
+ */
+export function loginRoute(from?: string) {
+  if (!from || from === ROUTE_PATHS.MONTHLY || !safeRedirect(from, AUTH_REQUIRED)) return { path: ROUTE_PATHS.HOME };
+  return { path: ROUTE_PATHS.HOME, query: { redirect: from } };
+}
+
+/** 로그인 뒤 갈 곳. ?redirect= 가 앱 안의 로그인 필요 화면일 때만 따르고, 아니면 월간 기록. */
+export function afterLoginPath(redirect: unknown): string {
+  return safeRedirect(redirect, AUTH_REQUIRED) ?? ROUTE_PATHS.MONTHLY;
+}
 
 // 화면이 바뀔 때만 제목을 바꾼다. 같은 화면에서 쿼리만 바뀌는 이동(월간 기록의
 // ?month=)에서 덮어쓰면, 페이지가 붙여 둔 연월이 지워진다.

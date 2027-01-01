@@ -68,6 +68,68 @@ export interface StoredSession {
   lastActiveAt?: string;
 }
 
+// ── 로그아웃 사유 ─────────────────────────────────────────────────────────────
+// 앱을 다시 열었을 때 말없이 로그인 화면만 보이면 회원은 왜 풀렸는지 모른다.
+// 세션을 버린 이유를 이 탭의 sessionStorage 에 한 번만 남기고, 로그인 화면이
+// 읽으면서 지운다. 유휴 시간이 역할마다 달라(회원 3시간·관리자 30분) 역할도
+// 함께 남긴다. clearSession 은 이 키를 지우지 않는다 — 로그아웃과 사유 기록의
+// 순서에 상관없이 안내가 남도록.
+export type SessionEndReason = 'idle' | 'expired' | 'revoked';
+export interface SessionEnd {
+  reason: SessionEndReason;
+  role?: MemberRole;
+}
+const END_REASON_KEY = `${STORAGE_PREFIX}end-reason`;
+
+export function setSessionEndReason(reason: SessionEndReason, role?: MemberRole): void {
+  try {
+    sessionStorage.setItem(END_REASON_KEY, JSON.stringify({ reason, role }));
+  } catch {
+    /* 저장소 접근이 막힌 브라우저에서는 안내만 생략 */
+  }
+}
+
+/** 마지막으로 세션이 끝난 이유. 읽으면 지운다. */
+export function consumeSessionEndReason(): SessionEnd | null {
+  try {
+    const raw = sessionStorage.getItem(END_REASON_KEY);
+    sessionStorage.removeItem(END_REASON_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<SessionEnd>;
+    if (v.reason !== 'idle' && v.reason !== 'expired' && v.reason !== 'revoked') return null;
+    return { reason: v.reason, role: v.role };
+  } catch {
+    return null;
+  }
+}
+
+/** 로그인 화면에 보일 문구. 역할을 모르면 회원 기준(3시간)으로 적는다. */
+export function describeSessionEnd(reason: SessionEndReason, role?: MemberRole): string {
+  switch (reason) {
+    case 'idle':
+      return `${idleTimeoutLabel(role)} 동안 사용이 없어 로그아웃됨 · 다시 로그인 필요`;
+    case 'expired':
+      return '로그인 유지 기간(30일) 만료 · 다시 로그인 필요';
+    case 'revoked':
+      return '서버에서 로그인 해제됨 (다른 기기에서 PIN 변경·관리자 PIN 초기화·장기 미사용) · 다시 로그인 필요';
+  }
+}
+
+// 저장된 세션이 왜 못 쓰게 됐는지. 쓸 수 있거나 깨진 값이면 null.
+function staleReason(raw: string | null): SessionEnd | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (!parsed?.token) return null;
+    const role = parsed.member?.role;
+    if (parsed.expiresAt && new Date(parsed.expiresAt) <= new Date()) return { reason: 'expired', role };
+    if (Date.now() >= idleDeadline(parsed)) return { reason: 'idle', role };
+  } catch {
+    /* 깨진 값은 사유 없이 버린다 */
+  }
+  return null;
+}
+
 // 요청 헤더에 실을 토큰을 동기적으로 얻기 위한 캐시.
 // storage 접근은 느리고, supabase 의 fetch 래퍼는 매 요청마다 호출된다.
 let cached: StoredSession | null | undefined;
@@ -105,10 +167,15 @@ function stores(): Storage[] {
 
 function read(): StoredSession | null {
   for (const store of stores()) {
-    const session = parse(store.getItem(SESSION_KEY));
+    const raw = store.getItem(SESSION_KEY);
+    const session = parse(raw);
     if (session) return session;
-    // 만료됐거나 깨진 값은 그 자리에서 버린다.
-    if (store.getItem(SESSION_KEY) !== null) store.removeItem(SESSION_KEY);
+    // 만료됐거나 깨진 값은 그 자리에서 버리고, 이유가 있으면 로그인 화면에 넘긴다.
+    if (raw !== null) {
+      store.removeItem(SESSION_KEY);
+      const end = staleReason(raw);
+      if (end) setSessionEndReason(end.reason, end.role);
+    }
   }
   return null;
 }
@@ -119,7 +186,9 @@ export function loadSession(): StoredSession | null {
   // 실리는 토큰이므로, 타이머와 별개로 여기서도 한 번 본다 — 절전에서
   // 깨어난 직후처럼 타이머가 늦게 도는 상황에서도 끝난 세션을 안 보낸다.
   if (cached && Date.now() >= idleDeadline(cached)) {
+    const role = cached.member?.role;
     clearSession();
+    setSessionEndReason('idle', role);
     return null;
   }
   return cached;
@@ -149,6 +218,7 @@ export function clearSession(): void {
     const keys: string[] = [];
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i);
+      if (key === END_REASON_KEY) continue;
       if (key && (key.startsWith(STORAGE_PREFIX) || LEGACY_KEYS.includes(key))) keys.push(key);
     }
     keys.forEach((key) => store.removeItem(key));

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import Button from '@/components/ui/Button.vue';
 import { ROUTE_PATHS } from '@/lib';
 import { useAuth } from '@/composables/useAuth';
 
-const route = useRoute();
 const router = useRouter();
 const { isLoggedIn } = useAuth();
 
@@ -20,7 +19,6 @@ function goHome(): void {
     <p class="text-sm text-muted-foreground">
       없는 주소 또는 옮겨진 주소
     </p>
-    <p class="text-xs text-muted-foreground break-all font-mono">#{{ route.fullPath }}</p>
     <Button variant="default" size="sm" @click="goHome">
       {{ isLoggedIn ? '월간 기록으로' : '로그인 화면으로' }}
     </Button>

@@ -5,6 +5,7 @@ import {
   invalidateSessionCache,
   loadSession,
   saveSession,
+  setSessionEndReason,
   type SessionMember,
 } from '@/lib/session';
 import { clearAttendance } from '@/composables/useAttendance';
@@ -31,12 +32,38 @@ export type LoginResult =
   | { ok: true }
   | { ok: false; reason: 'invalid'; remainingAttempts: number | null }
   | { ok: false; reason: 'locked'; retryAfterSeconds: number }
+  | { ok: false; reason: 'network' }
   | { ok: false; reason: 'error'; message: string };
 
 export type ChangePinResult =
   | { ok: true }
   | { ok: false; reason: ChangePinFailure }
+  | { ok: false; reason: 'network' }
   | { ok: false; reason: 'error'; message: string };
+
+/** fetch 가 서버에 닿지 못했을 때 브라우저마다 다른 문구 (Chrome·Firefox·Safari·Node). */
+const NETWORK_ERROR = /failed to fetch|networkerror|load failed|fetch failed|network request failed/i;
+
+export function isNetworkError(e: unknown): boolean {
+  const message = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && NETWORK_ERROR.test(message);
+}
+
+/** RPC 호출. 던져진 예외와 error 응답 중 연결 실패를 'network' 로 가른다. */
+async function callRpc(
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<{ data: unknown; failure: null } | { data: null; failure: { reason: 'network' } | { reason: 'error'; message: string } }> {
+  try {
+    const { data, error } = await supabase.rpc(fn, args);
+    if (!error) return { data, failure: null };
+    if (isNetworkError(error)) return { data: null, failure: { reason: 'network' } };
+    return { data: null, failure: { reason: 'error', message: error.message } };
+  } catch (e) {
+    if (isNetworkError(e)) return { data: null, failure: { reason: 'network' } };
+    return { data: null, failure: { reason: 'error', message: e instanceof Error ? e.message : String(e) } };
+  }
+}
 
 type ChangePinFailure = 'invalid' | 'same' | 'weak' | 'invalid_format' | 'locked' | 'unauthenticated';
 
@@ -73,8 +100,11 @@ export function describeLoginError(result: Exclude<LoginResult, { ok: true }>): 
       return result.remainingAttempts !== null
         ? `PIN 불일치 (남은 시도 ${result.remainingAttempts}회)`
         : 'PIN 불일치';
+    case 'network':
+      return '서버 연결 실패 · PIN 확인 전이라 시도 횟수 차감 없음 · 인터넷 연결 확인 후 다시 시도';
     default:
-      return `로그인 중 오류 발생 — ${result.message}`;
+      // 서버 원문(영문)은 화면에 내지 않는다. 사용자가 할 수 있는 일만 알린다.
+      return '서버 오류로 로그인 실패 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의';
   }
 }
 
@@ -93,8 +123,10 @@ export function describeChangePinError(result: Exclude<ChangePinResult, { ok: tr
       return '로그인 일시 잠김 · 잠시 후 다시 시도';
     case 'unauthenticated':
       return '세션 만료 · 다시 로그인 필요';
+    case 'network':
+      return '서버 연결 실패 · PIN 은 바뀌지 않음 · 인터넷 연결 확인 후 다시 시도';
     default:
-      return `저장 중 오류 발생 — ${result.message}`;
+      return '서버 오류로 저장 실패 · PIN 은 바뀌지 않음 · 잠시 후 다시 시도';
   }
 }
 
@@ -116,12 +148,12 @@ export function useAuth(): UseAuthReturn {
   // 수명(30일)과 폐기 권한은 서버에 있다. 기본은 끔 — 공용 기기에서 무심코
   // 로그인한 사람이 로그인된 채로 남지 않도록 명시적으로 켜게 한다.
   const login = async (memberId: string, pin: string, remember = false): Promise<LoginResult> => {
-    const { data, error } = await supabase.rpc('verify_pin', {
+    const { data, failure } = await callRpc('verify_pin', {
       p_member_id: Number(memberId),
       p_pin: pin,
     });
 
-    if (error) return { ok: false, reason: 'error', message: error.message };
+    if (failure) return { ok: false, ...failure };
 
     const res = data as VerifyPinResponse | null;
     if (!res) return { ok: false, reason: 'error', message: '서버 응답 없음' };
@@ -161,12 +193,12 @@ export function useAuth(): UseAuthReturn {
   };
 
   const changePin = async (oldPin: string, newPin: string): Promise<ChangePinResult> => {
-    const { data, error } = await supabase.rpc('change_pin', {
+    const { data, failure } = await callRpc('change_pin', {
       p_old_pin: oldPin,
       p_new_pin: newPin,
     });
 
-    if (error) return { ok: false, reason: 'error', message: error.message };
+    if (failure) return { ok: false, ...failure };
 
     const res = data as { ok: boolean; reason?: string } | null;
     if (!res) return { ok: false, reason: 'error', message: '서버 응답 없음' };
@@ -197,7 +229,10 @@ export function useAuth(): UseAuthReturn {
 
     const res = data as SessionMemberResponse | null;
     if (!res) {
+      // 브라우저에는 살아 있는 세션을 서버가 거절했다: 폐기(다른 기기 로그인·PIN 초기화)
+      // 또는 서버 쪽 유휴 만료. 로그인 화면이 이유를 보여 주도록 남긴다.
       clearSession();
+      setSessionEndReason('revoked');
       currentMember.value = null;
       return false;
     }
