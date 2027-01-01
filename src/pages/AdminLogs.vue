@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { RefreshCw } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
@@ -35,6 +35,7 @@ import DetailItem from '@/components/ui/DetailItem.vue';
  */
 
 const router = useRouter();
+const route = useRoute();
 const { isLoggedIn, isAdmin } = useAuth();
 
 if (!isLoggedIn.value) router.replace(ROUTE_PATHS.HOME);
@@ -93,9 +94,22 @@ const PERIODS = [
   { value: '',   label: '전체 기간' },
 ] as const;
 
-const memberFilter = ref('');
-const periodFilter = ref('7');
-const eventFilter = ref('');
+// 필터는 주소(?member=&period=&kind=)에 남긴다. 새로고침·뒤로가기·링크 공유 뒤에도
+// 맞춰 둔 조건이 그대로다. 주소에 없는 값·모르는 값은 기본값으로 읽는다.
+function queryValue(key: string, allowed: readonly string[] | null, fallback: string): string {
+  const v = route.query[key];
+  if (typeof v !== 'string') return fallback;
+  if (allowed && !allowed.includes(v)) return fallback;
+  if (!allowed && !/^\d+$/.test(v)) return fallback;
+  return v;
+}
+
+const EVENT_FILTER_KEYS = ['session', 'login_failed', 'locked', 'pin_reset'] as const;
+
+const memberFilter = ref(queryValue('member', null, ''));
+// '전체 기간'(빈 값)은 주소에서 'all' 로 적는다 — 빈 값은 '없음(기본 7일)'과 구분되지 않는다.
+const periodFilter = ref(route.query.period === 'all' ? '' : queryValue('period', ['1', '7', '30'], '7'));
+const eventFilter = ref(queryValue('kind', EVENT_FILTER_KEYS, ''));
 
 const memberOptions = computed(() => [
   { value: '', label: '전체 회원' },
@@ -104,12 +118,23 @@ const memberOptions = computed(() => [
     .map((m) => ({ value: m.id, label: m.name })),
 ]);
 
-// 접속(로그인~로그아웃)은 한 줄이라 구분 필터도 '접속' 하나로 묶는다.
+// 접속(로그인~종료)은 한 줄이라 구분 필터도 하나로 묶는다. 이름은 표의 구분
+// 배지(접속 중·로그아웃·자동 로그아웃·세션 만료)와 같은 말로 적는다.
 const eventOptions = [
   { value: '', label: '전체 구분' },
-  { value: 'session', label: '접속' },
+  { value: 'session', label: '접속 중·로그아웃·만료' },
   ...(['login_failed', 'locked', 'pin_reset'] as const).map((k) => ({ value: k, label: EVENT_META[k].label })),
 ];
+
+const filtersAtDefault = computed(
+  () => memberFilter.value === '' && periodFilter.value === '7' && eventFilter.value === ''
+);
+
+function resetFilters(): void {
+  memberFilter.value = '';
+  periodFilter.value = '7';
+  eventFilter.value = '';
+}
 
 /** 기간 필터의 시작 시각. '오늘' 은 24시간 전이 아니라 오늘 0시부터다. */
 function periodStart(): string | null {
@@ -157,7 +182,15 @@ async function load(): Promise<void> {
   loading.value = false;
 }
 
-watch([memberFilter, periodFilter, eventFilter], () => void load());
+watch([memberFilter, periodFilter, eventFilter], ([member, period, kind]) => {
+  // 기본값은 주소에서 뺀다. replace 라 필터를 바꿀 때마다 뒤로가기 기록이 쌓이지 않는다.
+  const query: Record<string, string> = {};
+  if (member) query.member = member;
+  if (period !== '7') query.period = period === '' ? 'all' : period;
+  if (kind) query.kind = kind;
+  void router.replace({ query });
+  void load();
+});
 onMounted(() => void load());
 
 // ── 표기 ─────────────────────────────────────────────────────────────────────
@@ -247,7 +280,7 @@ watch(compact, (isCompact) => {
     <div class="container mx-auto px-4 py-2 max-w-5xl space-y-3">
       <div class="flex items-center gap-2 pt-1">
         <h1 class="text-lg font-bold text-foreground mr-auto">
-          접속 기록 <span class="text-muted-foreground font-medium text-sm">— 관리자</span>
+          접속 기록 <span class="text-muted-foreground font-medium text-sm">· 관리자 전용</span>
         </h1>
         <Button
           variant="outline"
@@ -258,7 +291,10 @@ watch(compact, (isCompact) => {
           @click="load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
-          <span class="hidden sm:inline">새로고침</span>
+          <!-- 움직임 줄이기 설정이면 회전이 멈춘다. 그때는 좁은 화면에서도 글자로 보인다. -->
+          <span :class="loading ? 'hidden sm:inline motion-reduce:inline' : 'hidden sm:inline'">
+            {{ loading ? '불러오는 중' : '새로고침' }}
+          </span>
         </Button>
       </div>
 
@@ -297,19 +333,30 @@ watch(compact, (isCompact) => {
             label="접속 기록"
             :skeleton-rows="8"
             empty-title="해당 조건의 기록 없음"
-            empty-hint="기간 확대 또는 필터 해제"
+            :empty-hint="filtersAtDefault ? '기간 확대로 이전 기록 확인' : '기간 확대 또는 필터 해제'"
             container-class="py-6"
             @retry="load()"
           >
+            <!-- 필터 셋을 하나씩 되돌리지 않게 한 번에 기본 조건(전체 회원·최근 7일·전체 구분)으로. -->
+            <template #empty-action>
+              <Button
+                v-if="!filtersAtDefault"
+                variant="outline"
+                size="sm"
+                class="mt-2"
+                @click="resetFilters()"
+              >필터 초기화</Button>
+            </template>
             <div class="pt-4">
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
-                caption="회원별 접속(로그인~로그아웃) 이력"
+                caption="회원별 접속(로그인~로그아웃) 이력 · 시각은 접속 줄이면 로그인 시각, 그 외는 발생 시각"
               >
                 <TableHeader>
                   <TableRow>
-                    <TableHead class="font-bold text-foreground whitespace-nowrap">로그인</TableHead>
+                    <!-- 접속 줄은 로그인 시각, PIN 실패·잠금·초기화 줄은 일어난 시각이라 '시각' 으로 묶는다. -->
+                    <TableHead class="font-bold text-foreground whitespace-nowrap">시각</TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap">회원</TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap hidden sm:table-cell">로그아웃</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">구분</TableHead>
@@ -326,10 +373,10 @@ watch(compact, (isCompact) => {
                         @click="openDetail(row)"
                       >{{ formatStart(row) }}</RowDetailButton>
                     </TableCell>
-                    <TableCell class="font-medium whitespace-nowrap">{{ row.member_name }}</TableCell>
+                    <TableCell row-header class="font-medium whitespace-nowrap">{{ row.member_name }}</TableCell>
                     <TableCell class="font-mono whitespace-nowrap hidden sm:table-cell">{{ formatEnd(row) }}</TableCell>
                     <TableCell class="text-center whitespace-nowrap">
-                      <Badge :variant="rowMeta(row).variant">{{ rowMeta(row).label }}</Badge>
+                      <Badge :variant="rowMeta(row).variant" class="px-2 text-sm">{{ rowMeta(row).label }}</Badge>
                     </TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ formatDuration(row.duration_seconds) }}
@@ -344,7 +391,7 @@ watch(compact, (isCompact) => {
               <p class="text-sm text-muted-foreground mt-2 px-4">
                 {{ rows.length }}건
                 <template v-if="rows.length >= ROW_LIMIT">
-                  (최근 {{ ROW_LIMIT }}건까지만 표시 — 기간 축소 필요)
+                  (최근 {{ ROW_LIMIT }}건까지만 표시 · 기간 축소 필요)
                 </template>
                 · 기록 180일 보관
               </p>
@@ -371,7 +418,7 @@ watch(compact, (isCompact) => {
             <span class="font-mono">{{ formatWhenFull(detailRow.occurred_at) }}</span>
           </DetailItem>
           <DetailItem label="구분">
-            <Badge :variant="rowMeta(detailRow).variant">{{ rowMeta(detailRow).label }}</Badge>
+            <Badge :variant="rowMeta(detailRow).variant" class="px-2 text-sm">{{ rowMeta(detailRow).label }}</Badge>
           </DetailItem>
           <DetailItem v-if="detailRow.kind === 'session'" label="접속 시간">
             <span class="font-mono">{{ formatDuration(detailRow.duration_seconds) }}</span>
@@ -379,7 +426,7 @@ watch(compact, (isCompact) => {
           <DetailItem v-if="detailRow.actor_name" label="처리한 관리자">{{ detailRow.actor_name }}</DetailItem>
           <DetailItem :label="detailRow.actor_name ? '처리 기기' : '기기'">{{ formatDevice(detailRow.user_agent) }}</DetailItem>
           <DetailItem label="기기 원문">
-            <span class="text-xs text-muted-foreground wrap-break-word">{{ detailRow.user_agent ?? DASH }}</span>
+            <span class="text-[13px] text-muted-foreground wrap-break-word">{{ detailRow.user_agent ?? DASH }}</span>
           </DetailItem>
         </template>
       </RowDetailDialog>

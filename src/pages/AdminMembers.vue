@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { AlertCircle, Copy, RefreshCw, UserPlus } from 'lucide-vue-next';
+import { AlertCircle, Copy, RefreshCw, Share2, UserPlus } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useCompactTable } from '@/composables/useCompactTable';
@@ -117,7 +117,7 @@ const sortedRows = computed(() =>
 const REASONS: Record<string, string> = {
   invalid_name: '이름 확인 필요 (1~50자)',
   duplicate_name: '같은 이름의 회원 이미 있음',
-  invalid_std_hc: '기준핸디는 0~54 사이 숫자만 가능',
+  invalid_std_hc: '기준핸디는 0~54 사이 정수만 가능',
   invalid_month: '월은 YYYY-MM 형식만 가능',
   invalid_role: '잘못된 등급 값',
   not_found: '이미 삭제된 회원',
@@ -172,27 +172,46 @@ async function copyTempPin(): Promise<void> {
   }
 }
 
+// 공유 창(navigator.share)은 사용자가 누를 때만 연다. 값은 공유 대상에만 넘기고
+// 여기서는 남기지 않는다.
+const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+async function shareTempPin(): Promise<void> {
+  if (!tempPin.value) return;
+  try {
+    await navigator.share({
+      text: `따만라자 골프모임 임시 PIN ${tempPin.value.pin} · 첫 로그인에서 새 PIN 설정`,
+    });
+  } catch (e) {
+    // 사용자가 공유 창을 닫은 경우(AbortError)는 실패가 아니다.
+    if (e instanceof DOMException && e.name === 'AbortError') return;
+    toast({ title: '공유 실패', description: '복사 후 직접 전달 필요', variant: 'destructive' });
+  }
+}
+
 /**
- * 회원 관리 RPC 공통 호출. 실패는 전부 토스트로 알린다 —
- * 조용히 넘어가면 표가 그대로라 성공한 것처럼 보인다.
+ * 회원 관리 RPC 공통 호출. 실패는 조용히 넘기지 않는다 — 표가 그대로라
+ * 성공한 것처럼 보인다. 창 안에서 부른 경우(onError)는 통신 오류도 그 창
+ * 안에 남기고, 창 없이 부른 경우(복귀)만 토스트로 알린다. 한 창에서 사유
+ * 오류는 창 안, 통신 오류는 토스트로 갈라지면 어디를 봐야 할지 헷갈린다.
  */
 async function callRpc(
   fn: string,
   args: Record<string, unknown>,
-  fallback: string
+  fallback: string,
+  onError?: (message: string) => void
 ): Promise<RpcResult | null> {
-  const { data, error: rpcError } = await supabase.rpc(fn, args);
-
-  if (rpcError) {
-    toast({ title: fallback, description: describeError(rpcError, ''), variant: 'destructive' });
+  const fail = (description: string): null => {
+    if (onError) onError(`${fallback} · ${description}`);
+    else toast({ title: fallback, description, variant: 'destructive' });
     return null;
-  }
+  };
+
+  const { data, error: rpcError } = await supabase.rpc(fn, args);
+  if (rpcError) return fail(describeError(rpcError, '네트워크 상태 확인 후 다시 시도'));
 
   const res = (data ?? null) as RpcResult | null;
-  if (!res) {
-    toast({ title: fallback, description: '서버 응답 없음', variant: 'destructive' });
-    return null;
-  }
+  if (!res) return fail('서버 응답 없음 · 다시 시도');
   return res;
 }
 
@@ -208,6 +227,50 @@ const addMonth = ref(currentYearMonth());
 const addRole = ref('member');
 const addSaving = ref(false);
 const addError = ref<string | null>(null);
+// 칸별 오류는 저장을 누른 뒤부터 보인다. 입력 도중 빨간 글자가 먼저 뜨지 않게 한다.
+const addTried = ref(false);
+
+const STD_HC_MIN = 0;
+const STD_HC_MAX = 54;
+const ENROLL_MIN = 1970;
+
+// 서버(add_member)와 같은 규칙을 보내기 전에 본다. 서버가 거절하면 형 변환
+// 오류 원문("invalid input syntax…")이 그대로 나오던 것을 사람 말로 바꾼다.
+const addNameError = computed(() => {
+  const name = addName.value.trim();
+  if (!name) return '이름 입력 필요';
+  if (name.length > 50) return '이름은 50자 이내';
+  return null;
+});
+
+const addStdHcError = computed(() => {
+  const v = addStdHc.value.trim();
+  if (v === '') return '기준핸디 입력 필요';
+  if (!/^\d+$/.test(v)) return '소수점·기호 없이 정수만 입력';
+  const n = Number(v);
+  if (n < STD_HC_MIN || n > STD_HC_MAX) return `${STD_HC_MIN}~${STD_HC_MAX} 사이만 가능`;
+  return null;
+});
+
+const addYearError = computed(() => {
+  const v = addYear.value.trim();
+  if (v === '') return null; // 비워 두면 서버가 올해로 저장
+  const max = new Date().getFullYear();
+  if (!/^\d{4}$/.test(v)) return '네 자리 연도로 입력 (예: 2024)';
+  const n = Number(v);
+  if (n < ENROLL_MIN || n > max) return `${ENROLL_MIN}~${max} 사이만 가능`;
+  return null;
+});
+
+// type="month" 를 모르는 브라우저(데스크톱 Firefox·Safari 일부)는 글자 칸으로 그린다.
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const addMonthError = computed(() =>
+  MONTH_PATTERN.test(addMonth.value.trim()) ? null : 'YYYY-MM 형식으로 입력 (예: 2027-03)'
+);
+
+const addInvalid = computed(
+  () => !!(addNameError.value || addStdHcError.value || addYearError.value || addMonthError.value)
+);
 
 function currentYearMonth(): string {
   const now = new Date();
@@ -221,23 +284,37 @@ function openAdd(): void {
   addMonth.value = currentYearMonth();
   addRole.value = 'member';
   addError.value = null;
+  addTried.value = false;
   addOpen.value = true;
 }
 
+const ADD_FIELD_IDS = ['add-name', 'add-std-hc', 'add-year', 'add-month'] as const;
+
 async function submitAdd(): Promise<void> {
+  if (addSaving.value) return;
+  addTried.value = true;
   addError.value = null;
+  if (addInvalid.value) {
+    // 첫 번째로 틀린 칸으로 옮긴다. 오류 문구는 그 칸에 연결돼 함께 읽힌다.
+    const errors = [addNameError.value, addStdHcError.value, addYearError.value, addMonthError.value];
+    const i = errors.findIndex((e) => e !== null);
+    document.getElementById(ADD_FIELD_IDS[i])?.focus();
+    return;
+  }
   addSaving.value = true;
 
+  const name = addName.value.trim();
   const res = await callRpc(
     'add_member',
     {
-      p_name: addName.value,
-      p_std_hc: addStdHc.value === '' ? null : Number(addStdHc.value),
-      p_enrollment_year: addYear.value === '' ? null : Number(addYear.value),
-      p_start_month: addMonth.value,
+      p_name: name,
+      p_std_hc: Number(addStdHc.value.trim()),
+      p_enrollment_year: addYear.value.trim() === '' ? null : Number(addYear.value.trim()),
+      p_start_month: addMonth.value.trim(),
       p_role: addRole.value,
     },
-    '회원 추가 실패'
+    '회원 추가 실패',
+    (m) => { addError.value = m; }
   );
   addSaving.value = false;
 
@@ -249,7 +326,7 @@ async function submitAdd(): Promise<void> {
   }
 
   addOpen.value = false;
-  showTempPin(addName.value, res.temp_pin);
+  showTempPin(name, res.temp_pin);
   await load();
 }
 
@@ -258,10 +335,12 @@ async function submitAdd(): Promise<void> {
 const roleOpen = ref(false);
 const roleRow = ref<AdminMemberRow | null>(null);
 const roleSaving = ref(false);
+const roleError = ref<string | null>(null);
 const roleNext = computed(() => (roleRow.value?.role === 'admin' ? 'member' : 'admin'));
 
 function toggleRole(row: AdminMemberRow): void {
   roleRow.value = row;
+  roleError.value = null;
   roleOpen.value = true;
 }
 
@@ -269,28 +348,28 @@ async function submitRole(): Promise<void> {
   const row = roleRow.value;
   if (!row) return;
   const next = roleNext.value;
+  if (roleSaving.value) return;
   busyId.value = row.id;
   roleSaving.value = true;
+  roleError.value = null;
 
   const res = await callRpc(
     'set_member_role',
     { p_member_id: row.id, p_role: next },
-    '등급 변경 실패'
+    '등급 변경 실패',
+    (m) => { roleError.value = m; }
   );
   busyId.value = null;
   roleSaving.value = false;
-  roleOpen.value = false;
 
+  // 실패하면 창을 그대로 두고 사유를 창 안에 보인다 (다른 입력 창과 같은 방식).
   if (!res) return;
   if (!res.ok) {
-    toast({
-      title: '등급 변경 실패',
-      description: describeReason(res.reason, ''),
-      variant: 'destructive',
-    });
+    roleError.value = describeReason(res.reason, '등급 변경 실패');
     return;
   }
 
+  roleOpen.value = false;
   toast({ title: `${row.name} · ${next === 'admin' ? '관리자' : '회원'}로 변경 완료` });
   await load();
 }
@@ -303,24 +382,36 @@ const dormantRow = ref<AdminMemberRow | null>(null);
 const dormantMonth = ref(currentYearMonth());
 const dormantSaving = ref(false);
 const dormantError = ref<string | null>(null);
+const dormantTried = ref(false);
+const dormantMonthError = computed(() =>
+  MONTH_PATTERN.test(dormantMonth.value.trim()) ? null : 'YYYY-MM 형식으로 입력 (예: 2027-03)'
+);
 
 function openDormant(row: AdminMemberRow): void {
   dormantRow.value = row;
   dormantMonth.value = row.dormant_from ?? currentYearMonth();
   dormantError.value = null;
+  dormantTried.value = false;
   dormantOpen.value = true;
 }
 
 async function submitDormant(): Promise<void> {
   const row = dormantRow.value;
-  if (!row) return;
+  if (!row || dormantSaving.value) return;
 
+  dormantTried.value = true;
   dormantError.value = null;
+  if (dormantMonthError.value) {
+    document.getElementById('dormant-month')?.focus();
+    return;
+  }
   dormantSaving.value = true;
+  const from = dormantMonth.value.trim();
   const res = await callRpc(
     'set_member_dormant',
-    { p_member_id: row.id, p_from: dormantMonth.value },
-    '휴면 처리 실패'
+    { p_member_id: row.id, p_from: from },
+    '휴면 처리 실패',
+    (m) => { dormantError.value = m; }
   );
   dormantSaving.value = false;
 
@@ -331,12 +422,16 @@ async function submitDormant(): Promise<void> {
   }
 
   dormantOpen.value = false;
-  toast({ title: `${row.name} · ${formatYearMonth(dormantMonth.value)}부터 휴면 처리 완료` });
+  toast({ title: `${row.name} · ${formatYearMonth(from)}부터 휴면 처리 완료` });
   await load();
 }
 
-/** 휴면 해제. 되돌리기 쉬운 조작이라 별도 확인 없이 바로 처리한다. */
+/**
+ * 휴면 해제. 되돌리기 쉬운 조작이라 별도 확인 없이 바로 처리한다.
+ * 잘못 누른 경우를 위해 완료 토스트에 [되돌리기]를 두어 같은 휴면 시작월로 되돌린다.
+ */
 async function restore(row: AdminMemberRow): Promise<void> {
+  const prevFrom = row.dormant_from;
   busyId.value = row.id;
   const res = await callRpc(
     'set_member_dormant',
@@ -355,7 +450,29 @@ async function restore(row: AdminMemberRow): Promise<void> {
     return;
   }
 
-  toast({ title: `${row.name} 회원 현역 복귀 완료` });
+  toast({
+    title: `${row.name} 회원 현역 복귀 완료`,
+    action: prevFrom ? { label: '되돌리기', onClick: () => void undoRestore(row, prevFrom) } : undefined,
+    duration: prevFrom ? 8000 : undefined,
+  });
+  await load();
+}
+
+async function undoRestore(row: AdminMemberRow, from: string): Promise<void> {
+  busyId.value = row.id;
+  const res = await callRpc(
+    'set_member_dormant',
+    { p_member_id: row.id, p_from: from },
+    '되돌리기 실패'
+  );
+  busyId.value = null;
+
+  if (!res) return;
+  if (!res.ok) {
+    toast({ title: '되돌리기 실패', description: describeReason(res.reason, ''), variant: 'destructive' });
+    return;
+  }
+  toast({ title: `${row.name} · ${formatYearMonth(from)}부터 휴면 상태로 되돌림` });
   await load();
 }
 
@@ -396,11 +513,13 @@ function openReset(row: AdminMemberRow): void {
 
 async function submitReset(): Promise<void> {
   const row = resetRow.value;
-  if (!row) return;
+  if (!row || resetSaving.value) return;
 
   resetError.value = null;
   resetSaving.value = true;
-  const res = await callRpc('reset_member_pin', { p_member_id: row.id }, 'PIN 초기화 실패');
+  const res = await callRpc('reset_member_pin', { p_member_id: row.id }, 'PIN 초기화 실패', (m) => {
+    resetError.value = m;
+  });
   resetSaving.value = false;
 
   if (!res) return;
@@ -438,14 +557,15 @@ function openDelete(row: AdminMemberRow): void {
 
 async function submitDelete(): Promise<void> {
   const row = deleteRow.value;
-  if (!row) return;
+  if (!row || deleteSaving.value) return;
 
   deleteError.value = null;
   deleteSaving.value = true;
   const res = await callRpc(
     'delete_member',
     { p_member_id: row.id },
-    '회원 삭제 실패'
+    '회원 삭제 실패',
+    (m) => { deleteError.value = m; }
   );
   deleteSaving.value = false;
 
@@ -483,6 +603,11 @@ function statusLabel(row: AdminMemberRow): string {
   return row.dormant_from ? `휴면 ${formatYearMonth(row.dormant_from)}~` : '현역';
 }
 
+/** 등급 버튼·메뉴 공통 이름. 넓은 화면 버튼과 좁은 화면 메뉴가 같은 말을 쓴다. */
+function roleActionLabel(row: AdminMemberRow): string {
+  return row.role === 'admin' ? '관리자 해제' : '관리자 지정';
+}
+
 // ── 좁은 화면의 관리 메뉴 ────────────────────────────────────────────────────
 // 넓은 화면의 버튼 넷과 같은 동작·같은 막힘 조건이다. 막힌 이유는 title 대신
 // hint 로 보인다 — 손가락으로는 title 이 뜨지 않는다.
@@ -490,7 +615,7 @@ function menuItems(row: AdminMemberRow): DropdownMenuItem[] {
   const items: DropdownMenuItem[] = [];
   if (showRoleButton(row)) {
     items.push({
-      label: row.role === 'admin' ? '회원으로 내리기' : '관리자로 올리기',
+      label: roleActionLabel(row),
       onSelect: () => toggleRole(row),
       disabled: roleBlock(row) !== null,
       hint: roleBlock(row) ?? undefined,
@@ -535,7 +660,7 @@ watch(compact, (isCompact) => {
     <div class="container mx-auto px-4 py-2 max-w-5xl space-y-3">
       <div class="flex items-center gap-2 pt-1">
         <h1 class="text-lg font-bold text-foreground mr-auto">
-          회원 관리 <span class="text-muted-foreground font-medium text-sm">— 관리자</span>
+          회원 관리 <span class="text-muted-foreground font-medium text-sm">· 관리자 전용</span>
         </h1>
         <Button variant="default" size="xs" class="shrink-0 gap-1" @click="openAdd()">
           <UserPlus class="w-3.5 h-3.5" aria-hidden="true" />
@@ -550,12 +675,16 @@ watch(compact, (isCompact) => {
           @click="load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
-          <span class="hidden sm:inline">새로고침</span>
+          <!-- 움직임 줄이기 설정이면 회전이 멈춰 진행 단서가 없어진다. 그때는
+               좁은 화면에서도 글자로 "불러오는 중" 을 보인다. -->
+          <span :class="loading ? 'hidden sm:inline motion-reduce:inline' : 'hidden sm:inline'">
+            {{ loading ? '불러오는 중' : '새로고침' }}
+          </span>
         </Button>
       </div>
 
       <!-- 넓은 화면: 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
-           좁은 화면(compact): 표가 스스로 옆으로 밀고 카드는 화면 폭에 머문다. (3-3) -->
+           좁은 화면(compact): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
       <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
@@ -569,11 +698,12 @@ watch(compact, (isCompact) => {
             container-class="py-6"
             @retry="load()"
           >
-            <!-- compact 에서는 표가 자기 안에서 스크롤하는데 높이 제한이 없으면 세로로는 밀릴 일이
-                 없어 열 제목 sticky 가 듣지 않는다. 스크롤 상자(Table 의 바깥 div 와 그 안의 스크롤 div)에만 뷰포트 기준 상한을 둔다. -->
-            <div :class="compact ? 'pt-4 [&>div]:max-h-[70dvh] [&>div>div]:max-h-[70dvh]' : 'pt-4'">
+            <!-- 세로 스크롤 상자는 main 하나다(index.css 규약). 표는 스스로
+                 스크롤하지 않고, 열 제목 sticky 는 main 을 기준으로 걸린다.
+                 좁은 화면도 네 열뿐이라 옆으로 밀 일이 없다. -->
+            <div class="pt-4">
               <Table
-                :scroll="compact"
+                :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
                 caption="회원 명단과 등급"
               >
@@ -592,6 +722,7 @@ watch(compact, (isCompact) => {
                   <TableRow v-for="row in sortedRows" :key="row.id" class="group hover:bg-muted/50 transition-colors">
                     <!-- 고정 열: 불투명 bg-card 위에 hover 틴트를 ::before 로 다시 얹는다 -->
                     <TableCell
+                      row-header
                       class="font-medium whitespace-nowrap sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
                     >
                       <RowDetailButton
@@ -601,7 +732,7 @@ watch(compact, (isCompact) => {
                       >{{ row.name }}</RowDetailButton>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap">
-                      <Badge :variant="row.role === 'admin' ? 'default' : 'secondary'">
+                      <Badge :variant="row.role === 'admin' ? 'default' : 'secondary'" class="px-2 text-sm">
                         {{ row.role === 'admin' ? '관리자' : '회원' }}
                       </Badge>
                     </TableCell>
@@ -634,10 +765,10 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || roleBlock(row) !== null"
-                          :title="roleBlock(row) ?? (row.role === 'admin' ? '회원으로 내리기' : '관리자로 올리기')"
+                          :title="roleBlock(row) ?? (row.role === 'admin' ? '회원 등급으로 변경' : '관리자 권한 부여')"
                           @click="toggleRole(row)"
                         >
-                          {{ row.role === 'admin' ? '회원으로' : '관리자로' }}
+                          {{ roleActionLabel(row) }}
                         </Button>
                         <Button
                           v-if="row.dormant_from"
@@ -687,28 +818,75 @@ watch(compact, (isCompact) => {
         </CardContent>
       </Card>
 
-      <!-- 회원 추가 -->
-      <Dialog v-model:open="addOpen" label="회원 추가" content-class="sm:max-w-sm" :close-on-outside="false">
-        <div class="space-y-3">
+      <!-- 회원 추가. form 이라 Enter·모바일 "이동" 키로 제출된다. -->
+      <Dialog
+        v-model:open="addOpen"
+        label="회원 추가"
+        content-class="sm:max-w-sm"
+        :close-on-outside="false"
+        :busy="addSaving"
+      >
+        <form class="space-y-3" novalidate @submit.prevent="submitAdd()">
           <DialogTitle class="mb-0">회원 추가</DialogTitle>
           <div class="space-y-1">
             <Label for="add-name">이름</Label>
-            <Input id="add-name" v-model="addName" :maxlength="50" placeholder="회원 이름" />
+            <Input
+              id="add-name"
+              v-model="addName"
+              :maxlength="50"
+              placeholder="회원 이름"
+              autocomplete="off"
+              :ariaInvalid="addTried && !!addNameError"
+              :ariaDescribedby="addTried && addNameError ? 'add-name-error' : undefined"
+            />
+            <p v-if="addTried && addNameError" id="add-name-error" class="text-sm text-destructive">{{ addNameError }}</p>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div class="space-y-1">
               <Label for="add-std-hc">기준핸디</Label>
-              <Input id="add-std-hc" v-model="addStdHc" inputmode="numeric" placeholder="예: 24" />
+              <Input
+                id="add-std-hc"
+                v-model="addStdHc"
+                inputmode="numeric"
+                placeholder="예: 24"
+                autocomplete="off"
+                :ariaInvalid="addTried && !!addStdHcError"
+                ariaDescribedby="add-std-hc-hint"
+              />
+              <p
+                id="add-std-hc-hint"
+                :class="addTried && addStdHcError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'"
+              >{{ addTried && addStdHcError ? addStdHcError : `${STD_HC_MIN}~${STD_HC_MAX} 정수` }}</p>
             </div>
             <div class="space-y-1">
               <Label for="add-year">가입연도</Label>
-              <Input id="add-year" v-model="addYear" inputmode="numeric" />
+              <Input
+                id="add-year"
+                v-model="addYear"
+                inputmode="numeric"
+                :maxlength="4"
+                autocomplete="off"
+                :ariaInvalid="addTried && !!addYearError"
+                ariaDescribedby="add-year-hint"
+              />
+              <p
+                id="add-year-hint"
+                :class="addTried && addYearError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'"
+              >{{ addTried && addYearError ? addYearError : '네 자리 · 비우면 올해' }}</p>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div class="space-y-1">
               <Label for="add-month">시작월</Label>
-              <Input id="add-month" v-model="addMonth" type="month" placeholder="YYYY-MM" />
+              <Input
+                id="add-month"
+                v-model="addMonth"
+                type="month"
+                placeholder="YYYY-MM"
+                :ariaInvalid="addTried && !!addMonthError"
+                :ariaDescribedby="addTried && addMonthError ? 'add-month-error' : undefined"
+              />
+              <p v-if="addTried && addMonthError" id="add-month-error" class="text-sm text-destructive">{{ addMonthError }}</p>
             </div>
             <div class="space-y-1">
               <Label for="add-role">등급</Label>
@@ -727,16 +905,16 @@ watch(compact, (isCompact) => {
           </Alert>
 
           <DialogFooter>
-            <Button variant="outline" :disabled="addSaving" @click="addOpen = false">취소</Button>
-            <Button :disabled="addSaving" @click="submitAdd()">
+            <Button type="button" variant="outline" :disabled="addSaving" @click="addOpen = false">취소</Button>
+            <Button type="submit" :disabled="addSaving">
               {{ addSaving ? '추가 중…' : '추가' }}
             </Button>
           </DialogFooter>
-        </div>
+        </form>
       </Dialog>
 
       <!-- 등급 변경 확인 -->
-      <Dialog v-model:open="roleOpen" label="등급 변경" content-class="sm:max-w-sm" :close-on-outside="false">
+      <Dialog v-model:open="roleOpen" label="등급 변경" content-class="sm:max-w-sm" :close-on-outside="false" :busy="roleSaving">
         <div class="space-y-3">
           <DialogTitle class="mb-0">등급 변경</DialogTitle>
           <p class="text-sm">
@@ -746,6 +924,10 @@ watch(compact, (isCompact) => {
           <p class="text-sm text-muted-foreground">
             {{ roleNext === 'admin' ? '관리자는 기록 입력과 회원 관리 권한 보유' : '관리 권한 즉시 회수' }}
           </p>
+          <Alert v-if="roleError" variant="destructive">
+            <AlertCircle class="h-4 w-4" aria-hidden="true" />
+            <AlertDescription>{{ roleError }}</AlertDescription>
+          </Alert>
           <DialogFooter>
             <Button variant="outline" :disabled="roleSaving" @click="roleOpen = false">취소</Button>
             <Button :disabled="roleSaving" @click="submitRole()">
@@ -755,9 +937,15 @@ watch(compact, (isCompact) => {
         </div>
       </Dialog>
 
-      <!-- 휴면 처리 -->
-      <Dialog v-model:open="dormantOpen" label="휴면 처리" content-class="sm:max-w-sm" :close-on-outside="false">
-        <div class="space-y-3">
+      <!-- 휴면 처리. form 이라 Enter 로 제출된다. -->
+      <Dialog
+        v-model:open="dormantOpen"
+        label="휴면 처리"
+        content-class="sm:max-w-sm"
+        :close-on-outside="false"
+        :busy="dormantSaving"
+      >
+        <form class="space-y-3" novalidate @submit.prevent="submitDormant()">
           <DialogTitle class="mb-0">휴면 처리</DialogTitle>
           <p class="text-sm">
             <span class="font-medium">{{ dormantRow?.name }}</span> 회원을 아래 달부터
@@ -765,7 +953,18 @@ watch(compact, (isCompact) => {
           </p>
           <div class="space-y-1">
             <Label for="dormant-month">휴면 시작월</Label>
-            <Input id="dormant-month" v-model="dormantMonth" type="month" placeholder="YYYY-MM" />
+            <Input
+              id="dormant-month"
+              v-model="dormantMonth"
+              type="month"
+              placeholder="YYYY-MM"
+              :ariaInvalid="dormantTried && !!dormantMonthError"
+              ariaDescribedby="dormant-month-hint"
+            />
+            <p
+              id="dormant-month-hint"
+              :class="dormantTried && dormantMonthError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'"
+            >{{ dormantTried && dormantMonthError ? dormantMonthError : '이 달 모임부터 제외 · 복귀 처리로 언제든 해제' }}</p>
           </div>
           <Alert v-if="dormantError" variant="destructive">
             <AlertCircle class="h-4 w-4" aria-hidden="true" />
@@ -773,16 +972,16 @@ watch(compact, (isCompact) => {
           </Alert>
 
           <DialogFooter>
-            <Button variant="outline" :disabled="dormantSaving" @click="dormantOpen = false">취소</Button>
-            <Button :disabled="dormantSaving" @click="submitDormant()">
+            <Button type="button" variant="outline" :disabled="dormantSaving" @click="dormantOpen = false">취소</Button>
+            <Button type="submit" :disabled="dormantSaving">
               {{ dormantSaving ? '저장 중…' : '휴면 처리' }}
             </Button>
           </DialogFooter>
-        </div>
+        </form>
       </Dialog>
 
       <!-- PIN 초기화 -->
-      <Dialog v-model:open="resetOpen" label="PIN 초기화" content-class="sm:max-w-sm" :close-on-outside="false">
+      <Dialog v-model:open="resetOpen" label="PIN 초기화" content-class="sm:max-w-sm" :close-on-outside="false" :busy="resetSaving">
         <div class="space-y-3">
           <DialogTitle class="mb-0">PIN 초기화</DialogTitle>
           <p class="text-sm">
@@ -806,8 +1005,8 @@ watch(compact, (isCompact) => {
         </div>
       </Dialog>
 
-      <!-- 삭제 -->
-      <Dialog v-model:open="deleteOpen" label="회원 삭제" content-class="sm:max-w-sm">
+      <!-- 삭제. 다른 확인 창과 같이 바깥을 눌러도 닫히지 않는다 (취소·Esc·닫기로만). -->
+      <Dialog v-model:open="deleteOpen" label="회원 삭제" content-class="sm:max-w-sm" :close-on-outside="false" :busy="deleteSaving">
         <div class="space-y-3">
           <DialogTitle class="mb-0 text-destructive">회원 삭제</DialogTitle>
           <p class="text-sm">
@@ -838,10 +1037,17 @@ watch(compact, (isCompact) => {
           <p class="font-mono text-5xl font-bold tracking-[0.3em] select-all" aria-live="polite">
             {{ tempPin.pin }}
           </p>
-          <Button variant="outline" class="gap-1.5" @click="copyTempPin()">
-            <Copy class="w-4 h-4" aria-hidden="true" />
-            {{ tempPinCopied ? '복사 완료' : '복사' }}
-          </Button>
+          <div class="flex justify-center gap-2">
+            <Button variant="outline" class="gap-1.5" @click="copyTempPin()">
+              <Copy class="w-4 h-4" aria-hidden="true" />
+              {{ tempPinCopied ? '복사 완료' : '복사' }}
+            </Button>
+            <!-- 실제 전달 경로(카카오톡 등)로 바로 보낸다. 공유 창이 없는 브라우저는 복사만. -->
+            <Button v-if="canShare" variant="outline" class="gap-1.5" @click="shareTempPin()">
+              <Share2 class="w-4 h-4" aria-hidden="true" />
+              공유
+            </Button>
+          </div>
           <p class="text-sm text-destructive font-medium">
             이 창을 닫으면 다시 볼 수 없음
           </p>
@@ -868,7 +1074,7 @@ watch(compact, (isCompact) => {
           <DetailItem label="기록(불참 포함)">
             <span class="font-mono">{{ detailRow.result_count }}건</span>
           </DetailItem>
-          <DetailItem label="기획 이력">
+          <DetailItem label="Host 횟수">
             <span class="font-mono">{{ detailRow.hosted_count }}회</span>
           </DetailItem>
           <DetailItem label="마지막 로그인">
