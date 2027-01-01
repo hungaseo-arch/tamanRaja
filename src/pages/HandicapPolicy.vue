@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { describeError } from '@/lib/errors';
 import PolicySection, { openPolicySection } from '@/components/PolicySection.vue';
 import HandicapResultsTable from '@/components/HandicapResultsTable.vue';
+import '@/components/handicap/policy.css';
 
 onMounted(() => {
   setPageTitle('27년 기준핸디 (확정)');
@@ -15,6 +16,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeprint', openAllDetails);
   window.removeEventListener('afterprint', restoreDetails);
+  clearReturn();
 });
 
 // 인쇄용 근거 문서이므로 닫힌 <details> 를 인쇄 직전에 펼치고 인쇄 후 원래대로 접는다.
@@ -33,7 +35,8 @@ function restoreDetails(): void {
   }
 }
 
-// 산식 8단계. 수식은 지시서 원문 그대로다 (재계산·재표기하지 않는다).
+// 산식 9단계. ①~⑧ 수식은 지시서 원문 그대로다 (재계산·재표기하지 않는다). ⑧의 결과가 결과 표의 "27년 제안",
+// ⑨(2026-12-05(토) 연말모임 확정 때 더한 인간미 단계)의 결과가 결과 표의 "27년 기준"이다.
 const FORMULA_STEPS = [
   {
     no: '①',
@@ -77,16 +80,38 @@ const FORMULA_STEPS = [
   {
     no: '⑦',
     name: '증감',
-    formula: '(산출핸디 − 2026년 기준핸디) × 참석률 반영률',
+    formula: '(산출핸디 − 26년 기준핸디) × 참석률 반영률',
     note: '참석이 적으면 변동폭 축소 반영. 반영률은 {ref} 참조',
     ref: { id: 'sec-attend', label: '5번 섹션' },
   },
   {
     no: '⑧',
-    name: '2027년 기준핸디',
-    formula: '2026년 기준핸디 + 증감   ※ −2 ~ +3 한도, 0.5는 올림',
+    name: '27년 제안',
+    formula: '26년 기준핸디 + 증감   ※ −2 ~ +3 한도, 0.5는 올림',
     note: '0.5 올림 : 경계값은 회원에게 유리한 쪽(핸디가 큰 쪽)으로 처리',
   },
+  {
+    no: '⑨',
+    name: '27년 기준 (확정)',
+    formula: '27년 제안 + 인간미   ※ 인간미 −5 ~ +5 정수',
+    note: '인간미 : 2026-12-05(토) 연말모임 확정 때 관리자가 회원별로 가감한 보정값. 회원별 값은 {ref}의 인간미 열',
+    ref: { id: 'sec-results', label: '1번 산정결과 표' },
+  },
+];
+// 결과 표 상세 창이 단계마다 병기하는 산식 원문. 위 정의를 그대로 넘긴다 (재표기하지 않는다).
+const FORMULA_TEXTS = FORMULA_STEPS.map((s) => s.formula);
+
+// 목차. 섹션 번호·제목은 아래 PolicySection 과 같다. 누르면 그 섹션을 펼치고 이동한다.
+const TOC = [
+  { id: 'sec-results', no: '1', title: '회원별 산정결과' },
+  { id: 'sec-formula', no: '2', title: '산정 산식' },
+  { id: 'sec-weights', no: '3', title: '구간 가중' },
+  { id: 'sec-awards', no: '4', title: '시상 가중치' },
+  { id: 'sec-attend', no: '5', title: '참석률 반영률' },
+  { id: 'sec-limits', no: '6', title: '증감 한도' },
+  { id: 'sec-course', no: '7', title: '코스 난이도 지수' },
+  { id: 'sec-whs', no: '8', title: '참고: WHS Handicap Index 대조' },
+  { id: 'sec-schedule', no: '9', title: '적용 일정 · 유의사항' },
 ];
 
 // 구간 가중 (3-3절)
@@ -166,7 +191,7 @@ const COURSE_DIFFICULTY = [
 ];
 
 // WHS Handicap Index 대조. 차이 = Handicap Index − 기준핸디 (표기 시 계산).
-// std2026 은 2026 기준핸디, std2027 은 2027 제안(인간미 반영 전 산정값, DB handicap_annual.std_hc 와 동일).
+// std2026 은 26년 기준핸디, std2027 은 27년 제안(인간미 반영 전 산정값, DB handicap_annual.std_hc 와 동일).
 // 표의 목적이 산정 방식과 WHS 의 비교라서 확정값(산정 + 인간미)이 아니라 제안값을 싣는다.
 // Handicap Index 는 2026-12 모임까지의 기록으로 산출했다 (총타 = 72 + 스코어, Score Differential 은
 // 소수 첫째 자리, 최근 20라운드 중 최저 8개 평균. 20라운드 미만은 WHS 규칙 5.2a 표의 개수와 조정값을 쓴다:
@@ -252,20 +277,63 @@ async function loadCourseRatings(): Promise<void> {
 }
 
 // 참조 버튼으로 다른 섹션에 간 뒤 읽던 자리로 돌아올 수단. 누른 버튼을 기억해 두었다가 되돌린다.
+// 사용자가 손으로 스크롤해 그 자리로 돌아오면(복귀 지점이 화면 밖으로 나갔다가 다시 보이면) 버튼을 스스로 거둔다.
 const returnEl = ref<HTMLElement | null>(null);
+let returnObserver: IntersectionObserver | null = null;
+/** 결과 표 상세 창에서 왔을 때 복귀하며 그 창을 같은 단계 위치로 다시 여는 함수. */
+let returnReopen: (() => void) | null = null;
+
+function clearReturn(): void {
+  returnObserver?.disconnect();
+  returnObserver = null;
+  returnEl.value = null;
+  returnReopen = null;
+}
+
+function setReturn(el: HTMLElement | null, reopen: (() => void) | null = null): void {
+  clearReturn();
+  if (!el) return;
+  returnEl.value = el;
+  returnReopen = reopen;
+  if (typeof IntersectionObserver === 'undefined') return;
+  let left = false;
+  returnObserver = new IntersectionObserver(([entry]) => {
+    if (!entry) return;
+    if (!entry.isIntersecting) left = true;
+    else if (left) clearReturn();
+  });
+  returnObserver.observe(el);
+}
 
 function goRef(targetId: string, e: Event): void {
-  returnEl.value = e.currentTarget as HTMLElement;
+  setReturn(e.currentTarget as HTMLElement);
+  openPolicySection(targetId);
+}
+
+// 목차에서의 이동은 읽던 자리가 없으므로 복귀 버튼을 남기지 않는다.
+function goToc(targetId: string): void {
+  clearReturn();
+  openPolicySection(targetId);
+}
+
+// 결과 표 상세 창의 참조(산식 단계·휴면 안내문). 복귀 지점은 표가 넘겨 준 그 회원의 성명 버튼이고,
+// 복귀할 때 상세 창을 보던 단계 위치로 다시 연다 (값과 산식 대조를 이어서 하게).
+function onTableRefJump(targetId: string, returnTo: HTMLElement | null, reopen: (() => void) | null): void {
+  setReturn(returnTo, reopen);
   openPolicySection(targetId);
 }
 
 function goBack(): void {
   const el = returnEl.value;
-  returnEl.value = null;
+  const reopen = returnReopen;
+  clearReturn();
   if (!el?.isConnected) return;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 창을 다시 여는 경우는 곧바로 창이 덮으므로 부드러운 스크롤 없이 바로 옮긴다 (스크롤 잠금과 겹치지 않게).
+  const reduce = reopen !== null || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  // 성명 버튼에 먼저 포커스를 두면 다시 연 창을 닫을 때 포커스가 그 버튼으로 돌아간다.
   el.focus({ preventScroll: true });
+  reopen?.();
 }
 </script>
 
@@ -274,18 +342,33 @@ function goBack(): void {
     <div class="container mx-auto px-4 max-w-5xl py-2 space-y-3">
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
-        <p class="text-sm text-muted-foreground m-0">2026.12.5(토) 연말모임을 통해 확정된 핸디</p>
+        <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디</p>
       </header>
 
+      <!-- 목차 : 9개 섹션이 접혀 있어 어디에 무엇이 있는지 한 번에 보이지 않는다. 접어 두고 필요할 때 연다. -->
+      <details class="policy-details policy-toc">
+        <summary>목차 · 섹션 9개</summary>
+        <nav aria-label="핸디 정책 목차">
+          <ol class="policy-toc-list" role="list">
+            <li v-for="t in TOC" :key="t.id">
+              <button type="button" class="policy-toc-link" @click="goToc(t.id)">
+                <span class="policy-toc-no" aria-hidden="true">{{ t.no }}</span>
+                <span><span class="sr-only">{{ t.no }}번 </span>{{ t.title }}</span>
+              </button>
+            </li>
+          </ol>
+        </nav>
+      </details>
+
       <PolicySection id="sec-results" no="1" title="회원별 산정결과" default-open>
-        <HandicapResultsTable />
+        <HandicapResultsTable :formulas="FORMULA_TEXTS" @ref-jump="onTableRefJump" />
       </PolicySection>
 
       <PolicySection id="sec-formula" no="2" title="산정 산식" default-open>
-        <p class="policy-lead">기준핸디 산출 8단계. 순서대로 대입하면 본인 결과 직접 확인 가능</p>
+        <p class="policy-lead">기준핸디 산출 9단계. ①~⑧은 27년 제안, ⑨는 인간미를 더한 27년 기준(확정). 순서대로 대입하면 본인 결과 직접 확인 가능</p>
         <ol class="space-y-2 list-none p-0 m-0" role="list">
-          <li v-for="(step, i) in FORMULA_STEPS" :key="step.no" class="policy-card">
-            <p class="policy-card-title"><span class="policy-step-no" aria-hidden="true">{{ step.no }}</span><span class="sr-only">{{ i + 1 }}단계 : </span>{{ step.name }}</p>
+          <li v-for="(step, i) in FORMULA_STEPS" :id="`formula-step-${i + 1}`" :key="step.no" class="policy-card">
+            <h3 class="policy-card-title"><span class="policy-step-no" aria-hidden="true">{{ step.no }}</span><span class="sr-only">{{ i + 1 }}단계 : </span>{{ step.name }}</h3>
             <pre class="policy-formula">{{ step.formula }}</pre>
             <p class="policy-note">
               <template v-if="step.ref">
@@ -301,6 +384,7 @@ function goBack(): void {
         <p class="policy-lead">최근 라운드일수록 가중을 높이고, 오래된 라운드일수록 가중을 낮춤</p>
         <div class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
+            <caption class="sr-only">구간별 기간과 가중</caption>
             <colgroup><col style="width:10%" /><col style="width:28%" /><col style="width:22%" /><col style="width:40%" /></colgroup>
             <thead>
               <tr>
@@ -320,16 +404,17 @@ function goBack(): void {
             </tbody>
           </table>
         </div>
-        <p class="policy-note mt-2">
-          가중 라운드 3.00 이상 회원은 A구간(최근 7개월) 비중이 모두 60.0% 이상으로 최근 기량 중심 결과
-          (3.00 미만인 손동현·이성남·신승민은 A구간 라운드가 0~1회라 해당 없음).
-          예시 : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분
-        </p>
+        <ul class="policy-list policy-list-note">
+          <li><strong>가중 라운드 3.00 이상</strong> : A구간(최근 7개월) 비중 모두 60.0% 이상, 최근 기량 중심 결과</li>
+          <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 해당 없음</li>
+          <li><strong>예시</strong> : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분</li>
+        </ul>
       </PolicySection>
 
       <PolicySection id="sec-awards" no="4" title="시상 가중치">
         <div class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
+            <caption class="sr-only">시상별 계수와 의미</caption>
             <colgroup><col style="width:34%" /><col style="width:33%" /><col style="width:33%" /></colgroup>
             <thead>
               <tr>
@@ -360,29 +445,37 @@ function goBack(): void {
           <summary>예시 : 박영진 (시상 8건, 원점수 −1.125)</summary>
           <div class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
+              <caption class="sr-only">박영진 시상 원점수 계산 예시</caption>
+              <!-- 좁은 화면은 4열 : 계수는 시상 아래 캡션으로, 구간·가중은 한 칸으로 합친다. -->
               <thead>
                 <tr>
                   <th scope="col">일자</th>
                   <th scope="col">시상</th>
-                  <th scope="col" class="num">계수</th>
-                  <th scope="col" class="num">구간</th>
-                  <th scope="col" class="num">가중</th>
+                  <th scope="col" class="num pw-hide">계수</th>
+                  <th scope="col" class="num pw-hide">구간</th>
+                  <th scope="col" class="num pw-hide">가중</th>
+                  <th scope="col" class="num pw-only-cell">구간 · 가중</th>
                   <th scope="col" class="num">계수 × 가중</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="e in AWARD_EXAMPLE" :key="e.date">
                   <th scope="row">{{ e.date }}</th>
-                  <td>{{ e.award }}</td>
-                  <td class="num" :class="signClass(e.coef)">{{ e.coef }}</td>
-                  <td class="num">{{ e.band }}</td>
-                  <td class="num">{{ e.wgt }}</td>
+                  <td>
+                    {{ e.award }}
+                    <small class="pw-only" :class="signClass(e.coef)">계수 {{ e.coef }}</small>
+                  </td>
+                  <td class="num pw-hide" :class="signClass(e.coef)">{{ e.coef }}</td>
+                  <td class="num pw-hide">{{ e.band }}</td>
+                  <td class="num pw-hide">{{ e.wgt }}</td>
+                  <td class="num pw-only-cell">{{ e.band }} · {{ e.wgt }}</td>
                   <td class="num" :class="signClass(e.prod)">{{ e.prod }}</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr>
-                  <th scope="row" colspan="5">합계</th>
+                  <th scope="row" colspan="5" class="pw-hide">합계</th>
+                  <th scope="row" colspan="3" class="pw-only-cell">합계</th>
                   <td class="num pp-down">−1.125</td>
                 </tr>
               </tfoot>
@@ -391,7 +484,7 @@ function goBack(): void {
         </details>
 
         <div class="policy-card mt-3">
-          <p class="policy-card-title">계수 6을 곱하는 이유</p>
+          <h3 class="policy-card-title">계수 6을 곱하는 이유</h3>
           <p class="policy-note m-0">
             원점수는 횟수 합계라 라운드가 많을수록 커짐. 가중 라운드로 나눠 1라운드당 값으로 바꾸면
             라운드 수와 무관해지나(박영진 −0.118) 값이 작아 핸디 영향 미미. 여기에 6을 곱해 타수 크기로
@@ -399,6 +492,7 @@ function goBack(): void {
           </p>
           <div class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
+              <caption class="sr-only">시상보정 상수별 한도 초과 인원과 판단</caption>
               <thead>
                 <tr>
                   <th scope="col">상수</th>
@@ -434,6 +528,7 @@ function goBack(): void {
         </p>
         <div class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
+            <caption class="sr-only">연간 참석률별 반영률</caption>
             <colgroup><col style="width:50%" /><col style="width:50%" /></colgroup>
             <thead>
               <tr>
@@ -449,13 +544,14 @@ function goBack(): void {
             </tbody>
           </table>
         </div>
-        <p class="policy-note mt-2">
-          <strong>참석률과 가중 라운드는 다른 값</strong> : 참석률은 2026년 중 명부 등재 모임 대비 비율이고, 가중 라운드는
-          2025-07 ~ 2026-12 의 18개 모임에 구간가중을 적용한 값임. 남정곤 회원이 예로, 참석률 91.7%인데
-          가중 라운드는 9.00임 (2025년 하반기 전부 불참)
-        </p>
+        <p class="policy-note mt-2"><strong>참석률과 가중 라운드는 다른 값</strong></p>
+        <ul class="policy-list policy-list-note">
+          <li><strong>참석률</strong> : 2026년 중 명부 등재 모임 대비 비율</li>
+          <li><strong>가중 라운드</strong> : 2025-07 ~ 2026-12 의 18개 모임에 구간가중을 적용한 값</li>
+          <li><strong>예시</strong> : 남정곤 참석률 91.7%, 가중 라운드 9.00 (2025년 하반기 전부 불참)</li>
+        </ul>
         <div class="policy-card mt-3">
-          <p class="policy-card-title">표본 부족 보완 규칙</p>
+          <h3 class="policy-card-title">표본 부족 보완 규칙</h3>
           <p class="policy-note m-0">
             가중 라운드 3.00 미만은 실질 3라운드 미달로 변동 한도를 ±1타로 축소. WHS 최소 산정 요건과 동일 기준.
             동결하지 않는 이유는 실제 기량과 핸디 차이가 큰 신규·복귀 회원 방치 방지
@@ -466,6 +562,7 @@ function goBack(): void {
       <PolicySection id="sec-limits" no="6" title="증감 한도">
         <div class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all pp-limits">
+            <caption class="sr-only">증감 한도</caption>
             <colgroup><col style="width:33%" /><col style="width:33%" /><col style="width:34%" /></colgroup>
             <thead>
               <tr>
@@ -495,18 +592,19 @@ function goBack(): void {
         </ul>
 
         <details class="policy-details mt-3">
-          <summary>3타 인상 2명 설명 : 남정곤 · 정재욱</summary>
+          <summary>3타 인상 2명 설명 (산정 기준) : 남정곤 · 정재욱</summary>
           <p class="policy-note">
             <strong>핸디 인상은 불이익이 아니라 혜택</strong>임. 핸디가 커진다는 것은 그만큼 타수를 더 받는다는
             뜻임.
           </p>
-          <p class="policy-note">두 회원은 2026년 기준핸디가 실제 기량보다 낮게 묶여 있었음.</p>
+          <p class="policy-note">두 회원은 26년 기준핸디가 실제 기량보다 낮게 묶여 있었음.</p>
           <div class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
+              <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
               <thead>
                 <tr>
                   <th scope="col">성명</th>
-                  <th scope="col" class="num">2026 기준</th>
+                  <th scope="col" class="num">26년 기준</th>
                   <th scope="col" class="num">가중평균 오버파</th>
                   <th scope="col" class="num">실질 Net</th>
                   <th scope="col" class="num">목표 6.2 대비</th>
@@ -526,6 +624,11 @@ function goBack(): void {
             두 회원은 Host(최하위) 가중 횟수도 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음. 핸디 대비 고전해 왔다는
             뜻이며 시상보정에서도 +0.50 · +0.49 가 인상 방향으로 작용함.
           </p>
+          <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
+          <p class="policy-note">
+            위 인상폭은 산정(27년 제안) 기준임. 확정 때 인간미가 더해져 <strong>27년 기준</strong>은
+            남정곤 16 (인간미 −2, 26년 대비 +1) · 정재욱 17 (인간미 −4, 26년 대비 −1) 임. 회원별 확정값은 1번 산정결과 표 참조.
+          </p>
         </details>
       </PolicySection>
 
@@ -539,6 +642,7 @@ function goBack(): void {
         <p class="policy-note">산출 창 : 2025-07 ~ 2026-12</p>
         <div class="policy-table-wrap mt-2">
           <table class="policy-table pp-fixed pp-center-all pp-course">
+            <caption class="sr-only">골프장별 코스 난이도 지수</caption>
             <thead>
               <tr>
                 <th scope="col" class="pc-name">골프장</th>
@@ -555,7 +659,7 @@ function goBack(): void {
               <tr v-for="c in COURSE_DIFFICULTY" :key="c.name">
                 <th scope="row">
                   {{ c.name }}
-                  <small class="pw-only pw-cap">Par {{ c.par }} · 오버파 {{ c.over }} · Net {{ c.net }}</small>
+                  <small class="pw-only">Par {{ c.par }} · 오버파 {{ c.over }} · Net {{ c.net }}</small>
                 </th>
                 <td class="num pw-hide">{{ c.par }}</td>
                 <td class="num">{{ c.meetings }}</td>
@@ -582,8 +686,10 @@ function goBack(): void {
             불러오기 실패 : {{ courseRatingsError }}
             <button type="button" class="policy-link" @click="loadCourseRatings">다시 시도</button>
           </p>
+          <p v-else-if="courseRatings.length === 0" class="policy-note">등록된 Course Rating 없음 · 2028년 WHS 전환 전 수집 예정</p>
           <div v-else class="policy-table-wrap">
             <table class="policy-table pp-fixed pp-center-all pp-rating">
+              <caption class="sr-only">골프장별 Course Rating · Slope</caption>
               <thead>
                 <tr>
                   <th scope="col" class="pr-name">골프장</th>
@@ -599,7 +705,7 @@ function goBack(): void {
                 <tr v-for="c in courseRatings" :key="c.id">
                   <th scope="row">
                     {{ c.name }}
-                    <small v-if="c.course_variant || c.rating_note" class="pw-only pw-cap">
+                    <small v-if="c.course_variant || c.rating_note" class="pw-only">
                       {{ [c.course_variant, c.rating_note].filter(Boolean).join(' · ') }}
                     </small>
                   </th>
@@ -620,14 +726,15 @@ function goBack(): void {
         <p class="policy-lead">외부 표준(WHS) 산출 결과와 기준핸디 비교 자료</p>
         <div class="policy-table-wrap">
           <table class="policy-table pp-whs">
+            <caption class="sr-only">WHS Handicap Index 와 기준핸디 대조</caption>
             <thead>
               <tr>
                 <th scope="col">성명</th>
                 <th scope="col" class="num">Handicap Index</th>
-                <th scope="col" class="num">2026 기준</th>
-                <th scope="col" class="num">2027 제안</th>
-                <th scope="col" class="num pw-hide">차이 (2026)</th>
-                <th scope="col" class="num pw-hide">차이 (2027 제안)</th>
+                <th scope="col" class="num">26년 기준</th>
+                <th scope="col" class="num">27년 제안</th>
+                <th scope="col" class="num pw-hide">차이 (26년 기준)</th>
+                <th scope="col" class="num pw-hide">차이 (27년 제안)</th>
               </tr>
             </thead>
             <tbody>
@@ -636,11 +743,11 @@ function goBack(): void {
                 <td class="num">{{ w.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ w.std2026 }}
-                  <small class="pw-only pw-cap" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</small>
+                  <small class="pw-only" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</small>
                 </td>
                 <td class="num">
-                  <span class="pp-std">{{ w.std2027 }}</span>
-                  <small class="pw-only pw-cap" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</small>
+                  {{ w.std2027 }}
+                  <small class="pw-only" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</small>
                 </td>
                 <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</td>
                 <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</td>
@@ -652,11 +759,11 @@ function goBack(): void {
                 <td class="num">{{ WHS_AVG.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ WHS_AVG.std2026.toFixed(1) }}
-                  <small class="pw-only pw-cap" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</small>
+                  <small class="pw-only" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</small>
                 </td>
                 <td class="num">
-                  <span class="pp-std">{{ WHS_AVG.std2027.toFixed(1) }}</span>
-                  <small class="pw-only pw-cap" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</small>
+                  {{ WHS_AVG.std2027.toFixed(1) }}
+                  <small class="pw-only" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</small>
                 </td>
                 <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</td>
                 <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</td>
@@ -664,9 +771,15 @@ function goBack(): void {
             </tfoot>
           </table>
         </div>
-        <p class="policy-note mt-2">
-          산출 : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지). 20라운드 미만은 WHS 규칙 5.2a 표를 따름 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0). 평균 절대차 : 2026 기준 {{ meanAbsDiff('std2026') }}타, 2027 제안 {{ meanAbsDiff('std2027') }}타 (2027 제안 = 인간미 반영 전 산정값). {{ meanAbsDiff('std2026') }}타는 위 표의 활동회원 {{ WHS_ROWS.length }}명 기준이며, 휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }})을 포함하면 1.0타가 됨. 화면에는 표에 실린 {{ WHS_ROWS.length }}명으로 계산한 값을 표시함
-        </p>
+        <ul class="policy-list policy-list-note">
+          <li><strong>산출</strong> : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지)</li>
+          <li><strong>20라운드 미만</strong> : WHS 규칙 5.2a 표 적용 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0)</li>
+          <li>
+            <strong>평균 절대차</strong> : 26년 기준 {{ meanAbsDiff('std2026') }}타, 27년 제안 {{ meanAbsDiff('std2027') }}타
+            (활동회원 {{ WHS_ROWS.length }}명 기준 · 27년 제안은 인간미 반영 전 산정값)
+          </li>
+          <li>휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }}) 포함 시 26년 기준 평균 절대차 1.0타</li>
+        </ul>
       </PolicySection>
 
       <PolicySection id="sec-schedule" no="9" title="적용 일정 · 유의사항">
@@ -683,7 +796,7 @@ function goBack(): void {
         </ul>
 
         <div id="sec-dormant-note" class="policy-card mt-3">
-          <p class="policy-card-title">이성남 회원 안내</p>
+          <h3 class="policy-card-title">이성남 회원 안내</h3>
           <p class="policy-note m-0">
             이성남 회원은 2026년 4월부터 휴면 상태임. 2026년 참석은 1 ~ 3월 중 2회뿐이며 가중 라운드는 2.00 임.
           </p>
@@ -701,10 +814,10 @@ function goBack(): void {
         </div>
       </PolicySection>
       <!-- 참조로 이동한 뒤에만 보인다. 스크롤 영역 아래에 붙어 따라온다. -->
-      <div v-if="returnEl" class="policy-return sticky bottom-3 z-30 flex justify-end">
+      <div v-if="returnEl" class="policy-return sticky z-30 flex justify-end">
         <button
           type="button"
-          class="min-h-11 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-md hover:bg-muted"
+          class="min-h-11 rounded-full border border-primary bg-card px-4 text-sm font-medium hover:bg-muted"
           @click="goBack"
         >읽던 곳으로</button>
       </div>
@@ -712,366 +825,319 @@ function goBack(): void {
   </div>
 </template>
 
-<style>
-/* 이 페이지 전용 팔레트 (60-30-10). 파스텔은 배경(fill) 전용이고 글자는 --foreground 로 두어
-   명도 대비를 확보한다. 앱 전역 토큰은 건드리지 않도록 .policy-page 안에서만 쓴다. */
-.policy-page {
-  --pp-bg: var(--card);
-  --pp-blue: var(--muted);
-  --pp-grey: var(--card);
-  --pp-sage: var(--secondary);
-  --pp-text: var(--foreground);
-  --pp-border: var(--border);
-  --pp-up: var(--delta-up);
-  --pp-down: var(--delta-down);
-  min-height: 100%;
-  background: var(--background);
-  color: var(--foreground);
-  /* 한글을 단어 중간에서 끊지 않는다. 긴 덩어리는 overflow-wrap 이 마지막 방어선이다. */
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-.policy-page h1,
-.policy-page h2 {
-  color: var(--pp-text);
-}
+<style scoped>
+/* 이 화면 전용 규칙. 결과 표와 함께 쓰는 표·배지·참조 버튼은 components/handicap/policy.css,
+   섹션 상자·토글은 PolicySection.vue 가 가진다. 모두 @layer components 안에 두어
+   mt-2·m-0 같은 Tailwind 유틸리티(@layer utilities)가 이 규칙보다 우선한다. */
+@layer components {
+  .policy-page {
+    min-height: 100%;
+    background: var(--background);
+    color: var(--foreground);
+    /* 한글을 단어 중간에서 끊지 않는다. 긴 덩어리는 overflow-wrap 이 마지막 방어선이다. */
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
 
-.policy-section {
-  scroll-margin-top: 0.75rem;
-  border: 1px solid var(--pp-border);
-  border-radius: var(--radius);
-  background: var(--pp-grey);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  overflow: hidden;
-}
-/* "N번 섹션 참조" 버튼: 본문 글자 안에서 링크처럼 보이고 터치 영역은 세로로 넓힌다. */
-.policy-ref {
-  display: inline;
-  padding: 0.5rem 0;
-  margin: -0.5rem 0;
-  color: var(--primary);
-  font: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.policy-ref:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.policy-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  width: 100%;
-  padding: 0.75rem 0.875rem;
-  background: var(--pp-blue);
-  color: var(--pp-text);
-  font-size: 1rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.policy-toggle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-.policy-no {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 999px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 0.875rem;
-}
-.policy-chevron {
-  width: 1.125rem;
-  height: 1.125rem;
-  transition: transform 0.15s;
-}
-.policy-body {
-  padding: 0.875rem;
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
-/* 글(문단·목록)만 섹션 번호 원의 가로 중심(너비 1.5rem 의 절반 0.75rem)에서 시작한다.
-   표·수식·카드 같은 박스는 원래 위치를 지킨다. */
-.policy-body > p,
-.policy-body > ul {
-  margin-left: 0.75rem;
-}
-.policy-lead {
-  margin: 0 0 0.75rem;
-}
-.policy-card {
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--pp-border);
-  border-radius: 0.5rem;
-  background: var(--pp-bg);
-}
-.policy-card-title {
-  margin: 0 0 0.375rem;
-  font-weight: 700;
-}
-.policy-step-no {
-  margin-right: 0.375rem;
-}
-/* 가로 스크롤 대신 줄바꿈을 허용한다 (모바일 우선). */
-.policy-formula {
-  margin: 0;
-  padding: 0.5rem 0.625rem;
-  border-radius: 0.375rem;
-  background: var(--pp-blue);
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.policy-note {
-  margin: 0.375rem 0 0;
-  font-size: 0.875rem;
-}
-/* 표·수식 바로 아래의 설명은 각주로 보고 들여쓴다. */
-.policy-table-wrap ~ .policy-note,
-.policy-formula ~ .policy-note {
-  padding-left: 0.625rem;
-}
+  /* "읽던 곳으로" 알약. 결과 표 수정 중에는 하단 저장 줄(sticky bottom 0) 위로 올려 저장 버튼을 가리지 않는다.
+     저장 줄 높이 : 좁은 화면은 문구 줄 + 44px 버튼 줄, 640px 이상은 한 줄. */
+  .policy-return {
+    bottom: 0.75rem;
+  }
+  .policy-page:has(.pp-save-bar) .policy-return {
+    bottom: 7.5rem;
+  }
+  @media (min-width: 640px) {
+    .policy-page:has(.pp-save-bar) .policy-return {
+      bottom: 4.5rem;
+    }
+  }
 
-.policy-table-wrap {
-  border: 1px solid var(--pp-border);
-  border-radius: 0.375rem;
-  overflow: hidden;
-}
-/* 좁은 화면 글자를 14px 로 올리면 6열 표가 폭을 넘을 수 있다. 잘리지 않고 가로로 밀리게 한다 (화면 전용). */
-@media (max-width: 639px) {
-  .policy-table-wrap {
-    overflow-x: auto;
+  .policy-lead {
+    margin: 0 0 0.75rem;
   }
-}
-.policy-table {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--pp-bg);
-  font-size: 0.875rem;
-}
-.policy-table th,
-.policy-table td {
-  padding: 0.4rem 0.625rem;
-  text-align: left;
-  border-bottom: 1px solid var(--pp-grey);
-  vertical-align: top;
-}
-.policy-table thead th {
-  background: var(--pp-blue);
-  font-weight: 700;
-}
-.policy-table .num {
-  text-align: center;
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-.policy-table.pp-whs th,
-.policy-table.pp-whs td {
-  padding-left: 0.4rem;
-  padding-right: 0.4rem;
-}
-.policy-table.pp-whs tfoot th,
-.policy-table.pp-whs tfoot td {
-  background: var(--pp-sage);
-  border-top: 1px solid var(--pp-border);
-  font-weight: 700;
-}
-.policy-table.pp-whs thead th.num {
-  white-space: normal;
-}
-/* 375px 표 보정 (작업지시서 4-4). 가로 스크롤 대신 글자·여백을 줄이고, 넘치는 열은 숨긴다. */
-.pw-only {
-  display: block;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.pw-hide {
-  display: none;
-}
-@media (min-width: 640px) {
-  .pw-only {
-    display: none;
+  .policy-card {
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    /* 상세 창의 단계 번호에서 건너왔을 때 카드 윗변이 화면 끝에 붙지 않게 한다. */
+    scroll-margin-top: 0.75rem;
   }
-  .pw-hide {
-    display: table-cell;
+  .policy-card-title {
+    margin: 0 0 0.375rem;
+    font-weight: 700;
   }
-}
-@media (max-width: 639px) {
-  .policy-table.pp-whs {
+  .policy-step-no {
+    margin-right: 0.375rem;
+  }
+  /* 산식은 한글이 대부분이라 고정폭(JetBrains Mono, 한글 글리프 없음) 대신 본문 글꼴에 고정폭 숫자를 쓴다.
+     가로 스크롤 대신 줄바꿈을 허용한다 (모바일 우선). */
+  .policy-formula {
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--muted);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
     font-size: 0.875rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* 표·수식 바로 아래의 설명은 각주로 보고 들여쓴다. */
+  .policy-table-wrap ~ .policy-note,
+  .policy-formula ~ .policy-note {
+    padding-left: 0.625rem;
+  }
+
+  /* 좁은 화면에서 폭을 넘는 참고 표는 잘리지 않고 가로로 밀리게 한다 (화면 전용). */
+  @media (max-width: 639px) {
+    .policy-table-wrap {
+      overflow-x: auto;
+    }
   }
   .policy-table.pp-whs th,
   .policy-table.pp-whs td {
-    padding: 0.3rem 0.2rem;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
   }
-  .policy-table.pp-whs thead th {
+  /* 합계·평균 줄 바탕은 머리글과 같은 --muted. 차이 값의 빨강(4.72:1)·파랑(4.56:1)이 AA 를 넘는다. */
+  .policy-table.pp-whs tfoot th,
+  .policy-table.pp-whs tfoot td {
+    background: var(--muted);
+    border-top: 1px solid var(--border);
+    font-weight: 700;
+  }
+  .policy-table.pp-whs thead th.num {
     white-space: normal;
-    line-height: 1.25;
   }
-  .policy-table.pp-whs .policy-flag {
-    margin: 0 0 0 0.25rem;
+  /* 375px 표 보정. 가로 스크롤 대신 넘치는 열은 숨기고 값은 캡션으로 합친다. */
+  .pw-only {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .pw-only-cell {
+    display: table-cell;
+  }
+  .pw-hide {
+    display: none;
+  }
+  @media (min-width: 640px) {
+    .pw-only,
+    .pw-only-cell {
+      display: none;
+    }
+    .pw-hide {
+      display: table-cell;
+    }
+  }
+  @media (max-width: 639px) {
+    .policy-table.pp-whs th,
+    .policy-table.pp-whs td {
+      padding: 0.3rem 0.2rem;
+    }
+    .policy-table.pp-whs thead th {
+      white-space: normal;
+      line-height: 1.25;
+    }
+    .policy-table.pp-whs .policy-flag {
+      margin: 0 0 0 0.25rem;
+      padding: 0 0.25rem;
+    }
+    /* 성명·날짜처럼 줄바꿈하면 읽기 어려운 첫 열은 한 줄로 유지한다. */
+    .policy-table.pp-whs tbody th,
+    .policy-table.pp-whs tfoot th {
+      min-width: 4.5rem;
+      white-space: nowrap;
+    }
+    .policy-table.pp-fixed td,
+    .policy-table.pp-fixed th {
+      padding-left: 0.375rem;
+      padding-right: 0.375rem;
+    }
+    /* 증감 한도 : 사유 문장이 세로로 쪼개지지 않게 좁은 화면에서만 사유 열을 넓힌다. */
+    .policy-table.pp-limits col:nth-child(1) {
+      width: 28% !important;
+    }
+    .policy-table.pp-limits col:nth-child(2) {
+      width: 17% !important;
+    }
+    .policy-table.pp-limits col:nth-child(3) {
+      width: 55% !important;
+    }
+  }
+  /* 열 폭을 colgroup 비율로 고정한다 (내용 길이에 따라 열이 쏠리지 않게). */
+  .policy-table.pp-fixed {
+    table-layout: fixed;
+  }
+  /* 모든 열을 가운데 정렬한다. 행 아래 설명(colspan 행)은 왼쪽 그대로 둔다. */
+  .policy-table.pp-center-all th,
+  .policy-table.pp-center-all td:not([colspan]) {
+    text-align: center;
+  }
+  .policy-table.pp-center-all th.pp-left,
+  .policy-table.pp-center-all td.pp-left {
+    text-align: left;
+  }
+  .policy-table.pp-course th,
+  .policy-table.pp-course td {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+  /* 열 폭 : 숨기는 열은 colgroup 으로 맞추면 열이 밀리므로 머리글 셀에 폭을 준다. 좁은 화면 6열 / 넓은 화면 8열. */
+  .pp-course .pc-name { width: 31%; }
+  .pp-course .pc-mtg { width: 14%; }
+  .pp-course .pc-rnd { width: 14%; }
+  .pp-course .pc-net { width: 14%; }
+  .pp-course .pc-idx { width: 20%; }
+  .pp-course .pc-app { width: 21%; }
+  .pp-rating .pr-name { width: 30%; }
+  .pp-rating .pr-tee { width: 22%; }
+  .pp-rating .pr-par { width: 14%; }
+  .pp-rating .pr-cr { width: 16%; }
+  .pp-rating .pr-slope { width: 18%; }
+  @media (min-width: 640px) {
+    .pp-course .pc-name { width: 16%; }
+    .pp-course .pc-par { width: 8%; }
+    .pp-course .pc-mtg { width: 9%; }
+    .pp-course .pc-rnd { width: 10%; }
+    .pp-course .pc-over { width: 13%; }
+    .pp-course .pc-net { width: 13%; }
+    .pp-course .pc-idx { width: 15%; }
+    .pp-course .pc-app { width: 16%; }
+    .pp-rating .pr-name { width: 20%; }
+    .pp-rating .pr-tee { width: 10%; }
+    .pp-rating .pr-par { width: 8%; }
+    .pp-rating .pr-cr { width: 9%; }
+    .pp-rating .pr-slope { width: 9%; }
+    .pp-rating .pr-var { width: 16%; }
+    .pp-rating .pr-note { width: 28%; }
+  }
+
+  /* 부호 글자색 : + 빨강(인상), − 파랑(인하). 부호 문자가 항상 함께 표시된다. */
+  .pp-up {
+    color: var(--delta-up);
+  }
+  .pp-down {
+    color: var(--delta-down);
+  }
+
+  .policy-list {
+    margin: 0.5rem 0 0;
+    padding-left: 1.1rem;
+    list-style: disc;
+    font-size: 0.875rem;
+  }
+  .policy-list-first {
+    margin-top: 0;
+  }
+  /* 표 아래 각주 목록 : 본문 목록보다 한 단계 흐리게 둔다. */
+  .policy-list-note {
+    color: var(--muted-foreground);
+  }
+  .policy-list-note strong {
+    color: var(--foreground);
+  }
+  .policy-list li + li {
+    margin-top: 0.25rem;
+  }
+  /* 채택 배지는 긍정 의미라 한도(빨강)와 구분해 기본 초록으로 둔다. */
+  .policy-flag.policy-flag-ok {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  /* "N타 불리" 칸은 인상(유리, 빨강)과 뜻이 달라 색 없이 굵은 글자로만 둔다. */
+  .pp-disadv {
+    font-weight: 700;
+  }
+  .policy-details {
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 2px);
+    padding: 0 0.75rem;
+    background: var(--card);
+  }
+  .policy-details[open] {
+    padding-bottom: 0.625rem;
+  }
+  .policy-details summary {
+    /* list-item 을 유지해 펼침 마커(▶)를 살리고, 세로 여백으로 44px 를 채운다. */
+    padding-block: 0.75rem;
+    cursor: pointer;
+    font-weight: 700;
+  }
+  .policy-link {
+    position: relative;
+    margin-left: 0.375rem;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  /* 줄 높이를 키우지 않고 눌리는 범위만 세로 44px 로 넓힌다. */
+  .policy-link::after {
+    content: '';
+    position: absolute;
+    inset: -0.75rem -0.25rem;
+  }
+
+  /* 목차 : 좁은 화면 한 줄에 하나, 640px 이상 두 칸. 항목마다 44px 높이. */
+  .policy-toc-list {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  @media (min-width: 640px) {
+    .policy-toc-list {
+      grid-template-columns: 1fr 1fr;
+      column-gap: 1rem;
+    }
+  }
+  .policy-toc-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
     padding: 0 0.25rem;
+    border-radius: calc(var(--radius) - 4px);
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
   }
-  /* 성명·날짜처럼 줄바꿈하면 읽기 어려운 첫 열은 한 줄로 유지한다. */
-  .policy-table.pp-whs tbody th,
-  .policy-table.pp-whs tfoot th {
-    min-width: 4.5rem;
-    white-space: nowrap;
+  .policy-toc-link:hover {
+    background: var(--muted);
   }
-  .policy-table.pp-fixed td,
-  .policy-table.pp-fixed th {
-    padding-left: 0.375rem;
-    padding-right: 0.375rem;
+  .policy-toc-link:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
-  /* 증감 한도: 사유 문장이 세로로 쪼개지지 않게 좁은 화면에서만 사유 열을 넓힌다. */
-  .policy-table.pp-limits col:nth-child(1) {
-    width: 28% !important;
+  .policy-toc-no {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid var(--primary);
+    border-radius: 999px;
+    color: var(--primary);
+    font-size: 0.8125rem;
+    font-weight: 700;
   }
-  .policy-table.pp-limits col:nth-child(2) {
-    width: 17% !important;
-  }
-  .policy-table.pp-limits col:nth-child(3) {
-    width: 55% !important;
-  }
-}
-/* 열 폭을 colgroup 비율로 고정한다 (내용 길이에 따라 열이 쏠리지 않게). */
-.policy-table.pp-fixed {
-  table-layout: fixed;
-}
-/* 모든 열을 가운데 정렬한다. 행 아래 설명(colspan 행)은 왼쪽 그대로 둔다. */
-.policy-table.pp-center-all th,
-.policy-table.pp-center-all td:not([colspan]) {
-  text-align: center;
-}
-.policy-table.pp-center-all th.pp-left,
-.policy-table.pp-center-all td.pp-left {
-  text-align: left;
-}
-.policy-table.pp-course th,
-.policy-table.pp-course td {
-  padding-left: 0.25rem;
-  padding-right: 0.25rem;
-}
-/* 열 폭: 숨기는 열은 colgroup 으로 맞추면 열이 밀리므로 머리글 셀에 폭을 준다. 좁은 화면 6열 / 넓은 화면 8열. */
-.pp-course .pc-name { width: 31%; }
-.pp-course .pc-mtg { width: 14%; }
-.pp-course .pc-rnd { width: 14%; }
-.pp-course .pc-net { width: 14%; }
-.pp-course .pc-idx { width: 20%; }
-.pp-course .pc-app { width: 21%; }
-.pp-rating .pr-name { width: 30%; }
-.pp-rating .pr-tee { width: 22%; }
-.pp-rating .pr-par { width: 14%; }
-.pp-rating .pr-cr { width: 16%; }
-.pp-rating .pr-slope { width: 18%; }
-@media (min-width: 640px) {
-  .pp-course .pc-name { width: 16%; }
-  .pp-course .pc-par { width: 8%; }
-  .pp-course .pc-mtg { width: 9%; }
-  .pp-course .pc-rnd { width: 10%; }
-  .pp-course .pc-over { width: 13%; }
-  .pp-course .pc-net { width: 13%; }
-  .pp-course .pc-idx { width: 15%; }
-  .pp-course .pc-app { width: 16%; }
-  .pp-rating .pr-name { width: 20%; }
-  .pp-rating .pr-tee { width: 10%; }
-  .pp-rating .pr-par { width: 8%; }
-  .pp-rating .pr-cr { width: 9%; }
-  .pp-rating .pr-slope { width: 9%; }
-  .pp-rating .pr-var { width: 16%; }
-  .pp-rating .pr-note { width: 28%; }
 }
 
-.policy-list {
-  margin: 0.5rem 0 0;
-  padding-left: 1.1rem;
-  list-style: disc;
-  font-size: 0.875rem;
-}
-.policy-list-first {
-  margin-top: 0;
-}
-.policy-list li + li {
-  margin-top: 0.25rem;
-}
-/* 한도 적용·표본 부족 표시. 색(붉은 글자)과 함께 문자 라벨을 항상 붙인다. */
-.policy-flag {
-  display: inline-block;
-  white-space: nowrap;
-  margin: 0 0.375rem;
-  padding: 0 0.375rem;
-  border: 1px solid var(--pp-up);
-  border-radius: 0.25rem;
-  color: var(--pp-up);
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-/* 채택 배지는 긍정 의미라 한도(빨강)와 구분해 기본 초록으로 둔다. */
-.policy-flag.policy-flag-ok {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-/* "N타 불리" 칸은 인상(유리, 빨강)과 뜻이 달라 색 없이 굵은 글자로만 둔다. */
-.pp-disadv {
-  font-weight: 700;
-}
-.policy-details {
-  border: 1px solid var(--pp-border);
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--pp-bg);
-}
-.policy-details summary {
-  /* list-item 을 유지해 펼침 마커(▶)를 살리고, 세로 여백으로 44px 를 채운다. */
-  padding-block: 0.75rem;
-  cursor: pointer;
-  font-weight: 700;
-}
-.policy-link {
-  position: relative;
-  margin-left: 0.375rem;
-  text-decoration: underline;
-  cursor: pointer;
-}
-/* 줄 높이를 키우지 않고 눌리는 범위만 세로 44px 로 넓힌다. */
-.policy-link::after {
-  content: '';
-  position: absolute;
-  inset: -0.75rem -0.25rem;
-}
-
-/* 인쇄: 접힌 섹션도 모두 펼치고 접기 버튼의 화살표는 숨긴다. */
+/* 인쇄 : 접힌 참고 내용도 펼쳐 낸다. */
 @media print {
-  .policy-ref {
-    color: inherit;
-    text-decoration: none;
-  }
   .policy-page {
     background: #fff;
   }
-  .policy-body {
-    display: block !important;
-  }
-  .policy-chevron {
-    display: none;
-  }
-  /* 참고 접이식도 인쇄에서는 펼친 채로 나오도록 한다. */
   .policy-details > :not(summary) {
     display: block;
   }
-  .policy-section {
-    break-inside: avoid-page;
-  }
+  .policy-toc,
   .policy-return {
     display: none;
   }

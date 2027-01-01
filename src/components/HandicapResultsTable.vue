@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { matchedRouteKey, onBeforeRouteLeave } from 'vue-router';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useToast } from '@/composables/useToast';
@@ -7,20 +8,24 @@ import { describeError } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import Dialog from '@/components/ui/Dialog.vue';
-import { openPolicySection } from '@/components/PolicySection.vue';
 import RowDetailDialog from '@/components/ui/RowDetailDialog.vue';
-import DetailItem from '@/components/ui/DetailItem.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
+import HandicapDetailStep from '@/components/handicap/HandicapDetailStep.vue';
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-vue-next';
+import '@/components/handicap/policy.css';
 
-// 회원별 2027 기준핸디 산정결과(2026-12-05 연말모임 확정). v_handicap_annual 에서 year=2027 을 읽는다.
-// 값은 DB 에 적재된 그대로 보여 주고 화면에서 다시 계산하지 않는다.
+// 회원별 27년 기준핸디 산정결과(2026-12-05 연말모임 확정). v_handicap_annual 에서 year=2027 을 읽는다.
+// 이름 규칙 : std_hc = 27년 제안(산정값) · humanity = 인간미 · 27년 기준(확정) = 27년 제안 + 인간미.
+// 산정값은 DB 에 적재된 그대로 보여 주고 화면에서 다시 계산하지 않는다. 화면이 더하는 것은 인간미뿐이다.
 interface Row {
   member_id: number;
   member_name: string;
+  /** 26년 기준핸디 */
   prev_std_hc: number | null;
-  /** 비교자료: 2025년 기준핸디 (year=2025 행에서 가져온다. 없으면 null) */
+  /** 비교자료: 25년 기준핸디 (year=2025 행에서 가져온다. 없으면 null) */
   std_hc_2025?: number | null;
+  /** 27년 제안 (산정값, 인간미 반영 전) */
   std_hc: number;
   w_sum: number | null;
   /** 가중 시상횟수와 시상 원점수 (마이그레이션 20261108000400 적용 전에는 null) */
@@ -36,7 +41,9 @@ interface Row {
   calc_hc: number | null;
   attend_rate: number | null;
   apply_rate: number | null;
+  /** 산정 증감 (한도 적용 전) */
   raw_delta: number | null;
+  /** 산정 증감 (한도 적용 후) = 27년 제안 − 26년 기준 (반올림 전) */
   final_delta: number | null;
   capped: boolean;
   low_sample: boolean;
@@ -58,14 +65,38 @@ const rows = ref<Row[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
 
+const props = withDefaults(
+  defineProps<{
+    /** 산식 ①~⑨ 원문. 정책 화면(FORMULA_STEPS)이 넘겨 준다. 상세 창 각 단계 아래에 그대로 한 줄로 보인다. */
+    formulas?: readonly string[];
+  }>(),
+  { formulas: () => [] },
+);
+/** n단계(1~9) 산식 원문. 없으면 빈 문자열 (산식 줄을 그리지 않음). */
+function formulaOf(n: number): string {
+  return props.formulas[n - 1] ?? '';
+}
+
+const emit = defineEmits<{
+  /** 상세 창의 참조 버튼. 부모(정책 페이지)가 섹션을 열고 "읽던 곳으로" 복귀 지점을 기억한다.
+   *  reopen 은 복귀할 때 같은 회원의 상세 창을 같은 단계 위치로 다시 여는 함수다. */
+  (e: 'ref-jump', targetId: string, returnTo: HTMLElement | null, reopen: (() => void) | null): void;
+}>();
+
 const NUMERIC_KEYS = [
   'w_sum', 'w_win', 'w_med', 'w_host', 'award_raw', 'w_avg', 'avg_a', 'avg_b', 'avg_c', 'award_adj', 'calc_hc',
   'attend_rate', 'apply_rate', 'raw_delta', 'final_delta',
 ] as const;
 
-async function load(): Promise<void> {
-  loading.value = true;
-  error.value = null;
+/**
+ * 산정결과·인간미를 읽는다. silent 면 표를 골격으로 바꾸지 않고 그대로 둔 채 값만 바꾼다
+ * (저장 직후 재조회 : 버튼이 DOM 에서 사라져 포커스·스크롤을 잃지 않게). 성공 여부를 돌려준다.
+ */
+async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
+  if (!opts.silent) {
+    loading.value = true;
+    error.value = null;
+  }
   // 두 조회는 서로 의존하지 않으므로 병렬로 보낸다.
   // 인간미는 별도 테이블이다. 아직 마이그레이션 전이거나 읽기에 실패해도 산정결과 표는 그대로 보여 준다.
   const [{ data, error: err }, hum] = await Promise.all([
@@ -74,8 +105,8 @@ async function load(): Promise<void> {
   ]);
   loading.value = false;
   if (err) {
-    error.value = describeError(err, '산정결과를 불러오지 못했음');
-    return;
+    if (!opts.silent) error.value = describeError(err, '산정결과를 불러오지 못했음');
+    return false;
   }
   const humMap = new Map<number, number>(
     (hum.error ? [] : (hum.data ?? [])).map((h) => [h.member_id as number, Number(h.adj)]),
@@ -94,8 +125,9 @@ async function load(): Promise<void> {
       out.humanity = humMap.get(r.member_id as number) ?? null;
       return out as unknown as Row;
     });
+  return true;
 }
-onMounted(load);
+onMounted(() => void load());
 
 // 수정 중 입력이 남아 있으면 새로고침·탭 닫기 때 브라우저 경고를 띄운다 (입력 소실 방지).
 function warnBeforeUnload(e: BeforeUnloadEvent): void {
@@ -103,22 +135,8 @@ function warnBeforeUnload(e: BeforeUnloadEvent): void {
   e.returnValue = '';
 }
 
-// ── 정렬 ─────────────────────────────────────────────────────────────────────
-type SortKey =
-  | 'member_name' | 'std_hc_2025' | 'prev_std_hc' | 'std_hc' | 'humanity' | 'proposal'
-  | 'final_delta' | 'w_avg' | 'attend_rate';
-const sortKey = ref<SortKey>('std_hc');
-const sortAsc = ref(true);
-
-function setSort(key: SortKey): void {
-  if (sortKey.value === key) sortAsc.value = !sortAsc.value;
-  else {
-    sortKey.value = key;
-    sortAsc.value = true;
-  }
-}
-
-// 27년 기준(최종, proposal 열) = 27년 제안(산정값 std_hc) + 인간미 (미입력은 0). 수정 중에는 입력 중인 값으로 바로 더한다.
+// ── 27년 기준 · 증감 ─────────────────────────────────────────────────────────
+// 27년 기준(확정) = 27년 제안(std_hc) + 인간미 (미입력은 0). 수정 중에는 입력 중인 값으로 바로 더한다.
 function savedHumanity(r: Row): number | null {
   return r.humanity ?? null;
 }
@@ -129,22 +147,59 @@ function humanityOf(r: Row): number | null {
   }
   return r.humanity ?? null;
 }
-function proposalOf(r: Row): number {
+/** 27년 기준. 입력이 형식에 맞지 않으면 NaN. */
+function finalOf(r: Row): number {
   return r.std_hc + (humanityOf(r) ?? 0);
+}
+/** 27년 기준 표기. 수정 중 형식이 틀린 입력이면 NaN 대신 '—'. */
+function fmtFinal(r: Row): string {
+  const f = finalOf(r);
+  return Number.isNaN(f) ? '—' : String(f);
+}
+/** 저장된 값 기준 27년 기준 (정렬·합계용. 수정 중 입력에 흔들리지 않는다). */
+function savedFinalOf(r: Row): number {
+  return r.std_hc + (savedHumanity(r) ?? 0);
+}
+/** 증감 = 27년 기준 − 26년 기준 (인간미 포함 최종 변동). 비교값이 없거나 입력이 틀리면 null. */
+function finalChange(r: Row): number | null {
+  if (r.prev_std_hc === null) return null;
+  const f = finalOf(r);
+  return Number.isNaN(f) ? null : f - r.prev_std_hc;
+}
+
+// ── 정렬 ─────────────────────────────────────────────────────────────────────
+type SortKey =
+  | 'member_name' | 'std_hc_2025' | 'prev_std_hc' | 'std_hc' | 'humanity' | 'final'
+  | 'final_change' | 'w_avg' | 'attend_rate';
+const sortKey = ref<SortKey>('final');
+const sortAsc = ref(true);
+
+function setSort(key: SortKey): void {
+  if (sortKey.value === key) sortAsc.value = !sortAsc.value;
+  else {
+    sortKey.value = key;
+    sortAsc.value = true;
+  }
+}
+
+function sortValue(r: Row, k: SortKey): string | number | null | undefined {
+  // 수정 중에는 저장된 값으로만 정렬해 입력 칸이 키 입력마다 움직이지 않게 한다. 저장·취소 후 반영된다.
+  if (k === 'final') return savedFinalOf(r);
+  if (k === 'final_change') return r.prev_std_hc === null ? null : savedFinalOf(r) - r.prev_std_hc;
+  if (k === 'humanity') return savedHumanity(r);
+  return r[k];
 }
 
 const sorted = computed(() => {
   const k = sortKey.value;
   const dir = sortAsc.value ? 1 : -1;
   return [...rows.value].sort((a, b) => {
-    // 수정 중에는 저장된 값으로만 정렬해 입력 칸이 키 입력마다 움직이지 않게 한다. 저장·취소 후 반영된다.
-    const sp = (r: Row) => r.std_hc + (savedHumanity(r) ?? 0);
-    const av = k === 'proposal' ? sp(a) : k === 'humanity' ? savedHumanity(a) : a[k];
-    const bv = k === 'proposal' ? sp(b) : k === 'humanity' ? savedHumanity(b) : b[k];
+    const av = sortValue(a, k);
+    const bv = sortValue(b, k);
     let c: number;
     if (typeof av === 'string' || typeof bv === 'string') c = String(av).localeCompare(String(bv), 'ko');
     else c = (av ?? 0) - (bv ?? 0);
-    // 같은 값이면 기준핸디, 이름 순으로 고정해 정렬이 흔들리지 않게 한다.
+    // 같은 값이면 27년 제안, 이름 순으로 고정해 정렬이 흔들리지 않게 한다.
     return c * dir || a.std_hc - b.std_hc || a.member_name.localeCompare(b.member_name, 'ko');
   });
 });
@@ -154,12 +209,42 @@ function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
   return sortAsc.value ? 'ascending' : 'descending';
 }
 
+/** 정렬 방향 아이콘. aria-sort 와 같은 상태를 화면에도 보인다 (연간 랭킹과 같은 아이콘). */
+function sortIcon(key: SortKey) {
+  if (sortKey.value !== key) return ChevronsUpDown;
+  return sortAsc.value ? ArrowUp : ArrowDown;
+}
+
 const DORMANT_TIP = '휴면 중. 복귀 전까지 적용되지 않는 참고값임';
 
-// 상세 창을 닫고 9번 섹션(적용 일정·유의사항)으로 이동한다. 창이 닫히며 포커스를 되돌린 뒤에 옮겨야 한다.
-function goDormantSection(): void {
+// 상세 창을 닫고 정책 본문의 대상(산식 단계 카드·9번 섹션 휴면 안내문)으로 이동한다. 창이 닫히며 성명 버튼으로
+// 포커스를 되돌리고 스크롤 잠금을 푸는 일은 같은 틱 안에 끝나므로, 다음 틱에 이동을 부탁한다
+// (전환 시간에 기대지 않는다). 복귀 지점은 그 회원의 성명 버튼이고, "읽던 곳으로"는 창을 같은 단계 위치로 다시 연다.
+async function jumpFromDetail(targetId: string, step = 0): Promise<void> {
+  const id = selectedId.value;
   selectedId.value = null;
-  setTimeout(() => openPolicySection('sec-schedule'), 150);
+  await nextTick();
+  const back = id === null ? null : document.getElementById(`pp-name-${id}`);
+  emit('ref-jump', targetId, back, id === null ? null : () => reopenDetail(id, step));
+}
+/** 상세 창을 다시 열고, 창이 첫 요소에 포커스를 준 뒤(Dialog 의 열림 처리) 보던 단계 번호로 옮긴다. */
+function reopenDetail(id: number, step: number): void {
+  if (!rows.value.some((r) => r.member_id === id)) return;
+  selectedId.value = id;
+  if (!step) return;
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`hds-step-${step}`);
+      el?.scrollIntoView({ block: 'nearest' });
+      el?.focus();
+    });
+  });
+}
+function goFormulaStep(step: number): void {
+  void jumpFromDetail(`formula-step-${step}`, step);
+}
+function goDormantSection(): void {
+  void jumpFromDetail('sec-dormant-note');
 }
 
 // ── 상세 창 ──────────────────────────────────────────────────────────────────
@@ -178,13 +263,6 @@ const MINUS = '−'; // 지시서 표기와 같은 − (U+2212)
 
 function fmt(v: number | null, digits = 1): string {
   return v === null ? '—' : v.toFixed(digits);
-}
-function fmtSigned(v: number | null): string {
-  if (v === null) return '—';
-  const t = Math.abs(v).toFixed(1);
-  if (v > 0) return `+${t}`;
-  if (v < 0) return `${MINUS}${t}`;
-  return t;
 }
 // 시상 원점수는 소수 셋째 자리까지 쓴다.
 function fmtSigned3(v: number | null | undefined): string {
@@ -205,12 +283,19 @@ function fmtAwardCounts(r: Row): string {
   if (r.w_win == null || r.w_med == null || r.w_host == null) return '—';
   return `${fmt(r.w_win, 2)} / ${fmt(r.w_med, 2)} / ${fmt(r.w_host, 2)}`;
 }
-// 시상보정은 소수 둘째 자리까지 쓰는 열이라 별도 포맷터를 둔다.
+/** 정수 부호 표기 (인간미·증감). */
 function fmtSignedInt(v: number): string {
   if (v > 0) return `+${v}`;
   if (v < 0) return `${MINUS}${Math.abs(v)}`;
   return '0';
 }
+function fmtChange(v: number | null): string {
+  return v === null ? '—' : fmtSignedInt(v);
+}
+function fmtPct(v: number | null): string {
+  return v === null ? '—' : `${v.toFixed(1)}%`;
+}
+// 산정 증감·시상보정은 소수 둘째 자리까지 쓰는 값이라 별도 포맷터를 둔다.
 function fmtSigned2(v: number | null): string {
   if (v === null) return '—';
   const t = Math.abs(v).toFixed(2);
@@ -231,23 +316,47 @@ function deltaLabel(v: number | null): string {
   return '유지';
 }
 
+// 핸디 총합 : 26년 기준 → 27년 제안 → 27년 기준 세 단계. 27년 기준 합은 표의 27년 기준 열과 같은 값이다
+// (수정 중 형식이 틀린 칸은 저장된 값으로 센다).
 const totalPrev = computed(() => rows.value.reduce((s, r) => s + (r.prev_std_hc ?? 0), 0));
-const totalStd = computed(() => rows.value.reduce((s, r) => s + r.std_hc, 0));
-const totalLabel = computed(() => {
-  if (totalStd.value === totalPrev.value) return '중립';
-  return totalStd.value > totalPrev.value ? '증가' : '감소';
-});
+const totalProposal = computed(() => rows.value.reduce((s, r) => s + r.std_hc, 0));
+const totalFinal = computed(() =>
+  rows.value.reduce((s, r) => {
+    const f = finalOf(r);
+    return s + (Number.isNaN(f) ? savedFinalOf(r) : f);
+  }, 0),
+);
+const totalChange = computed(() => totalFinal.value - totalPrev.value);
+
+// ── 본인 행 ──────────────────────────────────────────────────────────────────
+const { isAdmin, currentMember } = useAuth();
+function isSelf(r: Row): boolean {
+  return currentMember.value !== null && String(r.member_id) === currentMember.value.id;
+}
+// 로그인 회원 행이 표에 있을 때만 "내 줄 보기"를 보인다. 정렬이 바뀌어도 바로 본인 행으로 간다.
+const selfRow = computed(() => rows.value.find(isSelf) ?? null);
+function goSelfRow(): void {
+  const r = selfRow.value;
+  if (!r) return;
+  const el = document.getElementById(`pp-name-${r.member_id}`);
+  if (!el) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  el.focus({ preventScroll: true });
+}
 
 // ── 인간미 입력 · 저장 (관리자만) ────────────────────────────────────────────
-const { isAdmin } = useAuth();
 const { toast } = useToast();
 const editing = ref(false);
 const saving = ref(false);
+/** 마지막 저장 실패 사유. 저장 줄에 남겨 토스트를 놓쳐도 실패 사실과 다시 저장 경로가 보인다. */
+const saveError = ref<string | null>(null);
 /** 입력 중인 문자열. 빈 문자열은 '지움'이다. */
 const draft = ref<Record<number, string>>({});
+const EDIT_BUTTON_ID = 'pp-hum-edit';
+const ERROR_ID = 'pp-hum-error';
 
-/** 입력 문자열 → 값. 비어 있으면 null, 범위·정수가 아니면 NaN. */
-// type=number 입력은 v-model 이 숫자로 바꿔 넣으므로 문자열이 아닐 수 있다.
+/** 입력 문자열 → 값. 비어 있으면 null, 범위·정수가 아니면 NaN. 앞의 + 와 − (U+2212) 도 받는다. */
 function parseHumanity(raw: string | number): number | null {
   const t = String(raw ?? '').trim().replace(MINUS, '-');
   if (t === '') return null;
@@ -259,7 +368,20 @@ function isInvalid(r: Row): boolean {
   const d = draft.value[r.member_id];
   return d !== undefined && Number.isNaN(parseHumanity(d));
 }
-const hasInvalid = computed(() => rows.value.some(isInvalid));
+// 오류 표시 시점 : 칸을 떠날 때(blur) 또는 저장을 누를 때. "−3" 을 치려고 "−" 만 넣은 순간에는 경고하지 않는다.
+const touched = ref<Set<number>>(new Set());
+const saveAttempted = ref(false);
+function markTouched(memberId: number): void {
+  if (touched.value.has(memberId)) return;
+  touched.value = new Set(touched.value).add(memberId);
+}
+/** 화면에 오류로 보일 칸. 형식이 틀렸고, 칸을 떠났거나 저장을 시도한 경우. */
+function showInvalid(r: Row): boolean {
+  return isInvalid(r) && (saveAttempted.value || touched.value.has(r.member_id));
+}
+const invalidRows = computed(() => sorted.value.filter(isInvalid));
+const hasInvalid = computed(() => invalidRows.value.length > 0);
+const shownInvalidRows = computed(() => sorted.value.filter(showInvalid));
 const changed = computed(() =>
   rows.value.filter((r) => {
     const d = draft.value[r.member_id];
@@ -267,84 +389,156 @@ const changed = computed(() =>
   }),
 );
 
+function focusInput(memberId: number): void {
+  void nextTick(() => {
+    document.querySelector<HTMLInputElement>(`#hum-${memberId}`)?.focus();
+  });
+}
+function focusEditButton(): void {
+  void nextTick(() => {
+    document.getElementById(EDIT_BUTTON_ID)?.focus();
+  });
+}
+
 function startEdit(focusId?: number): void {
   draft.value = Object.fromEntries(rows.value.map((r) => [r.member_id, r.humanity == null ? '' : String(r.humanity)]));
+  touched.value = new Set();
+  saveAttempted.value = false;
+  saveError.value = null;
   editing.value = true;
   // 셀을 직접 눌러 들어온 경우 해당 입력창에 바로 커서를 둔다.
-  if (focusId !== undefined) {
-    void nextTick(() => {
-      document.querySelector<HTMLInputElement>(`#hum-${focusId}`)?.focus();
-    });
-  }
+  if (focusId !== undefined) focusInput(focusId);
 }
-function cancelEdit(): void {
+function endEdit(): void {
   editing.value = false;
   draft.value = {};
+  touched.value = new Set();
+  saveAttempted.value = false;
+  saveError.value = null;
+}
+/** 저장된 값과 다른 칸이 하나라도 있는지 (형식이 틀린 입력도 포함). 취소 확인 여부를 정한다. */
+const dirtyRows = computed(() =>
+  rows.value.filter((r) => {
+    const d = draft.value[r.member_id];
+    return d !== undefined && d.trim() !== (r.humanity == null ? '' : String(r.humanity));
+  }),
+);
+const dirty = computed(() => dirtyRows.value.length > 0);
+// 취소 : 바뀐 칸이 있으면 확인 창을 먼저 띄운다 (저장 버튼 옆이라 잘못 누르기 쉽다).
+const discardOpen = ref(false);
+function cancelEdit(): void {
+  if (saving.value) return;
+  if (dirty.value) {
+    discardOpen.value = true;
+    return;
+  }
+  endEdit();
+  focusEditButton();
+}
+function discardEdit(): void {
+  discardOpen.value = false;
+  endEdit();
+  focusEditButton();
 }
 // 저장 버튼은 바로 보내지 않고 변경 건수와 이름을 보여 주는 확인 창을 먼저 연다.
-// 인간미는 연말 기준핸디 제안에 바로 더해지므로 잘못 누른 저장을 한 번 걸러 준다.
+// 인간미는 27년 기준에 바로 더해지므로 잘못 누른 저장을 한 번 걸러 준다.
+// 형식이 틀린 칸이 있으면 창을 열지 않고 첫 오류 칸으로 포커스를 옮긴다 (Enter 저장 경로).
 const confirmOpen = ref(false);
 function requestSave(): void {
-  if (hasInvalid.value || changed.value.length === 0 || saving.value) return;
+  if (saving.value) return;
+  if (hasInvalid.value) {
+    saveAttempted.value = true;
+    focusInput(invalidRows.value[0].member_id);
+    return;
+  }
+  if (changed.value.length === 0) return;
   confirmOpen.value = true;
 }
-/** 확인 창 목록: 이름과 기존 값 → 새 값. 서버 판단값(제안 등)은 여기서 계산하지 않는다. */
+/** 확인 창 목록 : 이름, 인간미 기존 값 → 새 값, 그 결과인 27년 기준 변화와 26년 대비 증감.
+ *  27년 기준은 표와 같은 식(27년 제안 + 인간미)이다. 저장 뒤에는 서버 값으로 다시 표시한다. */
 const confirmItems = computed(() =>
   changed.value.map((r) => {
     const next = parseHumanity(draft.value[r.member_id] ?? '');
+    const finalTo = r.std_hc + (next ?? 0);
+    const change = r.prev_std_hc === null ? null : finalTo - r.prev_std_hc;
     return {
       id: r.member_id,
       name: r.member_name,
       from: r.humanity == null ? '미입력' : fmtSignedInt(r.humanity),
       to: next === null ? '지움' : fmtSignedInt(next),
+      finalFrom: savedFinalOf(r),
+      finalTo,
+      change,
     };
   }),
 );
+// 저장이 끝날 때까지 확인 창을 띄워 두고(busy : 닫기 막음) 끝나면 닫는다.
+// 성공하면 "인간미 수정" 버튼으로 포커스를 돌려준다. 실패하면 창이 닫히며 저장 버튼으로 돌아간다.
 async function confirmSave(): Promise<void> {
+  const ok = await saveEdit();
   confirmOpen.value = false;
-  await saveEdit();
+  if (ok) focusEditButton();
 }
-async function saveEdit(): Promise<void> {
-  if (hasInvalid.value || changed.value.length === 0 || saving.value) return;
+async function saveEdit(): Promise<boolean> {
+  if (hasInvalid.value || changed.value.length === 0 || saving.value) return false;
   saving.value = true;
+  saveError.value = null;
   try {
     const items = changed.value.map((r) => ({ member_id: r.member_id, adj: parseHumanity(draft.value[r.member_id] ?? '') }));
     const { data, error: err } = await supabase.rpc('save_handicap_humanity', { p_year: YEAR, p_items: items });
     if (err) throw err;
     const res = data as { ok: boolean; message?: string; saved?: number };
-    if (!res.ok) throw new Error(res.message ?? '저장 실패');
-    // 서버가 받은 값을 다시 읽어 화면과 DB 가 어긋나지 않게 한다.
-    await load();
-    editing.value = false;
-    draft.value = {};
-    toast({ title: '인간미 저장 완료', description: `${res.saved ?? items.length}건 반영` });
+    if (!res.ok) throw new Error(res.message ?? '');
+    // 서버가 받은 값을 다시 읽어 화면과 DB 가 어긋나지 않게 한다. 표는 그대로 둔 채 값만 바꾼다.
+    const reloaded = await load({ silent: true });
+    endEdit();
+    toast({
+      title: '인간미 저장 완료',
+      description: reloaded ? `${res.saved ?? items.length}건 반영` : `${res.saved ?? items.length}건 반영 · 화면 갱신 실패, 새로고침 필요`,
+    });
+    return true;
   } catch (e) {
-    toast({ title: '저장 실패', description: describeError(e, ''), variant: 'destructive' });
+    saveError.value = describeError(e, '서버 오류');
+    toast({
+      title: '인간미 저장 실패',
+      description: `${saveError.value} · 입력값은 그대로 유지, 다시 저장 가능`,
+      variant: 'destructive',
+    });
+    return false;
   } finally {
     saving.value = false;
   }
 }
 
-// 입력한 값이 있을 때만 이탈 경고를 건다.
-watch(
-  () => editing.value && changed.value.length > 0,
-  (on) => {
-    if (on) window.addEventListener('beforeunload', warnBeforeUnload);
-    else window.removeEventListener('beforeunload', warnBeforeUnload);
-  },
-);
+// 저장된 값과 다른 칸이 있으면(형식이 틀린 입력 포함) 이탈 경고를 건다. 취소 확인(dirty)과 같은 기준이다.
+const hasUnsaved = computed(() => editing.value && dirty.value);
+watch(hasUnsaved, (on) => {
+  if (on) window.addEventListener('beforeunload', warnBeforeUnload);
+  else window.removeEventListener('beforeunload', warnBeforeUnload);
+});
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload));
 
+// 앱 안에서 다른 화면으로 옮길 때도 미저장 입력을 확인한다 (beforeunload 는 새로고침·탭 닫기만 잡는다).
+// 라우터 밖(단위 테스트 렌더 등)에서는 가드를 걸 곳이 없으므로 건너뛴다.
+if (inject(matchedRouteKey, null)?.value) {
+  onBeforeRouteLeave(() => {
+    if (!hasUnsaved.value) return true;
+    return window.confirm(`저장하지 않은 인간미 변경 ${dirtyRows.value.length}건 있음 · 이동 시 입력 내용 삭제\n(확인 : 이동, 취소 : 계속 수정)`);
+  });
+}
+
+// 열 단계 : 375px 4열(성명·27년 제안·인간미·27년 기준) → 640px 6열(+26년 기준·증감) → 1024px 9열.
+// 가로 스크롤 없이 폭 안에 들어가야 열 제목 sticky 가 main 기준으로 걸린다. 숨은 값은 성명을 눌러 상세 창에서 본다.
 const COLS: { key: SortKey; label: string; cls: string }[] = [
-  { key: 'member_name', label: '성명', cls: '' },
-  { key: 'std_hc_2025', label: '25년 기준', cls: 'num pp-hide-sm' },
+  { key: 'member_name', label: '성명', cls: 'pp-col-name' },
+  { key: 'std_hc_2025', label: '25년 기준', cls: 'num pp-hide-md' },
   { key: 'prev_std_hc', label: '26년 기준', cls: 'num pp-hide-sm' },
-  { key: 'std_hc', label: '27년 제안', cls: 'num pp-col-std' },
+  { key: 'std_hc', label: '27년 제안', cls: 'num pp-col-proposal' },
   { key: 'humanity', label: '인간미', cls: 'num pp-col-hum' },
-  { key: 'proposal', label: '27년 기준', cls: 'num pp-col-std pp-col-proposal' },
-  { key: 'final_delta', label: '증감', cls: 'num pp-hide-sm' },
-  { key: 'w_avg', label: '가중평균 오버파', cls: 'num pp-hide-sm' },
-  { key: 'attend_rate', label: '26년 참석률', cls: 'num pp-hide-sm' },
+  { key: 'final', label: '27년 기준', cls: 'num pp-col-final' },
+  { key: 'final_change', label: '증감', cls: 'num pp-hide-sm' },
+  { key: 'w_avg', label: '가중평균 오버파', cls: 'num pp-hide-md' },
+  { key: 'attend_rate', label: '26년 참석률', cls: 'num pp-hide-md' },
 ];
 </script>
 
@@ -359,29 +553,30 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       :skeleton-rows="8"
       empty-title="표시할 산정결과 없음"
       empty-hint="27년 산정결과가 등록되면 표시 · 관리자에게 문의"
-      @retry="load"
+      @retry="load()"
     >
-      <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 왼쪽에 빈 칸을 남기지 않는다. -->
+      <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 수정 중 저장·취소는 표 아래 고정 줄에 있다. -->
       <div class="pp-head-row">
         <ul class="pp-legend">
           <li><strong>27년 기준</strong> = 27년 제안 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
-          <li><strong>한도 적용</strong> 증감 한도에 걸림 · <strong>표본 부족</strong> 가중 라운드 3.00 미만 · <strong>휴면</strong> 복귀 전 참고값</li>
+          <li><strong>증감</strong> 26년 기준 대비 27년 기준 변동 (인간미 포함) · 성명 누르면 산식 ①~⑨ 단계별 근거</li>
+          <li class="pp-legend-flags">
+            <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감 한도 초과</span>
+            <span class="pp-legend-item"><span class="policy-flag pp-flag-low">표본 부족</span>가중 라운드 3.00 미만</span>
+            <span class="pp-legend-item"><span class="policy-flag pp-flag-dormant">휴면</span>복귀 전 참고값</span>
+          </li>
         </ul>
-        <div v-if="isAdmin" class="pp-edit-bar">
-          <template v-if="!editing">
-            <Button variant="outline" size="xs" class="h-8 px-2 text-xs" @click="startEdit()">인간미 수정</Button>
-          </template>
-          <template v-else>
-            <Button size="xs" class="h-8 px-2 text-xs" :disabled="saving || hasInvalid || changed.length === 0" @click="requestSave">
-              {{ saving ? '저장 중…' : `저장${changed.length ? ` (${changed.length}건)` : ''}` }}
-            </Button>
-            <Button variant="outline" size="xs" class="h-8 px-2 text-xs" :disabled="saving" @click="cancelEdit">취소</Button>
-            <span v-if="hasInvalid" class="pp-edit-msg pp-up" role="alert">인간미는 −5 ~ +5 사이 정수만 입력 가능</span>
-          </template>
+        <div v-if="selfRow || isAdmin" class="pp-head-actions">
+          <!-- 로그인 회원 본인 행 바로 가기. 본인 행이 표에 있을 때만 보인다. -->
+          <Button v-if="selfRow" variant="outline" size="xs" class="min-h-11 sm:min-h-0" @click="goSelfRow">내 줄 보기</Button>
+          <div v-if="isAdmin" class="pp-edit-bar">
+            <Button v-if="!editing" :id="EDIT_BUTTON_ID" variant="outline" size="xs" class="min-h-11 sm:min-h-0" @click="startEdit()">인간미 수정</Button>
+          </div>
         </div>
       </div>
       <div class="policy-table-wrap pp-results-wrap">
-        <table class="policy-table pp-results">
+        <table class="policy-table pp-results" :aria-busy="saving || undefined">
+          <caption class="sr-only">회원별 27년 기준핸디 산정결과 · 열 머리글을 누르면 정렬</caption>
           <thead>
             <tr>
               <th
@@ -392,18 +587,27 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                 :aria-sort="ariaSort(c.key)"
               >
                 <button type="button" class="pp-sort" @click="setSort(c.key)">
-                  {{ c.label }}
+                  <span>{{ c.label }}</span>
+                  <!-- 정렬 상태는 aria-sort 가 알리고 아이콘은 화면용 보조다 (연간 랭킹과 같은 아이콘). -->
+                  <component
+                    :is="sortIcon(c.key)"
+                    class="pp-sort-icon"
+                    :class="{ 'pp-sort-active': sortKey === c.key }"
+                    aria-hidden="true"
+                  />
                 </button>
               </th>
             </tr>
           </thead>
           <tbody>
             <template v-for="r in sorted" :key="r.member_id">
-              <tr class="pp-row">
+              <tr class="pp-row" :class="{ 'pp-row-self': isSelf(r), 'pp-row-invalid': editing && showInvalid(r) }">
                 <th scope="row">
-                  <button type="button" class="pp-expand" @click="selectedId = r.member_id">
+                  <button :id="`pp-name-${r.member_id}`" type="button" class="pp-expand" @click="selectedId = r.member_id">
                     {{ r.member_name }}
                   </button>
+                  <!-- 로그인한 회원 본인 행. 배경색과 함께 글자 단서("나")를 붙인다. -->
+                  <span v-if="isSelf(r)" class="policy-flag pp-flag-self">나</span>
                   <span
                     v-if="r.dormant_from"
                     class="policy-flag pp-flag-dormant"
@@ -412,83 +616,126 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                   <span v-if="r.capped && !r.dormant_from" class="policy-flag pp-flag-cap">한도 적용</span>
                   <span v-if="r.low_sample && !r.dormant_from" class="policy-flag pp-flag-low">표본 부족</span>
                 </th>
-                <td class="num pp-hide-sm">{{ r.std_hc_2025 ?? '—' }}</td>
+                <td class="num pp-hide-md">{{ r.std_hc_2025 ?? '—' }}</td>
                 <td class="num pp-hide-sm">{{ r.prev_std_hc ?? '—' }}</td>
-                <td class="num pp-std">
-                  {{ r.std_hc }}
-                  <!-- 좁은 화면은 숨은 증감 열을 이 칸 아래 소형 캡션으로 합친다. 2026 기준값은 보이지 않게 둔다. -->
-                  <small v-if="r.final_delta !== null" class="pp-sm-cap">
-                    <span :class="deltaClass(r.final_delta)">
-                      {{ fmtSigned2(r.final_delta) }} {{ deltaLabel(r.final_delta) }}
-                    </span>
-                  </small>
-                </td>
-                <td class="num pp-hum" :class="deltaClass(humanityOf(r) || null)">
-                  <!-- ui/Input 은 문자열을 내보낸다. parseHumanity 가 String(raw ?? '') 로 읽으므로 그대로 받는다. -->
+                <td class="num pp-proposal">{{ r.std_hc }}</td>
+                <!-- 칸을 떠나면(focusout 은 안쪽 입력에서 올라온다) 그 칸의 형식 오류를 보인다. -->
+                <td class="num pp-hum" :class="deltaClass(humanityOf(r) || null)" @focusout="editing && markTouched(r.member_id)">
+                  <!-- 글자 입력 칸 : number 입력은 "+2" 같은 부호 입력을 빈 값으로 넘겨 조용히 '지움'이 되므로 text 로 받는다.
+                       범위·정수 검증은 parseHumanity 가 맡고, 오류 표시는 칸을 떠날 때·저장할 때 한다. -->
                   <Input
                     v-if="editing"
                     v-model="draft[r.member_id]"
-                    type="number"
+                    type="text"
+                    autocomplete="off"
+                    :maxlength="3"
                     :id="`hum-${r.member_id}`"
-                    :class="cn('mx-auto h-9 sm:h-8 w-11 sm:w-14 px-1 text-center font-bold', deltaClass(humanityOf(r) || null), isInvalid(r) && 'border-destructive bg-destructive/10')"
-                    :min="HUMANITY_MIN"
-                    :max="HUMANITY_MAX"
-                    step="1"
-                    :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX})`"
-                    :ariaInvalid="isInvalid(r)"
+                    :class="cn('mx-auto h-11 sm:h-8 w-12 sm:w-14 px-1 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
+                    :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX} 정수)`"
+                    :ariaInvalid="showInvalid(r)"
+                    :ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"
                     @keydown.enter.prevent="requestSave"
                   />
+                  <!-- 버튼 이름은 보이는 값으로 시작한다(WCAG 2.5.3). 누구의 무슨 칸인지는 sr-only 로 덧붙인다. -->
                   <button
                     v-else-if="isAdmin"
                     type="button"
                     class="pp-hum-cell"
-                    :aria-label="`${r.member_name} 인간미 입력`"
                     @click="startEdit(r.member_id)"
-                  >{{ r.humanity == null ? '—' : fmtSignedInt(r.humanity) }}</button>
+                  >{{ r.humanity == null ? '—' : fmtSignedInt(r.humanity) }}<span class="sr-only"> {{ r.member_name }} 인간미, 눌러 입력</span></button>
                   <template v-else>{{ r.humanity == null ? '—' : fmtSignedInt(r.humanity) }}</template>
                 </td>
-                <td class="num pp-std pp-proposal">{{ Number.isNaN(humanityOf(r)) ? '—' : proposalOf(r) }}</td>
-                <td class="num pp-hide-sm" :class="deltaClass(r.final_delta)">
-                  {{ fmtSigned2(r.final_delta) }}
+                <td class="num pp-std pp-final">
+                  {{ fmtFinal(r) }}
+                  <!-- 좁은 화면은 숨은 증감 열(26년 기준 대비 최종 변동)을 이 칸 아래 캡션으로 합친다. -->
+                  <small v-if="finalChange(r) !== null" class="pp-sm-cap">
+                    <span :class="deltaClass(finalChange(r))">
+                      {{ fmtChange(finalChange(r)) }} {{ deltaLabel(finalChange(r)) }}
+                    </span>
+                  </small>
                 </td>
-                <td class="num pp-hide-sm">{{ fmt(r.w_avg) }}</td>
-                <td class="num pp-hide-sm">{{ fmt(r.attend_rate) }}%</td>
+                <td class="num pp-hide-sm" :class="deltaClass(finalChange(r))">
+                  {{ fmtChange(finalChange(r)) }}
+                </td>
+                <td class="num pp-hide-md">{{ fmt(r.w_avg) }}</td>
+                <td class="num pp-hide-md">{{ fmtPct(r.attend_rate) }}</td>
               </tr>
             </template>
           </tbody>
           <tfoot>
             <tr>
-              <!-- 좁은 화면은 보이는 열이 4개뿐이다. colspan 을 9 로 두면 숨은 열 5개가 폭을 나눠 가져가
-                   증감 열이 쪼그라들므로, 폭에 맞는 칸을 따로 둔다. -->
+              <!-- 보이는 열 수(4·6·9)에 맞는 칸을 따로 둔다. 숨은 열까지 colspan 으로 잡으면 빈 열이 폭을 나눠 가진다. -->
               <td colspan="4" class="pp-foot-sm">
-                <strong>핸디 총합 {{ totalPrev }} → {{ totalStd }} ({{ totalLabel }})</strong>
+                <strong>핸디 총합</strong>
+                <span class="pp-foot-step">26년 기준 {{ totalPrev }}</span>
+                <span class="pp-foot-step">27년 제안 {{ totalProposal }}</span>
+                <span class="pp-foot-step"><strong>27년 기준 {{ totalFinal }}</strong>
+                  (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)</span>
               </td>
-              <td colspan="9" class="pp-hide-sm">
-                <strong>핸디 총합 {{ totalPrev }} → {{ totalStd }} ({{ totalLabel }})</strong>
+              <td colspan="6" class="pp-foot-md">
+                <strong>핸디 총합</strong> : 26년 기준 {{ totalPrev }} → 27년 제안 {{ totalProposal }} →
+                <strong>27년 기준 {{ totalFinal }}</strong>
+                (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)
+              </td>
+              <td colspan="9" class="pp-foot-lg">
+                <strong>핸디 총합</strong> : 26년 기준 {{ totalPrev }} → 27년 제안 {{ totalProposal }} →
+                <strong>27년 기준 {{ totalFinal }}</strong>
+                (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)
               </td>
             </tr>
           </tfoot>
         </table>
       </div>
 
-      <!-- 인쇄 전용: 성명을 눌러야 보이는 모달 상세는 종이에 나오지 않으므로, 같은 근거를 표 한 장으로 따로 낸다. 화면에서는 숨김. -->
+      <!-- 수정 중 하단 고정 저장 줄. 긴 표 아래쪽 회원을 고친 뒤에도 저장·취소가 엄지 닿는 곳에 남는다.
+           main 이 스크롤을 맡고 섹션 상자는 overflow: clip 이라 sticky bottom-0 이 하단 탭 바로 위에 붙는다.
+           상태 문구는 항상 있는 polite 영역이고, 오류 칸의 aria-describedby 가 이 문구를 가리킨다. -->
+      <div v-if="editing" class="pp-save-bar">
+        <p
+          :id="ERROR_ID"
+          class="pp-save-msg"
+          :class="(shownInvalidRows.length || saveError) && !saving ? 'text-destructive' : 'text-muted-foreground'"
+          aria-live="polite"
+        >
+          <template v-if="saving">저장 중…</template>
+          <template v-else-if="shownInvalidRows.length">
+            인간미는 −5 ~ +5 사이 정수만 입력 가능 · 확인 필요 : {{ shownInvalidRows.map((r) => r.member_name).join(' · ') }}
+          </template>
+          <!-- 저장 실패는 토스트와 함께 이 줄에 남긴다. 입력값은 그대로 두고 같은 버튼으로 다시 저장한다. -->
+          <template v-else-if="saveError && changed.length">
+            저장 실패 : {{ saveError }} · 입력값 {{ changed.length }}건 유지, 다시 저장 가능
+          </template>
+          <template v-else-if="changed.length">저장하지 않은 변경 {{ changed.length }}건</template>
+          <template v-else>인간미 칸에 −5 ~ +5 정수 입력 · 비우면 지움</template>
+        </p>
+        <div class="pp-save-actions">
+          <Button variant="outline" size="xs" class="min-h-11 sm:min-h-0" :disabled="saving" @click="cancelEdit">취소</Button>
+          <Button size="xs" class="min-h-11 sm:min-h-0" :disabled="saving || (changed.length === 0 && !hasInvalid)" @click="requestSave">
+            {{ saving ? '저장 중…' : `${saveError ? '다시 저장' : '저장'}${changed.length ? ` (${changed.length}건)` : ''}` }}
+          </Button>
+        </div>
+      </div>
+
+      <!-- 인쇄 전용: 성명을 눌러야 보이는 모달 상세는 종이에 나오지 않으므로, 같은 근거를 표 한 장으로 따로 낸다.
+           열 순서와 번호는 산식 ①~⑨ 와 같다. 화면에서는 숨김. -->
       <div class="pp-print-only" aria-hidden="true">
-        <p class="policy-note">산정 근거 (회원별 상세) · W = Winner, M = Medalist, H = Host</p>
+        <p class="policy-note">산정 근거 (회원별 상세) · 번호는 산식 단계 · W = Winner, M = Medalist, H = Host</p>
         <table class="policy-table pp-detail-print">
           <thead>
             <tr>
               <th scope="col">성명</th>
-              <th scope="col">A 평균</th>
-              <th scope="col">B 평균</th>
-              <th scope="col">C 평균</th>
-              <th scope="col">가중 라운드</th>
-              <th scope="col">시상횟수 W/M/H</th>
-              <th scope="col">시상 원점수</th>
-              <th scope="col">시상보정</th>
-              <th scope="col">산출핸디</th>
-              <th scope="col">반영률</th>
-              <th scope="col">한도 적용 전 증감</th>
-              <th scope="col">한도 적용 후 증감</th>
+              <th scope="col">① A 평균</th>
+              <th scope="col">① B 평균</th>
+              <th scope="col">① C 평균</th>
+              <th scope="col">② 가중 라운드</th>
+              <th scope="col">③ 가중평균 오버파</th>
+              <th scope="col">④ 시상횟수 W/M/H</th>
+              <th scope="col">④ 시상 원점수</th>
+              <th scope="col">⑤ 시상보정</th>
+              <th scope="col">⑥ 산출핸디</th>
+              <th scope="col">⑦ 반영률</th>
+              <th scope="col">⑦ 한도 적용 전 증감</th>
+              <th scope="col">⑧ 한도 적용 후 증감</th>
               <th scope="col">비고</th>
             </tr>
           </thead>
@@ -499,6 +746,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               <td class="num">{{ fmt(r.avg_b) }}</td>
               <td class="num">{{ fmt(r.avg_c) }}</td>
               <td class="num">{{ fmt(r.w_sum, 2) }}</td>
+              <td class="num">{{ fmt(r.w_avg) }}</td>
               <td class="num">{{ fmtAwardCounts(r) }}</td>
               <td class="num">{{ fmtSigned3(r.award_raw) }}</td>
               <td class="num">{{ fmtSigned2(r.award_adj) }}</td>
@@ -513,368 +761,519 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       </div>
     </AsyncState>
 
-    <Dialog v-model:open="confirmOpen" label="인간미 저장 확인" content-class="sm:max-w-sm">
+    <Dialog v-model:open="confirmOpen" label="인간미 저장 확인" content-class="sm:max-w-sm" :busy="saving">
       <div class="space-y-3 px-1 pt-1">
         <h2 class="text-base font-bold m-0">인간미 {{ confirmItems.length }}건 저장</h2>
-        <p class="text-sm text-muted-foreground m-0">아래 회원의 인간미를 저장 · 저장 후 서버 값으로 다시 표시</p>
-        <ul class="m-0 max-h-60 list-none space-y-1 overflow-y-auto p-0 text-sm">
-          <li v-for="it in confirmItems" :key="it.id" class="flex justify-between gap-3 border-b border-border py-1.5">
-            <span class="font-medium">{{ it.name }}</span>
-            <span class="font-mono">{{ it.from }} → {{ it.to }}</span>
+        <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 확정 · 저장 후 서버 값으로 다시 표시</p>
+        <ul class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm">
+          <li v-for="it in confirmItems" :key="it.id" class="space-y-0.5 border-b border-border py-2">
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="font-bold">{{ it.name }}</span>
+              <span><span class="text-muted-foreground">인간미</span> <span class="font-mono">{{ it.from }} → {{ it.to }}</span></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="text-muted-foreground">27년 기준</span>
+              <span>
+                <span class="font-mono font-bold">{{ it.finalFrom }} → {{ it.finalTo }}</span>
+                <span v-if="it.change !== null" :class="deltaClass(it.change)"> (26년 대비 {{ fmtChange(it.change) }} {{ deltaLabel(it.change) }})</span>
+              </span>
+            </div>
           </li>
         </ul>
         <div class="flex justify-end gap-2 pt-1">
-          <Button variant="outline" @click="confirmOpen = false">취소</Button>
-          <Button :disabled="saving" @click="confirmSave">저장</Button>
+          <Button variant="outline" :disabled="saving" @click="confirmOpen = false">취소</Button>
+          <Button :disabled="saving" @click="confirmSave">{{ saving ? '저장 중…' : '저장' }}</Button>
         </div>
       </div>
     </Dialog>
 
-    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정결과 (확정)">
+    <!-- 변경이 있는 상태의 취소. 저장 버튼 옆이라 잘못 누르면 입력이 전부 사라진다. -->
+    <Dialog v-model:open="discardOpen" label="인간미 변경 취소 확인" content-class="sm:max-w-sm">
+      <div class="space-y-3 px-1 pt-1">
+        <h2 class="text-base font-bold m-0">저장하지 않은 변경 {{ dirtyRows.length }}건 버리기</h2>
+        <p class="text-sm text-muted-foreground m-0">
+          {{ dirtyRows.map((r) => r.member_name).join(' · ') }} 입력 삭제 · 저장된 값으로 되돌림
+        </p>
+        <div class="flex justify-end gap-2 pt-1">
+          <Button variant="outline" @click="discardOpen = false">계속 수정</Button>
+          <Button variant="destructive" @click="discardEdit">변경 버리기</Button>
+        </div>
+      </div>
+    </Dialog>
+
+    <!-- 상세 창은 산식 ①~⑨ 순서 그대로다. 단계마다 본문 산식 원문을 한 줄로 병기해 창 안에서 값과 산식을 대조한다.
+         번호를 누르면 창을 닫고 2번 섹션의 같은 단계로 간다("읽던 곳으로"가 창을 같은 단계 위치로 다시 연다). -->
+    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정 근거 · 단계마다 산식 병기 · 번호 누르면 산식 설명">
       <template v-if="selected">
-        <DetailItem label="25년 기준">{{ selected.std_hc_2025 ?? '—' }}</DetailItem>
-        <DetailItem label="26년 기준">{{ selected.prev_std_hc ?? '—' }}</DetailItem>
-        <DetailItem label="27년 제안"><span class="pp-std">{{ selected.std_hc }}</span></DetailItem>
-        <DetailItem label="인간미">{{ selected.humanity == null ? '—' : fmtSignedInt(selected.humanity) }}</DetailItem>
-        <DetailItem label="27년 기준"><span class="pp-std">{{ proposalOf(selected) }}</span></DetailItem>
-        <DetailItem label="증감">
-          <span :class="deltaClass(selected.final_delta)">
-            {{ fmtSigned2(selected.final_delta) }} {{ deltaLabel(selected.final_delta) }}
-          </span>
-        </DetailItem>
-        <DetailItem label="가중평균 오버파">{{ fmt(selected.w_avg) }}</DetailItem>
-        <DetailItem label="26년 참석률">
-          {{ fmt(selected.attend_rate) }}%
-        </DetailItem>
-        <DetailItem label="A 구간 평균">{{ fmt(selected.avg_a) }}</DetailItem>
-        <DetailItem label="B 구간 평균">{{ fmt(selected.avg_b) }}</DetailItem>
-        <DetailItem label="C 구간 평균">{{ fmt(selected.avg_c) }}</DetailItem>
-        <DetailItem label="가중 라운드">{{ fmt(selected.w_sum, 2) }}</DetailItem>
-        <!-- 한 줄에 세 값을 넣으면 긴 라벨에 밀려 값이 세로로 꺾인다. 항목별로 나눈다. -->
-        <DetailItem label="가중 시상 · Winner">{{ fmt(selected.w_win ?? null, 2) }}</DetailItem>
-        <DetailItem label="가중 시상 · Medalist">{{ fmt(selected.w_med ?? null, 2) }}</DetailItem>
-        <DetailItem label="가중 시상 · Host">{{ fmt(selected.w_host ?? null, 2) }}</DetailItem>
-        <DetailItem label="시상 원점수">
+        <HandicapDetailStep label="26년 기준 → 27년 기준" strong>
+          <span>{{ selected.prev_std_hc ?? '—' }} → <span class="pp-std">{{ fmtFinal(selected) }}</span></span>
+          <template #sub>
+            <span :class="deltaClass(finalChange(selected))">{{ fmtChange(finalChange(selected)) }} {{ deltaLabel(finalChange(selected)) }}</span> · 인간미 포함
+          </template>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="①" :step="1" label="보정 오버파 구간 평균" :formula="formulaOf(1)" @jump="goFormulaStep">
+          <span>A {{ fmt(selected.avg_a) }}</span>
+          <span>B {{ fmt(selected.avg_b) }}</span>
+          <span>C {{ fmt(selected.avg_c) }}</span>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="②" :step="2" label="가중 라운드" :formula="formulaOf(2)" @jump="goFormulaStep">
+          {{ fmt(selected.w_sum, 2) }}
+          <template v-if="selected.low_sample" #sub><span class="pp-flag-low-text">3.00 미만 · 표본 부족</span></template>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="③" :step="3" label="가중평균 오버파" :formula="formulaOf(3)" @jump="goFormulaStep">
+          {{ fmt(selected.w_avg) }}
+        </HandicapDetailStep>
+        <HandicapDetailStep no="④" :step="4" label="시상 원점수" :formula="formulaOf(4)" @jump="goFormulaStep">
           <span :class="deltaClass(selected.award_raw ?? null)">{{ fmtSigned3(selected.award_raw) }}</span>
-        </DetailItem>
-        <DetailItem label="시상보정">{{ fmtSigned2(selected.award_adj) }}</DetailItem>
-        <DetailItem label="산출핸디">{{ fmt(selected.calc_hc) }}</DetailItem>
-        <DetailItem label="참석률 반영률">
-          {{ selected.apply_rate === null ? '—' : (selected.apply_rate * 100).toFixed(1) + '%' }}
-        </DetailItem>
-        <DetailItem label="한도 적용 전 증감">
+          <template #sub>가중 시상 W {{ fmt(selected.w_win ?? null, 2) }} · M {{ fmt(selected.w_med ?? null, 2) }} · H {{ fmt(selected.w_host ?? null, 2) }}</template>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="⑤" :step="5" label="시상보정" :formula="formulaOf(5)" @jump="goFormulaStep">
+          {{ fmtSigned2(selected.award_adj) }}
+        </HandicapDetailStep>
+        <HandicapDetailStep no="⑥" :step="6" label="산출핸디" :formula="formulaOf(6)" @jump="goFormulaStep">
+          {{ fmt(selected.calc_hc) }}
+        </HandicapDetailStep>
+        <HandicapDetailStep no="⑦" :step="7" label="증감 (한도 적용 전)" :formula="formulaOf(7)" @jump="goFormulaStep">
           <span :class="deltaClass(selected.raw_delta)">{{ fmtSigned2(selected.raw_delta) }}</span>
-        </DetailItem>
-        <DetailItem label="한도 적용 후 증감">
-          <span :class="deltaClass(selected.final_delta)">{{ fmtSigned2(selected.final_delta) }}</span>
-        </DetailItem>
-        <DetailItem v-if="selected.dormant_from" label="휴면">
-          <span class="pp-note-text">{{ DORMANT_TIP }} (<button type="button" class="policy-ref" @click="goDormantSection">9번 섹션</button> 안내 참조)</span>
-        </DetailItem>
-        <DetailItem v-if="selected.capped" label="한도 적용">
-          <span class="pp-up">적용 전 {{ fmtSigned2(selected.raw_delta) }} → 적용 후 {{ fmtSigned2(selected.final_delta) }}</span>
-        </DetailItem>
-        <DetailItem v-if="selected.note" label="비고">
+          <template #sub>
+            26년 기준 {{ selected.prev_std_hc ?? '—' }} · 참석률 {{ fmtPct(selected.attend_rate) }} → 반영률
+            {{ selected.apply_rate === null ? '—' : (selected.apply_rate * 100).toFixed(1) + '%' }}
+          </template>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="⑧" :step="8" label="27년 제안" :formula="formulaOf(8)" @jump="goFormulaStep">
+          {{ selected.std_hc }}
+          <template #sub>
+            한도 적용 후 증감 <span :class="deltaClass(selected.final_delta)">{{ fmtSigned2(selected.final_delta) }}</span>
+            <span v-if="selected.capped" class="pp-up"> · 한도 적용</span>
+          </template>
+        </HandicapDetailStep>
+        <HandicapDetailStep no="⑨" :step="9" label="27년 기준 (확정)" :formula="formulaOf(9)" @jump="goFormulaStep">
+          <span class="pp-std">{{ fmtFinal(selected) }}</span>
+          <template #sub>인간미 <span class="pp-hum-legend">{{ selected.humanity == null ? '—' : fmtSignedInt(selected.humanity) }}</span></template>
+        </HandicapDetailStep>
+        <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
+        <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
+          <span class="pp-note-text">{{ DORMANT_TIP }} (<button type="button" class="policy-ref" @click="goDormantSection">9번 섹션 안내문</button> 참조)</span>
+        </HandicapDetailStep>
+        <HandicapDetailStep v-if="selected.note" label="비고">
           <span class="pp-note-text"><span v-if="selected.low_sample" class="pp-flag-low-text">표본 부족 · </span>{{ selected.note }}</span>
-        </DetailItem>
+        </HandicapDetailStep>
       </template>
     </RowDetailDialog>
   </div>
 </template>
 
-<style>
-.pp-legend {
-  margin: 0 0 0.5rem;
-  padding: 0;
-  list-style: none;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: var(--muted-foreground);
-}
-.pp-legend li + li {
-  margin-top: 0.125rem;
-}
-.pp-legend strong {
-  color: var(--foreground);
-}
-/* 2027 제안이 최종 확인값이다. 글자 크기는 다른 열과 같고 옅은 배경으로 구분한다. */
-.pp-results td.pp-proposal {
-  background: color-mix(in oklch, var(--std-accent) 8%, transparent);
-}
-/* 모바일 전용 캡션: 숨은 증감 열 값을 2027 기준 칸에 합쳐 보여 준다. 640px 이상은 열이 보이므로 숨긴다. */
-.pp-sm-cap {
-  display: block;
-  margin-top: 0.125rem;
-  font-family: var(--font-sans);
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--muted-foreground);
-  white-space: normal;
-}
-@media (min-width: 640px) {
-  .pp-sm-cap {
-    display: none;
+<style scoped>
+/* 산정결과 표 전용 규칙. 정책 화면과 함께 쓰는 표·배지는 components/handicap/policy.css.
+   @layer components 안에 두어 Tailwind 유틸리티(@layer utilities)가 이 규칙보다 우선한다.
+   상세·확인 창은 body 로 옮겨지지만 이 파일 템플릿의 요소라 scoped 규칙이 그대로 걸린다. 변수는 :root 토큰만 쓴다. */
+@layer components {
+  .pp-legend {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
   }
-}
-.pp-up {
-  /* 모달은 body 로 옮겨져 .policy-page 변수를 못 받으므로 :root 토큰을 대체값으로 둔다. */
-  color: var(--pp-up, var(--delta-up));
-}
-.pp-down {
-  color: var(--pp-down, var(--delta-down));
-}
-.pp-std {
-  /* 2027 기준핸디 강조색 (보라) */
-  color: var(--std-accent);
-  font-weight: 700;
-}
-.pp-results th,
-.pp-results td {
-  padding: 0.4rem 0.5rem;
-}
-/* 열 폭 배분: 375px 에서도 헤더가 겹치지 않게 성명 90px · 2027 기준 90px 로 고정하고 나머지는 증감이 쓴다. */
-.pp-results {
-  table-layout: fixed;
-}
-.pp-results thead th {
-  white-space: normal;
-  vertical-align: bottom;
-  line-height: 1.3;
-}
-/* 숫자 열 머리글도 성명과 같은 본문 글꼴. .num 의 고정폭 글꼴은 본문 숫자 칸에만 쓴다. */
-.pp-results thead th.num {
-  font-family: inherit;
-}
-/* 본문 행은 모든 칸을 세로 가운데로 맞춘다. 입력 상자가 있어도 성명·숫자가 같은 줄에 놓인다. */
-.pp-results tbody th,
-.pp-results tbody td {
-  vertical-align: middle;
-}
-/* 성명 칸의 배지는 작게 줄이고 줄바꿈 때 여백을 최소로 둔다. */
-.pp-results .policy-flag {
-  margin: 0.125rem 0.125rem 0.125rem 0;
-  padding: 0 0.1875rem;
-  border-radius: 0.1875rem;
-  font-size: 0.75rem;
-  line-height: 1.25;
-}
-.pp-results thead th:first-child,
-.pp-results tbody th {
-  width: 80px;
-  text-align: left;
-}
-.pp-results thead th.pp-col-std {
-  width: 56px;
-}
-.pp-results thead th.pp-col-hum {
-  width: 64px;
-}
-/* 좁은 화면은 네 열이 305px 안에 들어가야 하므로 셀 여백을 줄인다. */
-@media (max-width: 639px) {
+  .pp-legend li + li {
+    margin-top: 0.125rem;
+  }
+  .pp-legend strong {
+    color: var(--foreground);
+  }
+  /* 배지 뜻은 배지 견본과 짧은 설명으로 보인다. 견본 하나와 설명이 줄바꿈으로 떨어지지 않게 묶는다. */
+  .pp-legend-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.875rem;
+    padding-top: 0.125rem;
+  }
+  .pp-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .pp-legend-item .policy-flag {
+    margin: 0;
+    padding: 0 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+  .pp-hum-legend {
+    color: var(--humanity);
+    font-weight: 600;
+  }
+
+  .pp-head-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.625rem;
+    /* 글(범례)은 섹션 번호 원의 가로 중심(0.75rem)에서 시작한다. 표는 원래 위치. */
+    margin-left: 0.75rem;
+  }
+  .pp-head-row .pp-legend {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+  .pp-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+  .pp-edit-bar {
+    display: flex;
+    align-items: center;
+  }
+
+  /* 확정값은 27년 기준 하나다. 그 열만 보라 굵은 글씨(.pp-std)로 강조하고, 중간값인 27년 제안은 본문 글씨로 둔다.
+     배경 칠은 하지 않는다 : 칸 아래 증감 캡션(빨강·파랑)의 대비가 4.5:1 아래로 떨어진다. */
+  .pp-results td.pp-proposal {
+    color: var(--foreground);
+    font-weight: 400;
+  }
+  .pp-std {
+    color: var(--std-accent);
+    font-weight: 700;
+  }
+  .pp-up {
+    color: var(--delta-up);
+  }
+  .pp-down {
+    color: var(--delta-down);
+  }
+  /* 모바일 전용 캡션 : 숨은 증감 열을 27년 기준 칸에 합쳐 보여 준다. 640px 이상은 열이 보이므로 숨긴다. */
+  .pp-sm-cap {
+    display: block;
+    margin-top: 0.125rem;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+
+  /* ── 결과 표 ── */
+  /* 가로 스크롤을 두지 않는다. 래퍼가 스크롤 상자가 되면 열 제목 sticky 가 main 이 아니라 래퍼에 걸려 죽는다. */
+  .pp-results-wrap {
+    overflow: clip;
+  }
+  .pp-results {
+    table-layout: fixed;
+  }
   .pp-results th,
   .pp-results td {
-    padding-left: 0.25rem;
-    padding-right: 0.25rem;
+    padding: 0.4rem 0.5rem;
   }
-  /* 좁은 화면은 네 열이 들어가도록 머리글 글자를 줄인다. */
+  /* 열 제목은 main 스크롤 상자 맨 위에 붙는다. 붙은 동안 아래 행이 비치지 않게 바탕을 채우고,
+     collapse 표에서는 테두리가 따라오지 않으므로 아래 선을 1px 안쪽 선으로 그린다. */
   .pp-results thead th {
-    font-size: 0.75rem;
-    letter-spacing: -0.02em;
-  }
-}
-.pp-sort {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-.pp-head-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  /* 글(범례)은 섹션 번호 원의 가로 중심(0.75rem)에서 시작한다. 표는 원래 위치. */
-  margin-left: 0.75rem;
-}
-.pp-head-row .pp-legend {
-  flex: 1 1 16rem;
-  min-width: 0;
-  margin-bottom: 0;
-}
-.pp-edit-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-left: auto;
-}
-.pp-edit-msg {
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.pp-hum-legend {
-  color: var(--humanity);
-  font-weight: 600;
-}
-.pp-hum-cell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.25rem;
-  min-height: 2rem;
-  padding: 0.1rem 0.3rem;
-  border: 1px dashed var(--pp-border, var(--border));
-  border-radius: 0.25rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: text;
-}
-/* 인간미 색 : 값이 있으면(±) 청록, 없음·0 은 흐린 회색. 증감 열의 빨강·파랑과 겹치지 않는다. 부호 글자가 본체이고 색은 보조다. */
-.pp-hum:not(.pp-up):not(.pp-down) .pp-hum-cell {
-  color: var(--muted-foreground);
-}
-.pp-hum.pp-up,
-.pp-hum.pp-down {
-  color: var(--humanity);
-}
-.pp-hum.pp-up .pp-hum-cell,
-.pp-hum.pp-down .pp-hum-cell {
-  border-style: solid;
-  border-color: currentColor;
-  background: color-mix(in oklch, currentColor 10%, transparent);
-  font-weight: 700;
-}
-.pp-hum input.pp-up,
-.pp-hum input.pp-down {
-  color: var(--humanity);
-  border-color: var(--humanity);
-}
-.pp-hum-cell:hover,
-.pp-hum-cell:focus-visible {
-  border-style: solid;
-  border-color: var(--primary);
-}
-/* 라벨마다 색을 달리한다 : 한도 빨강 · 부족 주황 · 휴면 회색. 글자가 본체이므로 색은 보조다. */
-.pp-results .pp-flag-cap {
-  border-color: var(--pp-up);
-  color: var(--pp-up);
-}
-.pp-flag-low-text {
-  color: var(--warning);
-  font-weight: 700;
-}
-.pp-results .pp-flag-low {
-  border-color: var(--warning);
-  color: var(--warning);
-}
-.pp-results .pp-flag-dormant {
-  border-color: var(--muted-foreground);
-  color: var(--muted-foreground);
-}
-/* 640px 이상은 9열이 보인다. 고정 배분이면 좁은 열에서 글자가 옆 열을 덮으므로
-   열 폭을 내용에 맞추고, 래퍼 폭을 넘으면 가로로 스크롤한다. */
-@media (min-width: 640px) {
-  .pp-results {
-    table-layout: auto;
-  }
-  .pp-results thead th:first-child,
-  .pp-results tbody th {
-    width: auto;
-    white-space: nowrap;
-  }
-  .pp-results thead th.pp-col-std,
-  .pp-results thead th.pp-col-hum {
-    width: auto;
-  }
-  .pp-results thead th {
-    white-space: nowrap;
-    word-break: keep-all;
-  }
-  /* 가로로 스크롤해도 이름 열만 왼쪽에 남긴다. 겹쳐 지나가는 값이 비치지 않게 배경을 채운다. */
-  .pp-results thead th:first-child,
-  .pp-results tbody th {
     position: sticky;
-    left: 0;
-    z-index: 1;
-    background: var(--pp-bg);
-    box-shadow: 1px 0 0 var(--pp-grey);
-  }
-  .pp-results thead th:first-child {
+    top: 0;
     z-index: 2;
-    background: var(--pp-blue);
+    background: var(--muted);
+    box-shadow: inset 0 -1px 0 var(--border);
+    white-space: normal;
+    vertical-align: bottom;
+    line-height: 1.3;
   }
-  .pp-results td {
-    white-space: nowrap;
+  /* 숫자 열 머리글도 성명과 같은 본문 글꼴. .num 의 고정폭 글꼴은 본문 숫자 칸에만 쓴다. */
+  .pp-results thead th.num {
+    font-family: inherit;
   }
-  .policy-table-wrap.pp-results-wrap {
-    overflow-x: auto;
+  /* 본문 행은 모든 칸을 세로 가운데로 맞춘다. 입력 상자가 있어도 성명·숫자가 같은 줄에 놓인다. */
+  .pp-results tbody th,
+  .pp-results tbody td {
+    vertical-align: middle;
   }
-}
-.pp-results tbody th {
-  font-weight: 600;
-}
-.pp-sort,
-.pp-expand {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  text-align: inherit;
-}
-.pp-expand {
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-underline-offset: 3px;
-}
-/* 좁은 화면은 정렬·상세 버튼 높이를 44px 로 잡는다. 히트영역을 바깥으로 넓히면 행끼리 겹치고 래퍼에 잘린다. */
-@media (max-width: 639px) {
+  .pp-results tbody th {
+    font-weight: 600;
+  }
+  /* 성명 칸의 배지는 작게 줄이고 줄바꿈 때 여백을 최소로 둔다. */
+  .pp-results .policy-flag {
+    margin: 0.125rem 0.125rem 0.125rem 0;
+    padding: 0 0.25rem;
+    border-radius: calc(var(--radius) - 4px);
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+  /* 열 폭 배분(좁은 화면 4열) : 성명 80px · 27년 제안 56px · 인간미 64px 로 고정하고, 나머지는 증감 캡션을 품은 27년 기준이 쓴다. */
+  .pp-results thead th.pp-col-name,
+  .pp-results tbody th {
+    width: 80px;
+    text-align: left;
+  }
+  .pp-results thead th.pp-col-proposal {
+    width: 56px;
+  }
+  .pp-results thead th.pp-col-hum {
+    width: 64px;
+  }
+
   .pp-sort,
   .pp-expand {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-align: inherit;
+  }
+  /* 640~1023px 태블릿 터치 폭도 44px 를 채운다. */
+  .pp-sort {
+    flex-wrap: wrap;
+    justify-content: center;
     min-height: 2.75rem;
   }
-}
-.pp-sort:focus-visible,
-.pp-expand:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.pp-results tfoot td {
-  background: var(--pp-sage);
-  border-top: 1px solid var(--pp-border);
-  text-align: right;
-}
-/* 좁은 화면: 성명 · 2027 기준 · 인간미 · 2027 제안 네 열만 남기고 나머지는 성명을 눌러 열리는 창에서 본다. */
-.pp-hide-sm {
-  display: none;
-}
-@media (min-width: 640px) {
-  .pp-hide-sm {
-    display: table-cell;
+  .pp-col-name .pp-sort {
+    justify-content: flex-start;
   }
-  .pp-foot-sm {
+  .pp-sort:hover {
+    color: var(--primary-strong);
+  }
+  .pp-sort-icon {
+    flex: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    color: var(--muted-foreground);
+  }
+  .pp-sort-icon.pp-sort-active {
+    color: var(--primary-strong);
+  }
+  .pp-expand {
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 3px;
+  }
+  .pp-sort:focus-visible,
+  .pp-expand:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* ── 인간미 칸 ── */
+  /* 관리자용 칸 버튼. 값이 없을 때 테두리가 눌러 입력하는 칸이라는 유일한 단서라 --input(3:1) 점선으로 둔다. */
+  .pp-hum-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.25rem;
+    min-height: 2rem;
+    padding: 0.1rem 0.3rem;
+    border: 1px dashed var(--input);
+    border-radius: calc(var(--radius) - 4px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: text;
+  }
+  /* 인간미 색 : 값이 있으면(±) 청록, 없음·0 은 흐린 회색. 증감 열의 빨강·파랑과 겹치지 않는다. 부호 글자가 본체이고 색은 보조다. */
+  .pp-hum:not(.pp-up):not(.pp-down) .pp-hum-cell {
+    color: var(--muted-foreground);
+  }
+  .pp-hum.pp-up,
+  .pp-hum.pp-down {
+    color: var(--humanity);
+  }
+  .pp-hum.pp-up .pp-hum-cell,
+  .pp-hum.pp-down .pp-hum-cell {
+    border-style: solid;
+    border-color: currentColor;
+    background: color-mix(in oklch, currentColor 10%, transparent);
+    font-weight: 700;
+  }
+  /* 입력 칸 글자만 청록. 테두리는 공유 --input(3:1) 그대로 둔다. */
+  .pp-hum input.pp-up,
+  .pp-hum input.pp-down {
+    color: var(--humanity);
+  }
+  .pp-hum-cell:hover,
+  .pp-hum-cell:focus-visible {
+    border-style: solid;
+    border-color: var(--primary);
+  }
+
+  /* 라벨마다 색을 달리한다 : 한도 빨강 · 부족 주황 · 휴면 회색. 글자가 본체이므로 색은 보조다. */
+  .pp-flag-cap {
+    border-color: var(--delta-up);
+    color: var(--delta-up);
+  }
+  .pp-flag-low {
+    border-color: var(--warning);
+    color: var(--warning);
+  }
+  .pp-flag-dormant {
+    border-color: var(--muted-foreground);
+    color: var(--muted-foreground);
+  }
+  .pp-flag-low-text {
+    color: var(--warning);
+    font-weight: 700;
+  }
+
+  /* 로그인 회원 본인 행. --row-self 는 의미색 글자가 모두 4.5:1 이상 나오는 명도다.
+     색만으로 표시하지 않도록 성명 옆에 "나" 배지를 함께 둔다. */
+  .pp-results tr.pp-row-self > th,
+  .pp-results tr.pp-row-self > td {
+    background: var(--row-self);
+  }
+  .pp-results .pp-flag-self {
+    /* 연간 랭킹의 "나" 표시와 같은 테두리형 : 시상·한도 같은 상태 배지와 구분 */
+    border-color: var(--primary);
+    background: transparent;
+    color: var(--primary-strong);
+    font-weight: 700;
+  }
+  /* 본인 행 안의 상태 배지는 카드 바탕을 채워 글자 대비를 지킨다. */
+  .pp-results tr.pp-row-self .policy-flag:not(.pp-flag-self) {
+    background: var(--card);
+  }
+  /* 형식이 틀린 입력이 있는 행은 성명도 오류색으로 지목한다 (저장 줄 문구에도 이름을 나열한다). */
+  .pp-results tr.pp-row-invalid > th {
+    color: var(--destructive);
+  }
+
+  /* 합계 줄 바탕은 머리글과 같은 --muted. 증감 빨강·파랑이 이 바탕에서 4.5:1 이상이다 (--secondary 는 미달). */
+  .pp-results tfoot td {
+    background: var(--muted);
+    border-top: 1px solid var(--border);
+    text-align: right;
+  }
+  .pp-foot-sm .pp-foot-step {
+    display: block;
+  }
+
+  /* 열 단계 : <640 4열, 640~1023 6열, 1024 이상 9열. */
+  .pp-hide-sm,
+  .pp-hide-md,
+  .pp-foot-md,
+  .pp-foot-lg {
+    display: none;
+  }
+  @media (max-width: 639px) {
+    .pp-results th,
+    .pp-results td {
+      padding-left: 0.25rem;
+      padding-right: 0.25rem;
+    }
+    /* 좁은 화면 머리글은 13px. "27년 제안"처럼 긴 머리글은 두 줄로 접는다. */
+    .pp-results thead th {
+      font-size: 0.8125rem;
+    }
+    .pp-sort,
+    .pp-expand,
+    .pp-hum-cell {
+      min-height: 2.75rem;
+    }
+  }
+  @media (min-width: 640px) {
+    .pp-sm-cap,
+    .pp-foot-sm {
+      display: none;
+    }
+    .pp-hide-sm,
+    .pp-foot-md {
+      display: table-cell;
+    }
+    .pp-results {
+      table-layout: auto;
+    }
+    .pp-results thead th.pp-col-name,
+    .pp-results tbody th,
+    .pp-results thead th.pp-col-proposal,
+    .pp-results thead th.pp-col-hum {
+      width: auto;
+    }
+    .pp-results thead th {
+      word-break: keep-all;
+    }
+    .pp-results td {
+      white-space: nowrap;
+    }
+  }
+  @media (min-width: 1024px) {
+    .pp-hide-md,
+    .pp-foot-lg {
+      display: table-cell;
+    }
+    .pp-foot-md {
+      display: none;
+    }
+  }
+
+  /* ── 수정 중 하단 고정 저장 줄 ── 그림자 대신 --input 테두리로 표와 구분한다. */
+  .pp-save-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-top: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--card);
+  }
+  .pp-save-msg {
+    flex: 1 1 12rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .pp-save-msg.text-destructive {
+    font-weight: 600;
+  }
+  .pp-save-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
+  /* 상세 창의 긴 문장(휴면·비고)은 줄 시작을 맞추려고 왼쪽 정렬하고 본문 글꼴로 쓴다. */
+  .pp-note-text {
+    display: block;
+    font-family: var(--font-sans);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .pp-print-only {
     display: none;
   }
 }
-.pp-note-text {
-  display: block;
-  font-weight: 500;
-  text-align: right;
-}
 
-/* 인쇄 전용 산정 근거 표: 화면에서는 숨기고 인쇄에서만 보인다. */
-.pp-print-only {
-  display: none;
-}
+/* 인쇄 : 화면 폭과 상관없이 9열을 모두 내고, 성명을 눌러야 보이는 상세는 별도 표로 낸다. */
 @media print {
   .pp-print-only {
     display: block;
     break-before: page;
+  }
+  .pp-hide-sm,
+  .pp-hide-md,
+  .pp-foot-lg {
+    display: table-cell !important;
+  }
+  .pp-sm-cap,
+  .pp-foot-sm,
+  .pp-foot-md,
+  .pp-sort-icon,
+  .pp-save-bar {
+    display: none !important;
+  }
+  .pp-results thead th {
+    position: static;
   }
   .pp-detail-print {
     font-size: 0.625rem;

@@ -11,9 +11,11 @@ export function openPolicySection(targetId: string): void {
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ChevronDown } from 'lucide-vue-next';
+import './handicap/policy.css';
 
 // 핸디캡 산정기준 페이지의 접이식 섹션. 인쇄할 때는 접힌 섹션도 모두
-// 펼치고 접기 버튼을 숨긴다 (스타일은 HandicapPolicy.vue 의 @media print).
+// 펼치고 접기 화살표를 숨긴다 (handicap/policy.css 의 @media print).
+// scoped 를 쓰지 않는다 : data-v 속성이 붙으면 SSR 문자열 기반 테스트(섹션 번호 추출)가 깨진다. 클래스는 policy-* 접두어로 전역 충돌 없음.
 interface Props {
   id: string;
   title: string;
@@ -40,7 +42,11 @@ function onOpenRequest(e: Event): void {
     // 섹션 자체면 토글 버튼, 안쪽 요소면 그 요소로 포커스를 옮긴다.
     if (target === rootEl.value) toggleEl.value?.focus({ preventScroll: true });
     else {
-      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      // 포커스용으로 붙인 tabindex 는 포커스가 떠나면 걷어 낸다 (남겨 두면 클릭 때 테두리가 생기고 탭 순서가 어지러워짐).
+      if (!target.hasAttribute('tabindex')) {
+        target.setAttribute('tabindex', '-1');
+        target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+      }
       target.focus({ preventScroll: true });
     }
   });

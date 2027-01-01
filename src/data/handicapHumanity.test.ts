@@ -54,8 +54,9 @@ describe('인간미 화면', () => {
     expect(vue).toMatch(/supabase\.rpc\('save_handicap_humanity'/);
     expect(vue).not.toMatch(/from\('handicap_humanity'\)\s*\.(insert|update|upsert|delete)/);
   });
-  it('푸터 colspan 이 열 수와 맞다 (넓은 화면 9, 좁은 화면 4)', () => {
-    expect(vue).toMatch(/colspan="9" class="pp-hide-sm"/);
+  it('푸터 colspan 이 폭별 열 수와 맞다 (좁은 4, 중간 6, 넓은 9)', () => {
     expect(vue).toMatch(/colspan="4" class="pp-foot-sm"/);
+    expect(vue).toMatch(/colspan="6" class="pp-foot-md"/);
+    expect(vue).toMatch(/colspan="9" class="pp-foot-lg"/);
   });
 });
