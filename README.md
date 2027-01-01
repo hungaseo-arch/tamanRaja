@@ -348,10 +348,10 @@ Supabase Free 플랜은 대시보드 백업이 없어 GitHub Actions 두 개로 
 | 워크플로 | 주기 | 하는 일 |
 |---|---|---|
 | `supabase-keepalive.yml` | 매일 00:17 UTC | `login_members` 실조회로 일시정지 방지 |
-| `supabase-backup.yml` | 매일 19:43 UTC | `public` 스키마 전체 덤프 → 구글 드라이브 `tamanRaja-백업`, 90일 보관 |
+| `supabase-backup.yml` | 매일 19:43 UTC | `public`·`app` 스키마 전체 덤프 → 구글 드라이브 `tamanRaja-백업`, 90일 보관 |
 
 - 둘 다 실패하면 이슈(`Supabase keepalive 실패` / `Supabase 백업 실패`)가 열리고, 다음 성공 때 닫힌다.
-- 공개 저장소라 덤프는 아티팩트·로그에 남기지 않는다. 드라이브 폴더도 공유하지 않는다.
+- 덤프에 회원 이름과 PIN 해시가 들어 있다. 공개 저장소라 아티팩트·로그에 남기지 않고, 드라이브 폴더도 공유하지 않는다.
 - 드라이브에는 `tamanRaja_YYYY-MM-DD_HHMM.sql.gz`(덤프)와 `.rows.txt`(테이블별 행 수)가 쌓인다.
 
 ### 시크릿 등록 (처음 한 번, 값은 화면·채팅에 붙이지 않는다)
@@ -359,7 +359,9 @@ Supabase Free 플랜은 대시보드 백업이 없어 GitHub Actions 두 개로 
 ```bash
 # 1) Supabase 액세스 토큰: 모임 계정으로 로그인 → Account → Access Tokens
 #    (https://supabase.com/dashboard/account/tokens) → Generate new token
-#    이름 tamanRaja-backup, 만료 없음(또는 최대 기간). 아래 명령 실행 후 붙여넣기
+#    이름 tamanRaja-backup, 만료 1년(Custom 으로 1년 되기 하루 전 날짜), 범위는 tamanRaja 프로젝트만
+#    권한(Database 묶음): Database = Read and write, Connection pooling = Read only
+#    만든 뒤에는 권한을 바꿀 수 없다. 아래 명령 실행 후 붙여넣기
 #    DB 비밀번호는 필요 없다. CLI 가 토큰으로 임시 로그인 역할을 받아 덤프한다.
 gh secret set SUPABASE_ACCESS_TOKEN
 
@@ -377,8 +379,8 @@ gh workflow run supabase-backup.yml && gh run watch
 ```
 
 - `drive.file` 권한이라 rclone 이 만든 폴더·파일만 다룬다. 드라이브의 다른 파일은 보지 못한다.
-- 토큰을 지우거나 만료되면 1) 을, 구글 인증이 만료되면 2) 를 다시 한다.
-- 토큰은 모임 계정 전체 권한이다. 저장소 시크릿 외에는 보관하지 않는다.
+- 토큰을 지우거나 만료되면 1) 을, 구글 인증이 만료되면 2) 를 다시 한다. 현재 토큰은 2027-12-31 만료다.
+- 토큰으로 운영 DB 를 읽고 쓸 수 있다. 저장소 시크릿 외에는 보관하지 않는다.
 
 ### 복원
 

@@ -1,4 +1,4 @@
-# Supabase Free 플랜은 대시보드 백업이 없다. 매일 public 스키마 전체(구조+데이터+RLS)를
+# Supabase Free 플랜은 대시보드 백업이 없다. 매일 public·app 스키마 전체(구조+데이터+RLS)를
 # Supabase CLI 로 떠서 구글 드라이브 "tamanRaja-백업" 폴더에 올리고, 90일 지난 파일은 지운다.
 #
 # 공개 저장소라 덤프를 Actions 아티팩트나 로그에 남기지 않는다(회원 이름·PIN 해시 포함).
@@ -6,6 +6,8 @@
 #
 # 필요한 시크릿 (등록·복원 방법은 README "백업·복원")
 #   SUPABASE_ACCESS_TOKEN : 모임 계정(프로젝트 소유 조직 멤버)의 Supabase 개인 액세스 토큰.
+#                           범위는 tamanRaja 프로젝트만, 권한은 Database 읽기·쓰기 +
+#                           Connection pooling 읽기.
 #                           DB 비밀번호 없이 CLI 가 임시 로그인 역할을 받아 pg_dump 한다.
 #   RCLONE_CONF           : rclone 구글 드라이브 설정 파일 내용(원격 이름 tamanraja-gdrive)
 name: Supabase backup
@@ -33,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # 토큰이 모임 계정 전체 권한이라 액션·CLI 모두 버전을 고정한다(갱신 시 검토 후 변경)
+      # 토큰으로 운영 DB 를 읽고 쓸 수 있어 액션·CLI 모두 버전을 고정한다(갱신 시 검토 후 변경)
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: 3.8.0
@@ -45,7 +47,7 @@ jobs:
           supabase --version
           rclone version | head -1
 
-      - name: Dump public schema
+      - name: Dump public and app schemas
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
@@ -59,16 +61,18 @@ jobs:
           cd "$RUNNER_TEMP" # 저장소 밖에서 실행(로컬 supabase/ 설정을 읽지 않게)
 
           # CLI 기본 덤프는 구조만, --data-only 는 데이터만 뜬다. 두 파일을 순서대로 이어 붙인다.
+          # app 도 함께 뜬다: PIN 해시가 있고, public 의 RLS 정책이 app 함수를 부른다.
           # --keep-comments: pg_dump 끝 표시("dump complete")를 남겨 잘림 여부를 검사한다.
-          supabase db dump --remote="$PROJECT_REF" --schema public --keep-comments -f "$schema" \
+          # 데이터 덤프는 주석을 원래 남기며, --data-only 와 --keep-comments 는 함께 쓸 수 없다.
+          supabase db dump --remote="$PROJECT_REF" --schema public,app --keep-comments -f "$schema" \
             || { echo "::error::구조 덤프 실패 — 토큰 만료·권한, 프로젝트 정지 여부 확인"; exit 1; }
-          supabase db dump --remote="$PROJECT_REF" --schema public --keep-comments --data-only -f "$data" \
+          supabase db dump --remote="$PROJECT_REF" --schema public,app --data-only -f "$data" \
             || { echo "::error::데이터 덤프 실패 — 토큰 만료·권한, 프로젝트 정지 여부 확인"; exit 1; }
 
-          # 덤프가 비었거나 잘렸으면 실패로 본다
+          # 덤프가 비었거나 잘렸으면 실패로 본다. 끝 표시 뒤에 CLI 가 몇 줄을 더 붙이므로 20줄을 본다.
           tables=$(grep -c '^CREATE TABLE' "$schema" || true)
           for f in "$schema" "$data"; do
-            tail_text=$(tail -5 "$f")
+            tail_text=$(tail -n 20 "$f")
             if [[ "$tail_text" != *'dump complete'* ]]; then
               echo "::error::덤프 검증 실패 ($(basename "$f") 끝 표시 없음)"; exit 1
             fi
@@ -76,19 +80,24 @@ jobs:
           if [ "$tables" -lt 3 ]; then
             echo "::error::덤프 검증 실패 (CREATE TABLE ${tables}개)"; exit 1
           fi
+          for f in "$schema" "$data"; do
+            grep -q '"app"."member_credentials"' "$f" \
+              || { echo "::error::덤프 검증 실패 ($(basename "$f") 에 app 스키마 없음)"; exit 1; }
+          done
           cat "$schema" "$data" | gzip -9 > "$out"
 
           # 테이블별 행 수 — 관리 API 로 숫자만 조회한다(내용은 출력하지 않는다)
-          sql="select table_name as t,
+          sql="select table_schema || '.' || table_name as t,
                       (xpath('/row/c/text()', query_to_xml(
-                        format('select count(*) as c from public.%I', table_name), false, true, '')))[1]::text as n
+                        format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text as n
                  from information_schema.tables
-                where table_schema = 'public' and table_type = 'BASE TABLE'
+                where table_schema in ('public', 'app') and table_type = 'BASE TABLE'
                 order by 1"
           code=$(jq -n --arg q "$sql" '{query: $q}' | curl -sS -o "$RUNNER_TEMP/rows.json" -w '%{http_code}' \
             -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data-binary @-)
-          [ "$code" = 200 ] || { echo "::error::행 수 조회 실패 (HTTP $code)"; exit 1; }
+          # 이 API 는 성공하면 201 을 돌려준다
+          [[ "$code" = 200 || "$code" = 201 ]] || { echo "::error::행 수 조회 실패 (HTTP $code)"; exit 1; }
           { echo "backup: $(basename "$out")"; echo "size: $(stat -c %s "$out") bytes"
             jq -r '.[] | "\(.t)\t\(.n)"' "$RUNNER_TEMP/rows.json"; } > "${out%.sql.gz}.rows.txt"
           cat "${out%.sql.gz}.rows.txt"
