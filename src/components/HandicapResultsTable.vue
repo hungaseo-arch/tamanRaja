@@ -67,14 +67,20 @@ const error = ref<string | null>(null);
 
 const props = withDefaults(
   defineProps<{
-    /** 산식 ①~⑨ 원문. 정책 화면(FORMULA_STEPS)이 넘겨 준다. 상세 창 각 단계 아래에 그대로 한 줄로 보인다. */
+    /** 산식 ①~⑨ 원문. 정책 화면(FORMULA_STEPS)이 넘겨 준다. 상세 창 각 단계 아래에 한 줄로 보인다 (창 전용 문구가 있는 단계는 formulaOf 가 바꿔 씀). */
     formulas?: readonly string[];
   }>(),
   { formulas: () => [] },
 );
-/** n단계(1~9) 산식 원문. 없으면 빈 문자열 (산식 줄을 그리지 않음). */
+/** 상세 창 전용 산식 문구. 값이 산식 원문과 단위가 다른 단계만 둔다.
+ *  ① 값은 구간별 평균(A/B/C)인데 원문은 한 라운드 식이라, 원문만 보이면 "내 스코어에서 뺀 값"으로 읽힌다. */
+const DETAIL_FORMULA_OVERRIDES: Readonly<Record<number, string>> = {
+  1: '구간별 보정 오버파 평균 · 보정 오버파 = 스코어(오버파) − 난이도 가중적용치',
+};
+/** n단계(1~9) 상세 창 산식. 창 전용 문구가 있으면 그것, 없으면 정책 원문. 둘 다 없으면 빈 문자열 (산식 줄을 그리지 않음). */
 function formulaOf(n: number): string {
-  return props.formulas[n - 1] ?? '';
+  if (!props.formulas[n - 1]) return '';
+  return DETAIL_FORMULA_OVERRIDES[n] ?? props.formulas[n - 1];
 }
 
 const emit = defineEmits<{
