@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router';
+import AppLogo from '@/components/AppLogo.vue';
 import Button from '@/components/ui/Button.vue';
 import { ROUTE_PATHS } from '@/lib';
 import { useAuth } from '@/composables/useAuth';
@@ -15,7 +16,7 @@ function goHome(): void {
 
 <template>
   <div class="flex flex-col items-center justify-center min-h-[60vh] gap-4 px-4 text-center">
-    <p class="text-5xl" aria-hidden="true">🏌️</p>
+    <AppLogo class="size-20" />
     <h1 class="text-2xl font-bold text-foreground">페이지 없음</h1>
     <p class="text-sm text-muted-foreground">
       없는 주소 또는 옮겨진 주소

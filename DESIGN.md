@@ -175,6 +175,7 @@ components:
 - **Do** 브라우저 표면 색(`theme-color`, manifest `theme_color`, favicon)은 `--primary`(#1b7e2a)와 같은 값을 쓴다.
 - **Do** 입력 칸(Input, Select)은 모바일(<sm)에서 16px다. iOS 가 16px 미만 칸에 포커스하면 화면을 확대하기 때문이다. sm 이상은 Input·Select 14px, Select xs 13px. Button 은 14px, 본문은 16px이다. 산정결과 라벨은 한도 빨강, 부족 주황, 휴면 회색으로 구분한다.
 - **Do** 모달은 `body`로 옮겨지므로 화면 전용 변수가 아니라 `:root` 토큰을 쓴다.
+- **Do** 로고는 `AppLogo.vue`(원본 `src/assets/logo.svg`)로만 넣는다. 탭 아이콘은 딤플을 뺀 단순형 `public/favicon.svg`를 쓴다.
 
 ### Don't:
 - **Don't** 화려한 그라데이션, 네온, 게임 같은 연출, 과한 그림자를 쓰지 않는다. (시상 배지의 기존 그라데이션은 `rank.ts` 한 곳에 한정된 예외)
