@@ -348,11 +348,12 @@ const addMonthError = computed(() =>
   MONTH_PATTERN.test(addMonth.value.trim()) ? null : 'YYYY-MM 형식으로 입력 (예: 2027-03)'
 );
 
-// 추가 창의 기준핸디는 가입연도의 값이다. 다른 화면과 같이 '27년 기준핸디' 약식으로 연도를 붙인다.
-// 가입연도를 비우면 서버가 올해로 저장하므로 올해를, 형식이 틀리면 연도 없이 둔다.
+// 추가 창의 기준핸디는 시작월 행(monthly_handicaps.year_month = 시작월)에 저장된다.
+// 가입연도(예: 2015)가 아니라 시작월의 연도로 '27년 기준핸디' 약식을 붙인다.
+// 시작월을 비우면 서버가 이번 달로 저장하므로 올해를, 형식이 틀리면 연도 없이 둔다.
 const addStdLabel = computed(() => {
-  const v = addYear.value.trim() || String(new Date().getFullYear());
-  return /^\d{4}$/.test(v) ? `${v.slice(2)}년 기준핸디` : '기준핸디';
+  const m = addMonth.value.trim() || currentYearMonth();
+  return MONTH_PATTERN.test(m) ? `${m.slice(2, 4)}년 기준핸디` : '기준핸디';
 });
 
 const addInvalid = computed(

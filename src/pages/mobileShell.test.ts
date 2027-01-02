@@ -433,7 +433,7 @@ describe('re12 셸·관리 UI 정리', () => {
 
   it('회원 추가 기준핸디는 가입연도 약식 표기, 삭제 창은 개조식', () => {
     expect(members).toContain('<Label for="add-std-hc">{{ addStdLabel }}</Label>');
-    expect(members).toContain('`${v.slice(2)}년 기준핸디`');
+    expect(members).toContain('`${m.slice(2, 4)}년 기준핸디`');
     expect(members).not.toContain('삭제되며');
     expect(members).toContain('· 로그인 정보·접속 기록 함께 삭제 · 되돌리기 불가');
   });
@@ -655,6 +655,18 @@ describe('18차 셸 정리 (2027-01-02)', () => {
     expect(dropdown).toContain('sm:pointer-coarse:h-11 sm:pointer-coarse:w-11');
     expect(detail).toContain("'lg:min-h-8'");
     expect(members).toContain('compact-below="lg"');
+  });
+});
+
+describe('19차 셸 정리 (2027-01-02)', () => {
+  const login = read('components/LoginForm.vue');
+  it('로그인 오류도 상시 role=alert 틀 안에서 나타난다', () => {
+    expect(login).toContain('<div role="alert" aria-atomic="true" class="empty:sr-only">');
+    expect(login).toContain('<Alert variant="destructive" role="none">');
+  });
+  it('회원 추가 기준핸디 라벨 연도는 시작월(저장되는 행)의 연도', () => {
+    expect(members).toContain('const m = addMonth.value.trim() || currentYearMonth();');
+    expect(members).not.toContain("addYear.value.trim() || String(new Date().getFullYear())");
   });
 });
 

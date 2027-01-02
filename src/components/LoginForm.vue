@@ -212,11 +212,14 @@ async function handleLogin(e: Event): Promise<void> {
       </p>
     </div>
 
-    <div v-if="loginError" :id="ids.error">
-      <Alert variant="destructive">
-        <AlertCircle class="h-4 w-4" aria-hidden="true" />
-        <AlertDescription>{{ loginError }}</AlertDescription>
-      </Alert>
+    <!-- 늘 있는 알림 틀 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다(관리 화면과 같은 규칙). -->
+    <div role="alert" aria-atomic="true" class="empty:sr-only">
+      <div v-if="loginError" :id="ids.error">
+        <Alert variant="destructive" role="none">
+          <AlertCircle class="h-4 w-4" aria-hidden="true" />
+          <AlertDescription>{{ loginError }}</AlertDescription>
+        </Alert>
+      </div>
     </div>
 
     <Button type="submit" class="w-full" :disabled="submitting || membersUnavailable">
