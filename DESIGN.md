@@ -183,6 +183,7 @@ components:
 - **Style:** 높이 40px(모바일 44px, 글자 16px), 1px `--input` 테두리(3:1), 6px 모서리, 배경색은 페이지 배경
 - **Toolbar (size="xs"):** Input·Select·Button 공통. 모바일 32px·16px, sm 이상 28px·13px
 - **Cell (size="cell"):** Input·Select·Button 공통. 표 칸 안 입력. 모바일 44px·16px, sm 이상 28px·14px
+- **표 줄 조치 버튼:** sm 이상 xs(28px) 줄 버튼은 `sm:pointer-coarse:h-11` 로 터치 기기 44px. 삭제처럼 되돌릴 수 없는 버튼은 옆 버튼과 간격(ml-2, 터치 ml-4)
 - **Textarea:** `ui/Textarea.vue`. Input 과 같은 테두리·포커스·`aria-invalid` 규칙
 - **Focus:** `ring-2 ring-ring` + offset 2px
 - **Error:** `border-destructive bg-destructive/10`, `aria-invalid` 병행

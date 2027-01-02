@@ -73,7 +73,8 @@ const TAB_LIMIT = 5;
 const tabItems = computed(() => (navItems.value.length > TAB_LIMIT ? navItems.value.slice(0, TAB_LIMIT - 1) : navItems.value));
 const moreItems = computed(() => (navItems.value.length > TAB_LIMIT ? navItems.value.slice(TAB_LIMIT - 1) : []));
 const moreOpen = ref(false);
-const moreActive = computed(() => moreItems.value.some((item) => item.path === route.path));
+const moreActiveItem = computed(() => moreItems.value.find((item) => item.path === route.path) ?? null);
+const moreActive = computed(() => moreActiveItem.value !== null);
 // 넘친 항목이 모두 관리자 메뉴(접속 기록·회원 관리)면 탭 이름을 '관리'로 둔다.
 // '더보기'는 안에 무엇이 있는지 알려주지 않아 관리 화면을 찾으려면 한 번 열어봐야 했다.
 // 회원 메뉴는 5칸 이하라 이 탭이 생기지 않는다(회원 탭 구성은 그대로).
@@ -129,7 +130,7 @@ function isActive(path: string): boolean {
                월간 화면을 받는 동안 로그인 화면이 비쳐 로그아웃된 것처럼 보인다. -->
           <RouterLink
             :to="isLoggedIn ? ROUTE_PATHS.MONTHLY : ROUTE_PATHS.HOME"
-            class="flex items-center gap-2 sm:gap-3 min-w-0 text-foreground no-underline hover:opacity-80"
+            class="flex items-center gap-2 sm:gap-3 min-w-0 text-foreground no-underline transition-colors hover:text-primary-strong"
             :aria-label="isLoggedIn ? '따만라자 골프모임 · 월간 기록으로 이동' : '따만라자 골프모임 · 홈으로 이동'"
           >
             <img :src="logoUrl" alt="" class="h-8 w-8 sm:h-10 sm:w-10 shrink-0" width="40" height="40" />
@@ -255,6 +256,10 @@ function isActive(path: string): boolean {
           <span v-if="moreActive" class="absolute inset-x-3 top-0 h-1 rounded-b-full bg-primary" aria-hidden="true" />
           <component :is="moreLabel === '관리' ? ShieldCheck : Ellipsis" class="w-5 h-5 shrink-0" aria-hidden="true" />
           {{ moreLabel }}
+          <!-- 버튼은 aria-current 를 쓰지 않는다(링크가 아니라 창을 여는 버튼). 하위 화면이
+               열려 있으면 낭독 이름 끝에 현재 화면을 덧붙인다. 보이는 글자가 이름 앞에
+               그대로 있어 음성 명령(label-in-name)은 그대로 통한다. -->
+          <span v-if="moreActiveItem" class="sr-only">, 현재 화면 {{ moreActiveItem.label }}</span>
         </button>
       </div>
     </nav>

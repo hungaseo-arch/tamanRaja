@@ -620,6 +620,12 @@ const SELF_LOCKED = '본인 계정 변경 불가';
 // 잠긴 버튼은 native disabled 대신 aria-disabled 로 둔다. 초점을 받아 aria-describedby 사유가
 // 낭독된다(⋯ 메뉴·상세 창과 같은 규칙). 처리 중(busy) 잠금만 native disabled.
 const LOCKED_CLASS = 'opacity-50 cursor-not-allowed';
+// 넓은 화면(sm 이상) 줄 조치 버튼은 도구 막대와 같은 28px(xs)이다. 태블릿처럼 손가락으로
+// 누르는 기기(pointer: coarse)에서는 44px로 키운다. 마우스 화면 배치는 그대로다.
+const ROW_ACTION_CLASS = 'sm:pointer-coarse:h-11 sm:pointer-coarse:px-3';
+function rowActionClass(locked: boolean): string {
+  return locked ? `${ROW_ACTION_CLASS} ${LOCKED_CLASS}` : ROW_ACTION_CLASS;
+}
 
 /** 등급 버튼을 막는 이유. 막히지 않으면 null. */
 function roleBlock(row: AdminMemberRow): string | null {
@@ -972,14 +978,14 @@ watch(compact, (isCompact) => {
                         :disabled="busyId === row.id"
                         :items="menuItems(row)"
                       />
-                      <div v-else class="inline-flex gap-1">
+                      <div v-else class="inline-flex items-center gap-1 sm:pointer-coarse:gap-2">
                         <Button
                           v-if="showRoleButton(row)"
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id"
                           :aria-disabled="roleBlock(row) !== null ? 'true' : undefined"
-                          :class="roleBlock(row) !== null ? LOCKED_CLASS : ''"
+                          :class="rowActionClass(roleBlock(row) !== null)"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="roleBlock(row) ?? (row.role === 'admin' ? '회원 등급으로 변경' : '관리자 권한 부여')"
                           @click="roleBlock(row) === null && toggleRole(row)"
@@ -992,7 +998,7 @@ watch(compact, (isCompact) => {
                           size="xs"
                           :disabled="busyId === row.id"
                           :aria-disabled="isSelf(row) ? 'true' : undefined"
-                          :class="isSelf(row) ? LOCKED_CLASS : ''"
+                          :class="rowActionClass(isSelf(row))"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '현역으로 되돌리기'"
                           @click="!isSelf(row) && restore(row)"
@@ -1003,7 +1009,7 @@ watch(compact, (isCompact) => {
                           size="xs"
                           :disabled="busyId === row.id"
                           :aria-disabled="isSelf(row) ? 'true' : undefined"
-                          :class="isSelf(row) ? LOCKED_CLASS : ''"
+                          :class="rowActionClass(isSelf(row))"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '이 달부터 집계에서 제외'"
                           @click="!isSelf(row) && openDormant(row)"
@@ -1013,17 +1019,19 @@ watch(compact, (isCompact) => {
                           size="xs"
                           :disabled="busyId === row.id"
                           :aria-disabled="isSelf(row) ? 'true' : undefined"
-                          :class="isSelf(row) ? LOCKED_CLASS : ''"
+                          :class="rowActionClass(isSelf(row))"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? '본인 PIN은 계정 창에서 변경' : '임시 PIN을 새로 발급'"
                           @click="!isSelf(row) && openReset(row)"
                         >PIN 초기화</Button>
                         <!-- 지울 수 없는 회원에게는 버튼을 아예 두지 않는다 (5-3).
                              이유는 표 아래 안내문에 있다. -->
+                        <!-- 삭제는 되돌릴 수 없어 옆 버튼(PIN 초기화)과 간격을 벌린다. 오탭 방지. -->
                         <Button
                           v-if="deletable(row)"
                           variant="destructive"
                           size="xs"
+                          :class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4`"
                           :disabled="busyId === row.id"
                           title="회원 삭제"
                           @click="openDelete(row)"
@@ -1038,10 +1046,11 @@ watch(compact, (isCompact) => {
                 </TableBody>
               </Table>
 
-              <p class="text-sm text-muted-foreground mt-2 px-4">
-                <template v-if="query">검색 {{ visibleRows.length }}명 / </template>{{ rows.length }}명 · 관리자 {{ adminCount }}명 ·
-                기록이 있는 회원은 삭제 불가 · 명단에서 빼려면 휴면 사용
-              </p>
+              <!-- 인원 요약과 규칙 안내를 두 줄로 나눈다. 한 문단이면 숫자를 훑기 어렵다. -->
+              <div class="text-sm text-muted-foreground mt-2 px-4 space-y-0.5">
+                <p><template v-if="query">검색 {{ visibleRows.length }}명 / </template>{{ rows.length }}명 · 관리자 {{ adminCount }}명</p>
+                <p>기록이 있는 회원은 삭제 불가 · 명단에서 빼려면 휴면 사용</p>
+              </div>
             </div>
           </AsyncState>
         </CardContent>

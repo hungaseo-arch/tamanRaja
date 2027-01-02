@@ -340,3 +340,45 @@ describe('re10 셸·관리 UI 정리', () => {
     expect(members).not.toContain('(으)로');
   });
 });
+
+describe('re11 셸·관리 UI 보강', () => {
+  const loginForm = read('components/LoginForm.vue');
+
+  it('하단 관리/더보기 탭은 하위 화면 사용 중 현재 화면 이름을 낭독한다 (보이는 이름 뒤)', () => {
+    expect(layout).toContain('const moreActiveItem = computed(');
+    expect(layout).toMatch(/\{\{ moreLabel \}\}\s*(<!--[\s\S]*?-->\s*)?<span v-if="moreActiveItem" class="sr-only">, 현재 화면 \{\{ moreActiveItem\.label \}\}<\/span>/);
+  });
+
+  it('머리글 로고 hover 는 투명도가 아니라 토큰 색', () => {
+    expect(layout).not.toContain('hover:opacity-80');
+    expect(layout).toContain('hover:text-primary-strong');
+  });
+
+  it('회원 관리 줄 조치 버튼은 터치 기기 sm 이상에서 44px, 삭제는 간격을 띄운다', () => {
+    expect(members).toContain("const ROW_ACTION_CLASS = 'sm:pointer-coarse:h-11 sm:pointer-coarse:px-3';");
+    expect((members.match(/:class="rowActionClass\(/g) ?? []).length).toBe(4);
+    expect(members).toContain(':class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4`"');
+    expect(members).toContain('inline-flex items-center gap-1 sm:pointer-coarse:gap-2');
+  });
+
+  it('회원 표 아래 안내는 인원 요약과 규칙을 두 줄로 나눈다', () => {
+    expect(members).toMatch(/관리자 \{\{ adminCount \}\}명<\/p>\s*<p>기록이 있는 회원은 삭제 불가/);
+  });
+
+  it('로그인 PIN 칸은 보기/숨기기 버튼이 있고 기본은 가림, autocomplete 유지', () => {
+    expect(loginForm).toContain('const showPin = ref(false);');
+    expect(loginForm).toContain(":type=\"showPin ? 'text' : 'password'\"");
+    expect(loginForm).toContain('autocomplete="current-password"');
+    expect(loginForm).toContain(":aria-label=\"showPin ? 'PIN 숨기기' : 'PIN 보기'\"");
+    expect(loginForm).toContain("{{ showPin ? '숨기기' : '보기' }}");
+    expect(loginForm).toContain(':aria-controls="ids.pin"');
+    // reset 때 다시 가린다. PIN 값은 콘솔·저장소로 나가지 않는다.
+    expect(loginForm).toMatch(/pin\.value = '';\s*showPin\.value = false;/);
+    expect(loginForm).not.toMatch(/console\.\w+\([^)]*pin/i);
+    expect(loginForm).not.toMatch(/(localStorage|sessionStorage)\.setItem\([^)]*pin/i);
+  });
+
+  it('회원 목록 상태 줄은 aria-label 로 안내 문구를 가리지 않는다', () => {
+    expect(loginForm).not.toMatch(/role="status"\s*aria-label="회원 선택"/);
+  });
+});

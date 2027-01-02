@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue';
-import { AlertCircle, Info } from 'lucide-vue-next';
+import { AlertCircle, Eye, EyeOff, Info } from 'lucide-vue-next';
 import { describeLoginError, useAuth } from '@/composables/useAuth';
 import { MEMBERS, dataError, isDormantNow, loadMembers, membersLoading } from '@/data';
 import { idleTimeoutLabel } from '@/lib/session';
@@ -41,6 +41,9 @@ const ids = {
 
 const selectedMember = ref('');
 const pin = ref('');
+// PIN 보기. 점 네 개로는 어느 자리가 틀렸는지 알 수 없어 입력값을 잠깐 확인하게 한다.
+// 기본은 가림. 값은 화면 칸에만 있고 로그·저장소에 남기지 않는다(type 만 바꾼다).
+const showPin = ref(false);
 const loginError = ref('');
 const pinInput = ref<InstanceType<typeof Input> | null>(null);
 const errorField = ref<'member' | 'pin' | null>(null);
@@ -75,6 +78,7 @@ function onlyDigits(v: string): string {
 function reset(): void {
   selectedMember.value = '';
   pin.value = '';
+  showPin.value = false;
   loginError.value = '';
   errorField.value = null;
   submitting.value = false;
@@ -138,7 +142,6 @@ async function handleLogin(e: Event): Promise<void> {
         :id="ids.member"
         class="flex min-h-11 items-center justify-between gap-2 rounded-md border border-input px-3 py-1 text-sm"
         role="status"
-        aria-label="회원 선택"
         tabindex="-1"
       >
         <span :class="membersLoading ? 'text-muted-foreground' : 'text-destructive'">
@@ -160,10 +163,11 @@ async function handleLogin(e: Event): Promise<void> {
     <div class="space-y-2">
       <Label :for="ids.pin">PIN 입력</Label>
       <p :id="ids.pinHint" class="text-sm text-muted-foreground">처음이면 관리자에게 받은 임시 PIN 입력</p>
+      <div class="flex items-center gap-2">
       <Input
         :id="ids.pin"
         ref="pinInput"
-        type="password"
+        :type="showPin ? 'text' : 'password'"
         autocomplete="current-password"
         :ariaInvalid="errorField === 'pin'"
         :ariaDescribedby="errorField === 'pin' ? `${ids.error} ${ids.pinHint}` : ids.pinHint"
@@ -173,6 +177,20 @@ async function handleLogin(e: Event): Promise<void> {
         placeholder="PIN 4자리"
         @update:model-value="(v: string) => (pin = onlyDigits(v))"
       />
+      <!-- 이름이 '보기'↔'숨기기'로 바뀌므로 aria-pressed 는 두지 않는다(상태를 두 번 알리게 됨).
+           보이는 글자가 낭독 이름 안에 그대로 있다(label-in-name). -->
+      <Button
+        type="button"
+        variant="outline"
+        class="shrink-0 gap-1 px-3"
+        :aria-controls="ids.pin"
+        :aria-label="showPin ? 'PIN 숨기기' : 'PIN 보기'"
+        @click="showPin = !showPin"
+      >
+        <component :is="showPin ? EyeOff : Eye" class="h-4 w-4" aria-hidden="true" />
+        {{ showPin ? '숨기기' : '보기' }}
+      </Button>
+      </div>
     </div>
 
     <div class="space-y-1">
