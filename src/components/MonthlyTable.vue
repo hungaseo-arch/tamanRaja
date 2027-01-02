@@ -1557,18 +1557,20 @@ useResizeObserver(barTextEl, measureBarText);
               :max="monthDateMax"
               ariaLabel="모임일"
               id="monthly-edit-date"
-              class="font-mono sm:w-auto"
+              class="font-mono max-sm:w-[10.25rem] max-sm:shrink-0 sm:w-auto"
             />
             <!-- 골프장은 목록에서 고르는 것이 기본이다. datalist 는 제안일 뿐이라
                  오타가 그대로 저장돼 같은 골프장이 두 개로 갈라졌다. 새 골프장은
-                 '신규 추가' 를 고른 뒤 명시적으로 입력한다. -->
+                 '신규 추가' 를 고른 뒤 명시적으로 입력한다.
+                 좁은 화면: 모임일은 날짜가 다 보이는 고정 폭, 골프장은 그 옆 남은 폭 전체(최소 8rem).
+                 모임일이 한 줄을 다 차지하면 골프장이 연·월 줄로 밀려 한 글자 폭까지 줄었다. -->
             <Select
               v-model="courseChoice"
               :options="courseOptions"
               placeholder="골프장 선택"
               aria-label="골프장"
               size="xs"
-              class="flex-1 min-w-0 sm:flex-initial sm:w-32"
+              class="flex-1 min-w-[8rem] sm:flex-initial sm:w-32 sm:min-w-0"
             />
             <Input
               v-if="courseChoice === NEW_COURSE"
