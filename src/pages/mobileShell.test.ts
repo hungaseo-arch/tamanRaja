@@ -613,3 +613,16 @@ describe('re14 셸·관리 UI 정리', () => {
     expect(design).toContain('`--warning-text`');
   });
 });
+
+describe('16차 P2 : 관리 화면 새로고침 버튼·태블릿 회원 표', () => {
+  it('불러오는 중에도 새로고침 버튼이 초점을 잃지 않는다(aria-disabled + 클릭 가드)', () => {
+    for (const p of ['pages/AdminMembers.vue', 'pages/AdminLogs.vue']) {
+      const src = read(p);
+      expect(src).toContain(':aria-disabled="loading || undefined"');
+      expect(src).toContain('@click="!loading && load()"');
+    }
+  });
+  it('넓은 화면 회원 카드는 화면 폭에서 멈춘다', () => {
+    expect(read('pages/AdminMembers.vue')).toContain("'w-min min-w-full max-w-full'");
+  });
+});

@@ -832,10 +832,10 @@ watch(compact, (isCompact) => {
         <Button
           variant="outline"
           size="xs"
-          class="shrink-0 gap-1"
-          :disabled="loading"
+                    class="shrink-0 gap-1 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+          :aria-disabled="loading || undefined"
           :aria-label="loading ? '불러오는 중 · 회원 목록' : '새로고침 · 회원 목록'"
-          @click="load()"
+          @click="!loading && load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
           <!-- 움직임 줄이기 설정이면 회전이 멈춰 진행 단서가 없어진다. 그때는
@@ -884,8 +884,10 @@ watch(compact, (isCompact) => {
       </Alert>
 
       <!-- 넓은 화면: 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
+           태블릿 폭(640~1023px)에서 7열·줄 버튼 4개가 화면보다 넓으면 카드는 화면 폭(max-w-full)에서 멈추고
+           표 상자(Table scroll)가 가로 스크롤을 맡는다. 페이지 전체가 옆으로 밀리지 않는다.
            좁은 화면(compact): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
-      <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
+      <Card :class="compact ? 'w-full' : 'w-min min-w-full max-w-full'">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
             :loading="showSkeleton"

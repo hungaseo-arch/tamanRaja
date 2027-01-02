@@ -339,10 +339,10 @@ function openDetail(row: AuthEventRow): void {
         <Button
           variant="outline"
           size="xs"
-          class="shrink-0 gap-1"
-          :disabled="loading"
+                    class="shrink-0 gap-1 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+          :aria-disabled="loading || undefined"
           :aria-label="loading ? '불러오는 중 · 접속 기록' : '새로고침 · 접속 기록'"
-          @click="load()"
+          @click="!loading && load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
           <!-- 움직임 줄이기 설정이면 회전이 멈춘다. 그때는 좁은 화면에서도 글자로 보인다. -->
