@@ -18,22 +18,24 @@ function messageOf(err: unknown): string {
 }
 
 /**
- * 사용자에게 보여줄 실패 사유 한 줄.
- *
- * 브라우저가 주는 연결 실패 문구는 "Failed to fetch" 한 줄뿐이라 그대로 띄우면
- * 기다려야 할지 다시 눌러야 할지 알 수가 없다. 연결 문제로 보이면 우리말
- * 안내로 바꾸고, 그 외에는 서버가 준 메시지를 감추지 않고 그대로 전한다.
- */
-/**
- * 조회 RPC 가 직접 내는 한국어 거절 문장 → 앱 문구. 서버 문장은
- * supabase/migrations 의 raise exception 그대로이며, 실제 문장으로 테스트를 고정했다(errors.test.ts).
- * 저장 RPC 문장은 monthly/saveErrors.ts 가 맡는다.
+ * 서버 RPC 가 직접 내는 한국어 거절 문장(존댓말 완결문) → 앱 문구(개조식 + 다음 행동).
+ * 조회 RPC(관리자 조회)뿐 아니라 회원 관리 RPC("관리자만 사용할 수 있습니다")와
+ * 인간미 저장 RPC("연도가 올바르지 않습니다")의 문장도 여기서 바꾼다.
+ * 서버 문장은 supabase/migrations 의 raise exception 그대로이며, 실제 문장으로 테스트를 고정했다(errors.test.ts).
+ * 월간 기록 저장 RPC 문장은 monthly/saveErrors.ts 가 따로 맡는다.
  */
 export const READ_ERROR_RULES: { pattern: RegExp; text: string }[] = [
   { pattern: /관리자만 (?:조회|사용)할 수 있습니다/, text: '관리자 전용 · 관리자 계정으로 다시 로그인 후 시도' },
   { pattern: /연도가 올바르지 않습니다/, text: '연도 값 오류 · 새로고침 후 다시 시도' },
 ];
 
+/**
+ * 사용자에게 보여줄 실패 사유 한 줄.
+ *
+ * 브라우저가 주는 연결 실패 문구는 "Failed to fetch" 한 줄뿐이라 그대로 띄우면
+ * 기다려야 할지 다시 눌러야 할지 알 수가 없다. 연결 문제로 보이면 우리말
+ * 안내로 바꾸고, 그 외에는 서버가 준 메시지를 감추지 않고 그대로 전한다.
+ */
 export function describeError(err: unknown, fallback = '오류 발생'): string {
   const raw = messageOf(err);
   if (/failed to fetch|load failed|networkerror|network request failed/i.test(raw)) {
@@ -45,7 +47,7 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
   if (/jwt|permission denied|not authorized|unauthorized|401|403/i.test(raw)) {
     return `${fallback} · 접근 권한 없음 · 다시 로그인 후 시도`;
   }
-  // 조회 화면에 나가는 서버 문장(존댓말 완결문)은 앱 문구 규칙(개조식 + 다음 행동)으로 바꾼다.
+  // 서버 거절 문장(존댓말 완결문)은 앱 문구 규칙(개조식 + 다음 행동)으로 바꾼다.
   for (const rule of READ_ERROR_RULES) {
     if (rule.pattern.test(raw)) return rule.text;
   }

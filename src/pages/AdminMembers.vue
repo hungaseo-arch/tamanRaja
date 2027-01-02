@@ -770,11 +770,14 @@ watch(compact, (isCompact) => {
                       row-header
                       class="font-medium whitespace-nowrap sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
                     >
+                      <!-- 375px 에서 이름·등급·상태·관리 네 칸이 한 화면에 들어가야 한다.
+                           긴 이름(6자 이상)은 6em 에서 말줄임으로 자르고, 전체 이름은
+                           title·읽는 이름(상세 보기 버튼)·상세 창에 남는다. sm 이상은 자르지 않는다. -->
                       <RowDetailButton
                         :label="row.name"
                         :enabled="compact"
                         @click="openDetail(row)"
-                      >{{ row.name }}</RowDetailButton>
+                      ><span class="block max-w-[6em] truncate sm:max-w-none" :title="row.name">{{ row.name }}</span></RowDetailButton>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap">
                       <Badge :variant="row.role === 'admin' ? 'default' : 'secondary'" class="px-2 text-sm">

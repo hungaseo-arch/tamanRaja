@@ -171,6 +171,7 @@ components:
 - **저장 줄 규격:** `size="bar"`(모바일 44px, sm 이상 28px, 글자 13px). 화면 아래 고정 저장 줄 버튼
 - **표 칸 규격:** `size="cell"`(모바일 44px, sm 이상 28px, 글자 14px). 표 칸 안 토글·부호 버튼
 - **Focus:** `ring-2 ring-ring` + offset 2px. 전역 `:focus-visible`이 2px 아웃라인을 받침
+- **Focus 예외 (표 이름 칸 글자 버튼):** 상세 보기(RowDetailButton), 참석 토글(ATTENDANCE_BUTTON_CLASS), "자동 계산으로 되돌리기" 같은 표 칸 안 글자 버튼은 offset 0. 좁은 칸·고정 열에서 2px 바깥 링이 옆 칸·고정 열 경계에 잘려 보이지 않기 때문. 링 두께 2px·색은 같음
 
 ### Cards / Containers
 - **Corner Style:** 8px

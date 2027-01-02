@@ -86,9 +86,13 @@ describe('셸·관리 화면', () => {
   });
 
   it('계정 버튼에 참석 응답 단서가 보이고, 낭독 이름에도 들어간다', () => {
-    expect(layout).toMatch(/text-\[13px\][^>]*>참석 응답</);
-    // 낭독 이름이 보이는 글자(이름 + 참석 응답)로 시작해야 한다 (WCAG 2.5.3)
-    expect(layout).toMatch(/aria-label="`\$\{currentMember\.name\} 참석 응답/);
+    // 보이는 둘째 줄: 대상 달을 알면 '1월 참석', 모르면 '참석 응답'
+    expect(layout).toContain("`${props.attendanceMonthLabel} 참석` : '참석 응답'");
+    expect(layout).toMatch(/text-\[13px\][^>]*>\{\{ attendanceCue \}\}</);
+    // 낭독 이름이 보이는 글자(이름 + 같은 단서)로 시작해야 한다 (WCAG 2.5.3)
+    expect(layout).toMatch(/aria-label="`\$\{currentMember\.name\} \$\{attendanceCue\}/);
+    // 미응답 상태까지 둘째 줄이 잘리지 않는 폭
+    expect(layout).toContain('max-w-32 truncate text-[13px]');
   });
 
   it('더보기 활성 항목은 옅은 초록 바탕 위 진한 초록 글자(4.5:1)', () => {

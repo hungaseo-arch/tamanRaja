@@ -14,11 +14,17 @@ interface Props {
   onLoginClick: () => void;
   /** 본인의 대상 달 참석 응답 (참석·불참·미정·미응답). 모르면 비운다. */
   attendanceStatus?: string;
-  /** 참석 응답 대상 달(예: '1월'). 읽는 이름에만 붙인다. */
+  /** 참석 응답 대상 달(예: '1월'). 계정 버튼 둘째 줄과 읽는 이름에 함께 쓴다. */
   attendanceMonthLabel?: string;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+
+// 계정 버튼 둘째 줄의 단서. 대상 달을 알면 '1월 참석', 모르면 '참석 응답'.
+// 읽는 이름도 같은 글자로 시작해야 한다 (WCAG 2.5.3 label-in-name).
+const attendanceCue = computed(() =>
+  props.attendanceMonthLabel ? `${props.attendanceMonthLabel} 참석` : '참석 응답',
+);
 
 const { isLoggedIn, isAdmin, currentMember } = useAuth();
 const route = useRoute();
@@ -159,19 +165,21 @@ function isActive(path: string): boolean {
                  응답 상태(참석·불참·미정·미응답)를 뒤에 붙여 창을 열지 않고도 확인하게 한다.
                  미정·미응답은 월간 표와 같은 주의색으로 알리되, 글자는 본문색으로 두고 앞 점만 주의색이다.
                  주의색 글자는 버튼 호버 바탕 위에서 대비 4.5:1 에 못 미친다(점은 비글자 3:1 기준 통과).
-                 대상 달은 "이번 달 모임이 끝나면 다음 달"로 바뀌므로 읽는 이름에 달을 넣는다. -->
+                 대상 달은 "이번 달 모임이 끝나면 다음 달"로 바뀌므로 보이는 글자에도 달을 적는다
+                 ('1월 참석 · ● 미응답'). 둘째 줄 폭 max-w-32(128px)는 '12월 참석 · ● 미응답'
+                 (13px, 약 115px)이 잘리지 않는 값이고, 버튼 max-w-44 안쪽 폭(약 132px) 이하다. -->
             <Button
               v-if="isLoggedIn && currentMember"
               variant="outline"
               size="sm"
               class="h-11 sm:h-11 gap-2 max-w-44 px-2.5"
-              :aria-label="`${currentMember.name} 참석 응답${attendanceMonthLabel ? ` ${attendanceMonthLabel}` : ''}${attendanceStatus ? ` ${attendanceStatus}` : ''} · 계정 창 열기(PIN 변경·로그아웃)`"
+              :aria-label="`${currentMember.name} ${attendanceCue}${attendanceStatus ? ` ${attendanceStatus}` : ''} · 계정 창 열기(PIN 변경·로그아웃)`"
               @click="onLoginClick"
             >
               <User class="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
               <span class="flex min-w-0 flex-col items-start leading-tight">
                 <span class="max-w-24 truncate font-medium sm:max-w-32">{{ currentMember.name }}</span>
-                <span class="max-w-28 truncate text-[13px] font-normal text-muted-foreground">참석 응답<template v-if="attendanceStatus"> · <span v-if="attendanceStatus === '미응답' || attendanceStatus === '미정'" class="text-warning" aria-hidden="true">● </span><span :class="attendanceStatus === '미응답' ? 'font-medium text-foreground' : 'text-foreground'">{{ attendanceStatus }}</span></template></span>
+                <span class="max-w-32 truncate text-[13px] font-normal text-muted-foreground">{{ attendanceCue }}<template v-if="attendanceStatus"> · <span v-if="attendanceStatus === '미응답' || attendanceStatus === '미정'" class="text-warning" aria-hidden="true">● </span><span :class="attendanceStatus === '미응답' ? 'font-medium text-foreground' : 'text-foreground'">{{ attendanceStatus }}</span></template></span>
               </span>
             </Button>
             <Button v-else variant="default" size="sm" class="gap-1.5" @click="onLoginClick">

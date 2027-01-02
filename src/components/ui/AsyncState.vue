@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, ref, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { errorCause } from '@/lib/errors';
@@ -30,12 +31,46 @@ const props = defineProps<Props>();
 defineOptions({ inheritAttrs: false });
 
 const emit = defineEmits<{ retry: [] }>();
+
+// 다시 시도를 누르면 그 버튼은 로딩 블록으로 바뀌며 사라진다. 그대로 두면 키보드·
+// 화면 낭독기 초점이 문서 맨 앞(body)으로 떨어지므로, 누른 직후에는 로딩 블록에
+// 초점을 두고, 다시 실패하면 새로 그려진 다시 시도 버튼으로 돌려준다.
+// 성공하면 내용(슬롯)이 그 자리에 오고 초점은 강제로 옮기지 않는다.
+const loadingEl = ref<HTMLElement | null>(null);
+const retryWrap = ref<HTMLElement | null>(null);
+let retryPending = false;
+
+function onRetry() {
+  retryPending = true;
+  emit('retry');
+}
+
+watch(
+  () => [props.loading, props.error] as const,
+  async ([loading, error]) => {
+    if (!retryPending) return;
+    await nextTick();
+    if (loading) {
+      loadingEl.value?.focus();
+      return;
+    }
+    retryPending = false;
+    if (error) retryWrap.value?.querySelector('button')?.focus();
+  },
+);
 </script>
 
 <template>
   <!-- 로딩이 오류를 덮는다. 다시 시도를 누른 직후에는 이전 오류가 아니라
        "다시 불러오는 중"이 보여야 누른 게 먹혔는지 알 수 있다. -->
-  <div v-if="props.loading" :class="['py-6', props.containerClass]" role="status" aria-live="polite">
+  <div
+    v-if="props.loading"
+    ref="loadingEl"
+    tabindex="-1"
+    :class="['py-6 focus:outline-none', props.containerClass]"
+    role="status"
+    aria-live="polite"
+  >
     <span class="sr-only">{{ props.label ? `${props.label} 불러오는 중` : '불러오는 중' }}</span>
     <template v-if="props.skeletonRows">
       <!-- 표 골격. 화면 전체를 문구로 덮으면 내용이 도착할 때 레이아웃이 튄다. -->
@@ -66,10 +101,12 @@ const emit = defineEmits<{ retry: [] }>();
          새로고침해야 할지 판단할 수가 없다. 제목이 이미 "불러오기 실패"라고 말하므로
          오류 문구 앞의 같은 접두는 떼고 원인·조치만 남긴다(errorCause). -->
     <p class="text-sm text-destructive wrap-break-word max-w-md">{{ errorCause(props.error) }}</p>
-    <Button variant="outline" size="sm" class="gap-1.5" @click="emit('retry')">
-      <RefreshCw class="w-4 h-4" aria-hidden="true" />
-      다시 시도
-    </Button>
+    <div ref="retryWrap">
+      <Button variant="outline" size="sm" class="gap-1.5" @click="onRetry">
+        <RefreshCw class="w-4 h-4" aria-hidden="true" />
+        다시 시도
+      </Button>
+    </div>
   </div>
 
   <div
