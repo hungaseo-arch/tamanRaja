@@ -524,7 +524,7 @@ describe('11차 P2·P3 정리 (re11)', () => {
     expect(ranking).toContain("avg_score: { key: 'avg_score', label: '평균 스코어', short: '스코어', cls: '' },");
     expect(ranking).toContain("avg_net_score: { key: 'avg_net_score', label: '평균 Net', short: 'Net', cls: '' },");
     expect(ranking).toMatch(/return ranksOn\.value && key === rankBasis\.value;/);
-    expect(ranking).toContain("return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''} 순으로 정렬(순위는 그대로)`;");
+    expect(ranking).toContain("return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''}`;");
     expect(ranking).toContain(':aria-label="sortButtonLabel(col)"');
   });
 
@@ -685,5 +685,50 @@ describe('13차 P2·P3 정리 (re13)', () => {
 
   it('나의 기록 월 고정 열 왼쪽 여백은 좁은 화면에서 줄인다', () => {
     expect(vue).toContain('whitespace-nowrap pl-3 sm:pl-7 sticky left-0');
+  });
+});
+
+describe('14차 P2·P3 정리 (re14)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+  const profile = readFileSync('src/pages/MyProfile.vue', 'utf-8');
+
+  it('정렬 버튼 이름은 보이는 열 이름(+기준)만, 조작 안내는 공용 설명 한 곳', () => {
+    expect(ranking).not.toContain('순으로 정렬(순위는 그대로)');
+    expect(ranking).toContain(':aria-describedby="SORT_HINT_ID"');
+    expect(ranking).toContain("const SORT_HINT_ID = 'ranking-sort-hint';");
+    expect(ranking).toMatch(/<span :id="SORT_HINT_ID" class="sr-only">누르면 이 열 순으로 정렬 · 순위는 그대로<\/span>/);
+    // 공용 설명은 표 안(th·td)이 아니라 표 밖에 하나만 둔다
+    expect(ranking.match(/:id="SORT_HINT_ID"/g)?.length).toBe(1);
+  });
+
+  it('타임라인 이전·다음 버튼은 sm 이상 터치 기기에서도 44px', () => {
+    const prev = trend.match(/<Button[^>]*?aria-label="이전 라운드"/);
+    const next = trend.match(/<Button[^>]*?aria-label="다음 라운드"/);
+    expect(prev?.[0]).toMatch(/sm:pointer-coarse:size-11[^']*' : 'shrink-0 sm:pointer-coarse:size-11'/);
+    expect(next?.[0]).toMatch(/sm:pointer-coarse:size-11[^']*' : 'shrink-0 sm:pointer-coarse:size-11'/);
+  });
+
+  it('재조회 중 제목 옆 회전 표시(움직임 줄이기 대응, 낭독은 aria-busy)', () => {
+    expect(ranking).toMatch(/v-if="tableRefreshing"[\s\S]{0,200}aria-hidden="true"/);
+    expect(ranking).toContain('<RefreshCw class="size-3.5 animate-spin motion-reduce:animate-none" />');
+  });
+
+  it('내 순위 줄 자리 표시는 터치 기기에서 실제 버튼과 같은 44px', () => {
+    expect(ranking).toContain('<span class="ml-auto -mr-2 inline-block h-11 w-20 sm:h-9 sm:pointer-coarse:h-11" />');
+  });
+
+  it('포디움 이름은 375px 에서 잘리지 않고 줄바꿈', () => {
+    expect(ranking).toMatch(/break-keep wrap-break-word sm:truncate" :title="row\.member_name">\{\{ row\.member_name \}\}/);
+  });
+
+  it('프로필 평균 스코어 카드 정의 줄, 상세 창 참석은 진한 초록', () => {
+    expect(profile).toContain('>파 대비 오버 타수 · 낮을수록 좋음</p>');
+    expect(profile).toContain('<span v-if="detailRow.attended" class="text-primary-strong">참석</span>');
+  });
+
+  it('그래프 5개 해 창 밖 선택 연도 안내', () => {
+    expect(trend).toMatch(/const selectedOutOfWindow = computed\(/);
+    expect(trend).toContain('선택한 {{ selectedYear }}년: 그래프 범위(최근 5개 해) 밖');
   });
 });

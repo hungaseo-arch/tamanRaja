@@ -697,6 +697,8 @@ function handleExport(): void {
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
                 <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">{{ avgErrorText }}</p>
+                <!-- 스코어 정의. 옆 평균 Net 카드처럼 값 옆에서 뜻을 읽게 한다 (랭킹 규칙 목록과 같은 문장). -->
+                <p v-else class="m-0 text-center text-[13px] text-muted-foreground break-keep">파 대비 오버 타수 · 낮을수록 좋음</p>
               </CardContent>
             </Card>
             <Card class="col-span-3 sm:col-span-1">
@@ -862,7 +864,7 @@ function handleExport(): void {
           <template v-if="detailRow">
             <DetailItem label="골프장">{{ formatCourse(detailRow) }}</DetailItem>
             <DetailItem label="참석">
-              <span v-if="detailRow.attended" class="text-primary">참석</span>
+              <span v-if="detailRow.attended" class="text-primary-strong">참석</span>
               <span v-else class="text-muted-foreground font-normal">{{ attendLabel(detailRow) }}</span>
             </DetailItem>
             <DetailItem label="기준핸디"><span class="font-mono">{{ formatValue(detailRow.std_hc) }}</span></DetailItem>

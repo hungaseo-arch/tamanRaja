@@ -596,8 +596,12 @@ const sortColumns = computed<SortColumn[]>(() => [
 function isBasisColumn(key: SortKey): boolean {
   return ranksOn.value && key === rankBasis.value;
 }
+// 정렬 버튼 이름은 보이는 열 이름(+ '기준')까지만. th 의 이름이 이 버튼 이름으로 계산되어
+// 표 칸을 옮길 때마다 열 제목으로 읽힌다. 조작 안내('정렬·순위는 그대로')는 칸마다 되풀이되지 않게
+// 공용 문장 하나(SORT_HINT_ID)를 aria-describedby 로 잇는다. 이름은 보이는 글자를 품는다(label-in-name).
+const SORT_HINT_ID = 'ranking-sort-hint';
 function sortButtonLabel(col: SortColumn): string {
-  return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''} 순으로 정렬(순위는 그대로)`;
+  return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''}`;
 }
 
 // 시상 횟수. 0회는 표처럼 '-'(흐린 보통 굵기)로 두어 실제 수상과 모양이 갈린다.
@@ -624,7 +628,19 @@ watch(rankable, (ok) => {
       <div class="flex flex-wrap items-center gap-2">
         <!-- 순위가 몇 월 경기까지 반영됐는지 제목 아래 한 줄로 밝힌다 ("이번 달 결과 들어갔나"). -->
         <div class="mr-auto min-w-0">
-          <h1 class="m-0 text-lg font-bold text-foreground">연간 랭킹</h1>
+          <!-- 다시 받는 동안 표는 그대로 두므로(재조회 규칙) 옛 값으로 오인하지 않게 제목 옆에 회전 표시.
+               낭독은 표의 aria-busy 가 맡아 여기는 숨긴다. 움직임 줄이기에서는 멈춘 아이콘 + 글자. -->
+          <div class="flex items-center gap-1.5">
+            <h1 class="m-0 text-lg font-bold text-foreground">연간 랭킹</h1>
+            <span
+              v-if="tableRefreshing"
+              class="inline-flex items-center gap-1 text-[13px] text-muted-foreground"
+              aria-hidden="true"
+            >
+              <RefreshCw class="size-3.5 animate-spin motion-reduce:animate-none" />
+              불러오는 중
+            </span>
+          </div>
           <p v-if="ranksOn && lastPlayedMonth" class="m-0 text-[13px] leading-tight text-muted-foreground">{{ lastPlayedMonth }}월 경기까지 반영</p>
         </div>
         <!-- 고를 연도가 하나뿐이면 드롭다운이 아니라 그냥 그 연도다.
@@ -685,7 +701,8 @@ watch(rankable, (ok) => {
               <span class="font-mono text-base font-bold text-foreground" aria-hidden="true">{{ rankByMember.get(row.member_id) ?? idx + 1 }}</span>
               <span v-if="isTied(row.member_id)" class="ml-0.5 text-[13px] font-semibold text-muted-foreground" aria-hidden="true">공동</span>
             </p>
-            <p class="font-bold text-sm sm:text-base truncate">{{ row.member_name }}</p>
+            <!-- 375px 4칸(약 80px)에서 긴 이름은 잘리지 않고 두 줄로. sm 이상은 폭이 넉넉해 한 줄 말줄임. -->
+            <p class="font-bold text-sm sm:text-base leading-tight break-keep wrap-break-word sm:truncate" :title="row.member_name">{{ row.member_name }}</p>
             <!-- 두 지표를 모두 보이되 순위 기준인 쪽을 위에 두고 진하게 쓴다.
                  카드에 한 지표만 있으면 "이 숫자가 낮은데 왜 아래 등수냐"가 된다.
                  모바일에서는 기준 지표 하나만 보이고, 이름은 숫자 윗줄에 둔다. -->
@@ -838,7 +855,7 @@ watch(rankable, (ok) => {
           aria-hidden="true"
         >
           <span class="inline-block w-40 rounded bg-muted animate-pulse motion-reduce:animate-none">&nbsp;</span>
-          <span class="ml-auto -mr-2 inline-block h-11 w-20 sm:h-9" />
+          <span class="ml-auto -mr-2 inline-block h-11 w-20 sm:h-9 sm:pointer-coarse:h-11" />
         </div>
         <div
           v-else-if="myRow"
@@ -944,6 +961,8 @@ watch(rankable, (ok) => {
             @retry="retryRanking"
           >
           <div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">
+            <!-- 열 정렬 버튼 공용 설명. 버튼마다 붙이면 칸 이동마다 되풀이되어 한 곳에만 둔다. -->
+            <span :id="SORT_HINT_ID" class="sr-only">누르면 이 열 순으로 정렬 · 순위는 그대로</span>
             <!-- 순위가 아닌 열로 정렬했을 때 : 순위는 그대로라는 것과 되돌릴 길을 보인다 -->
             <!-- 알림 영역(role=status)은 항상 두고 내용만 바꾼다. 영역이 함께 생기면
                  화면 낭독기가 첫 안내를 놓칠 수 있다. 알림 영역에는 안내 문장만 두고
@@ -990,6 +1009,7 @@ watch(rankable, (ok) => {
                       type="button"
                       class="w-full h-full min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong focus-visible:-outline-offset-2"
                       :aria-label="sortButtonLabel(col)"
+                      :aria-describedby="SORT_HINT_ID"
                       :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"
                     >

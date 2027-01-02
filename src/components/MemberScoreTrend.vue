@@ -81,6 +81,12 @@ const groups = computed<YearGroup[]>(() => {
       return { year, rounds, avg: rounds.reduce((s, r) => s + r.score, 0) / rounds.length };
     });
 });
+// 위에서 고른 해가 그래프의 가장 오래된 해보다 앞서면(기록 해가 5개를 넘는 회원) 창 밖이다.
+const selectedOutOfWindow = computed(() => {
+  const picked = Number(props.selectedYear);
+  const first = groups.value[0];
+  return !!props.selectedYear && Number.isInteger(picked) && !!first && picked < first.year;
+});
 
 const fmt = (v: number) => v.toFixed(1);
 
@@ -108,6 +114,7 @@ function toggle(ym: string): void {
 }
 
 // 막대는 좁아 손가락으로 옆 막대를 다시 짚기 어렵다. 고른 뒤에는 44px 버튼으로 앞뒤 라운드로 옮긴다.
+// icon 규격은 sm 이상 40px 이라 터치 기기(태블릿·가로 폰)는 sm:pointer-coarse:size-11 로 44px 을 지킨다.
 const selectedIndex = computed(() => allRounds.value.findIndex((r) => r.ym === selectedYm.value));
 // 끝에 닿아도 disabled 로 두지 않는다. disabled 가 되는 순간 포커스가 body 로 빠져
 // 키보드·화면 낭독기 사용자가 그래프 위치를 잃는다. aria-disabled 로 알리고 눌림만 막는다.
@@ -300,7 +307,7 @@ const ariaLabel = computed(
               v-if="selected"
               variant="ghost"
               size="icon"
-              :class="atFirst ? 'shrink-0 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0'"
+              :class="atFirst ? 'shrink-0 sm:pointer-coarse:size-11 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0 sm:pointer-coarse:size-11'"
               aria-label="이전 라운드"
               :aria-disabled="atFirst"
               @click="step(-1)"
@@ -332,7 +339,7 @@ const ariaLabel = computed(
               v-if="selected"
               variant="ghost"
               size="icon"
-              :class="atLast ? 'shrink-0 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0'"
+              :class="atLast ? 'shrink-0 sm:pointer-coarse:size-11 text-muted-foreground cursor-not-allowed hover:bg-transparent hover:text-muted-foreground' : 'shrink-0 sm:pointer-coarse:size-11'"
               aria-label="다음 라운드"
               :aria-disabled="atLast"
               @click="step(1)"
@@ -449,6 +456,10 @@ const ariaLabel = computed(
             </div>
           </div>
           <p v-if="chart.overflow" class="m-0 mt-1 text-sm text-muted-foreground text-center">옆으로 밀어 지난 해 보기</p>
+          <!-- 위 표·요약에서 고른 해가 최근 5개 해 밖이면 굵은 연도 표시가 없어 다른 해를 보는 줄 모른다. -->
+          <p v-if="selectedOutOfWindow" class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
+            선택한 {{ selectedYear }}년: 그래프 범위(최근 5개 해) 밖
+          </p>
           <!-- 평균선 기준을 밝힌다. 서버 집계 avg_score 와 같은 기준이라 "같은 기준"이라 적는다.
                당월 핸디 조건은 평균 Net 에만 걸려 평균 Net 과는 비교 대상이 아니다. -->
           <p class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
