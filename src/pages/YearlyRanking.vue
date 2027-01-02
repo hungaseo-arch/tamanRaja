@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowUp, ArrowDown, ChevronRight, ChevronsUpDown, Download, Info, ListOrdered } from 'lucide-vue-next';
 import {
   getYearlySummary,
   hasYearlySummary,
   loadYearlySummary,
-  yearlyRankingLoading,
-  yearlyRankingError,
+  isYearlySummaryLoading,
+  getYearlySummaryError,
   yearlyRankingVersion,
+  dataInitialized,
   MEETINGS,
   MEETING_RESULTS,
   getDefaultRankingYear,
@@ -68,6 +69,7 @@ watch(selectedYear, (y) => setPageTitle(y ? `연간 랭킹 ${y}` : '연간 랭�
 
 // 주소의 ?year=YYYY. 나의 기록 "랭킹 보기"가 보던 연도를 넘긴다.
 // 고를 수 있는 연도 목록에 있을 때만 쓴다 (없는 해를 주소로 열면 기본 연도).
+// 목록에 없는 값은 주소에서도 지운다. 남겨 두면 공유·북마크한 주소와 화면 연도가 어긋난다.
 const queryYear = computed<string | null>(() => {
   const raw = route.query.year;
   const v = Array.isArray(raw) ? raw[0] : raw;
@@ -78,12 +80,18 @@ const queryYear = computed<string | null>(() => {
 // 사용자가 연도를 직접 고르기 전까지는 모임·결과가 늦게 도착해도 기본값을 다시 맞춘다.
 const userPickedYear = ref(false);
 watch(
-  () => [availableYears.value, MEETING_RESULTS.length, queryYear.value] as const,
-  ([years, , q]) => {
+  () => [availableYears.value, MEETING_RESULTS.length, queryYear.value, dataInitialized.value] as const,
+  ([years, , q, loaded]) => {
     if (years.length === 0) return;
     if (q && years.includes(q)) {
       selectedYear.value = q;
       return;
+    }
+    // 모임 목록을 다 받은 뒤에만 지운다. 받는 중에는 맞는 해도 아직 목록에 없다.
+    if (loaded && route.query.year !== undefined) {
+      const rest = { ...route.query };
+      delete rest.year;
+      void router.replace({ query: rest });
     }
     if (!userPickedYear.value || !years.includes(selectedYear.value)) {
       selectedYear.value = getDefaultRankingYear();
@@ -117,15 +125,16 @@ function retryRanking(): void {
 // 아직 한 번도 못 받은 연도는 "기록 없음"이 아니라 "불러오는 중"이다.
 // 단 받기에 실패했으면 불러오는 중이 아니다. 실패한 해는 캐시가 비어 있어
 // 오류 조건이 없으면 골격만 영구히 남고 오류·다시 시도에 닿지 못한다.
+// 로딩·오류는 고른 해의 것만 읽는다 (늦게 실패한 다른 해 요청이 섞이지 않게).
 const rankingPending = computed(
   () =>
-    yearlyRankingLoading.value ||
-    (!!selectedYear.value && !hasYearlySummary(selectedYear.value) && !yearlyRankingError.value)
+    isYearlySummaryLoading(selectedYear.value) ||
+    (!!selectedYear.value && !hasYearlySummary(selectedYear.value) && !getYearlySummaryError(selectedYear.value))
 );
 // 오류는 고른 해를 아직 못 받았을 때만 띄운다. 이미 받아 둔 해는 다시 받기가
-// 실패해도 받아 둔 표를 그대로 보인다 (다른 해의 오류가 남아 표를 덮지 않게).
+// 실패해도 받아 둔 표를 그대로 보인다.
 const rankingError = computed(() =>
-  selectedYear.value && hasYearlySummary(selectedYear.value) ? null : yearlyRankingError.value
+  selectedYear.value && hasYearlySummary(selectedYear.value) ? null : getYearlySummaryError(selectedYear.value)
 );
 
 // ── 순위를 매길 수 있는 해 ─────────────────────────────────────────────────────
@@ -157,6 +166,12 @@ const minRoundsNum = computed(() => minRoundsFor(yearMeetingCount.value));
 const noGamesYet = computed(() => rankable.value && yearMeetingCount.value === 0);
 // 실제로 순위를 매기는 해 : 조회 창 안이고 치른 경기가 있는 해.
 const ranksOn = computed(() => rankable.value && !noGamesYet.value);
+// 치른 경기가 없는 해는 위 안내 상자 하나로 알린다. 표에 보일 줄이 없으면 표 카드의
+// 빈 상태("기록 없음")까지 같은 사실을 두 번 말하므로 표 카드를 그리지 않는다.
+// 받기에 실패했으면 오류·다시 시도는 표 카드에서 보인다.
+const hideEmptyTable = computed(
+  () => noGamesYet.value && summary.value.length === 0 && !rankingError.value
+);
 
 // 순위를 매기지 않는 해는 모두 한 구역(기준 미달 구분 없음)에 둔다.
 const qualified = computed(() =>
@@ -251,9 +266,23 @@ const inRankOrder = computed(() => sortKey.value === rankBasis.value && sortAsc.
 const sortKeyLabel = computed(() => sortColumns.value.find((c) => c.key === sortKey.value)?.label ?? '');
 // 누른 버튼이 든 안내줄이 v-if 로 사라지므로 포커스가 body 로 빠진다.
 // 바로 아래 표의 기준 열 정렬 버튼(이제 순위 순, 오름차순)으로 옮겨 자리를 잇는다.
+// 되돌린 뒤 알림 영역에 완료 문구를 잠시 남긴다. 포커스가 간 정렬 버튼 이름만으로는
+// 화면 낭독기 사용자가 결과를 알 수 없다. 화면에는 표 순서가 바로 보여 낭독용으로만 둔다.
+const RANK_ORDER_NOTICE_MS = 4000;
+const rankOrderNotice = ref('');
+let rankOrderNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+function clearRankOrderNotice(): void {
+  clearTimeout(rankOrderNoticeTimer);
+  rankOrderNotice.value = '';
+}
+watch(inRankOrder, (ok) => { if (!ok) clearRankOrderNotice(); });
+onBeforeUnmount(() => clearTimeout(rankOrderNoticeTimer));
 async function resetToRankOrder(): Promise<void> {
   sortKey.value = rankBasis.value;
   sortAsc.value = true;
+  clearTimeout(rankOrderNoticeTimer);
+  rankOrderNotice.value = `순위 순으로 되돌림 · ${rankBasisLabel.value} 낮은 순`;
+  rankOrderNoticeTimer = setTimeout(clearRankOrderNotice, RANK_ORDER_NOTICE_MS);
   await nextTick();
   document.getElementById(`ranking-sort-${rankBasis.value}`)?.focus({ preventScroll: true });
 }
@@ -656,7 +685,7 @@ watch(rankable, (ok) => {
            가로 스크롤은 main 이 맡는다. 카드 폭을 그 최소 폭(w-min)에 맞춰야
            테두리·배경이 표 오른쪽 끝까지 따라간다. 넓은 화면에서는
            min-w-full 이 이겨서 예전과 똑같이 폭을 가득 채운다. -->
-      <Card class="w-min min-w-full">
+      <Card v-if="!hideEmptyTable" class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
           <!-- 기록이 하나도 없으면 연도 목록 자체가 비어 selectedYear 도 빈 값이다.
                그대로 끼우면 "년 기록이 없습니다" 가 된다. -->
@@ -674,18 +703,19 @@ watch(rankable, (ok) => {
           <div class="pt-4">
             <!-- 순위가 아닌 열로 정렬했을 때 : 순위는 그대로라는 것과 되돌릴 길을 보인다 -->
             <!-- 알림 영역(role=status)은 항상 두고 내용만 바꾼다. 영역이 함께 생기면
-                 화면 낭독기가 첫 안내를 놓칠 수 있다. -->
-            <div role="status" :class="ranksOn && !inRankOrder ? 'mb-2' : ''">
-              <div
-                v-if="ranksOn && !inRankOrder"
-                class="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-sm text-muted-foreground"
-              >
-                <span>{{ sortKeyLabel }} {{ sortAsc ? '낮은' : '높은' }} 순 보기 · 순위는 {{ rankBasisLabel }} 기준 그대로</span>
-                <Button variant="outline" size="sm" class="gap-1.5" @click="resetToRankOrder">
-                  <ListOrdered class="w-3.5 h-3.5" aria-hidden="true" />
-                  순위 순으로 보기
-                </Button>
-              </div>
+                 화면 낭독기가 첫 안내를 놓칠 수 있다. 알림 영역에는 안내 문장만 두고
+                 버튼은 형제로 뺀다 (안내가 생길 때 버튼 이름까지 읽히지 않게). -->
+            <div
+              :class="ranksOn && !inRankOrder ? 'mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-sm text-muted-foreground' : ''"
+            >
+              <p role="status" class="m-0">
+                <template v-if="ranksOn && !inRankOrder">{{ sortKeyLabel }} {{ sortAsc ? '낮은' : '높은' }} 순 보기 · 순위는 {{ rankBasisLabel }} 기준 그대로</template>
+                <span v-else-if="rankOrderNotice" class="sr-only">{{ rankOrderNotice }}</span>
+              </p>
+              <Button v-if="ranksOn && !inRankOrder" variant="outline" size="sm" class="gap-1.5" @click="resetToRankOrder">
+                <ListOrdered class="w-3.5 h-3.5" aria-hidden="true" />
+                순위 순으로 보기
+              </Button>
             </div>
             <!-- scroll=false: 스크롤은 페이지가 한다. 그래야 위쪽 카드가 함께
                  밀려 올라가고, 열 제목만 화면 맨 위에 남는다. -->

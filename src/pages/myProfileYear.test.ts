@@ -13,7 +13,7 @@ describe('나의 기록 기본 연도', () => {
     expect(vue).not.toMatch(/historyYear\.value = years\[0\]/);
   });
   it('결과가 늦게 도착해도 사용자가 고르기 전이면 기본 연도를 다시 맞춘다', () => {
-    expect(vue).toMatch(/\[availableYears\.value, MEETING_RESULTS\.length, queryYear\.value\] as const/);
+    expect(vue).toMatch(/\[availableYears\.value, MEETING_RESULTS\.length, queryYear\.value, dataInitialized\.value\] as const/);
     expect(vue).toMatch(/function pickYear/);
   });
   it('고른 연도를 ?year= 로 남기고 초기값으로 읽는다 (랭킹 보기 뒤 뒤로 가기)', () => {
@@ -92,8 +92,10 @@ describe('순위 규칙 일치 (re1)', () => {
     expect(ranking).not.toContain('경기별 기록 없음');
     expect(ranking).not.toContain('경기별 기록이 없어');
   });
-  it('1등조 배지는 월간 기록과 같은 group-first 토큰', () => {
-    expect(vue).toMatch(/bg-group-first text-group-first-foreground/);
+  it('조 배지는 월간 기록과 같은 GroupBadge 한 곳에서 색을 정한다', () => {
+    expect(vue).toMatch(/import GroupBadge from '@\/components\/monthly\/GroupBadge\.vue'/);
+    expect(vue.match(/<GroupBadge /g)?.length).toBe(2);
+    expect(vue).not.toMatch(/bg-group-first/);
     expect(vue).not.toMatch(/'1등조' \? 'default'/);
   });
 });
@@ -103,7 +105,7 @@ describe('경계·실패 상태 (re3)', () => {
   const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
   it('랭킹 RPC 가 실패하면 골격 로딩에 멈추지 않고 오류·다시 시도가 보인다', () => {
     const pending = ranking.slice(ranking.indexOf('const rankingPending'), ranking.indexOf('const rankingError'));
-    expect(pending).toMatch(/!hasYearlySummary\(selectedYear\.value\) && !yearlyRankingError\.value/);
+    expect(pending).toMatch(/!hasYearlySummary\(selectedYear\.value\) && !getYearlySummaryError\(selectedYear\.value\)/);
     expect(ranking).toMatch(/:loading="rankingPending"/);
     expect(ranking).toMatch(/:error="rankingError"/);
     expect(ranking).toMatch(/@retry="retryRanking"/);
@@ -143,5 +145,65 @@ describe('경계·실패 상태 (re3)', () => {
   });
   it('랭킹 표 상세 버튼은 md 미만 44px (compact-below="md")', () => {
     expect(ranking).toMatch(/:enabled="compact" compact-below="md"/);
+  });
+});
+
+describe('마감 P3 (re4)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const data = readFileSync('src/data/index.ts', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('랭킹 로딩·오류는 연도별로 두고 두 화면은 보고 있는 해의 값만 읽는다', () => {
+    expect(data).not.toMatch(/export const yearlyRankingLoading/);
+    expect(data).not.toMatch(/export const yearlyRankingError/);
+    expect(data).toMatch(/export function isYearlySummaryLoading\(year: string\)/);
+    expect(data).toMatch(/export function getYearlySummaryError\(year: string\)/);
+    // 늦게 도착한 옛 요청은 결과·오류를 쓰지 않는다
+    expect(data).toMatch(/const isLatest = \(\) => yearlyRankingRequest\[year\] === req/);
+    expect(data).toMatch(/if \(isLatest\(\)\) YEARLY_RANKING_ERROR\[year\] =/);
+    expect(ranking).toMatch(/getYearlySummaryError\(selectedYear\.value\)/);
+    expect(vue).toMatch(/getYearlySummaryError\(year\)/);
+  });
+
+  it('알림 영역에는 안내 문장만 두고 "순위 순으로 보기" 버튼은 형제로 둔다', () => {
+    const status = ranking.slice(ranking.indexOf('<p role="status" class="m-0">'));
+    const statusBody = status.slice(0, status.indexOf('</p>'));
+    expect(statusBody).not.toContain('<Button');
+    expect(statusBody).toContain('rankOrderNotice');
+    expect(status).toMatch(/<\/p>\s*<Button v-if="ranksOn && !inRankOrder"/);
+  });
+
+  it('되돌린 뒤 완료 문구를 잠시 남기고 지운다', () => {
+    const reset = ranking.slice(ranking.indexOf('async function resetToRankOrder'), ranking.indexOf('function sortAriaSort'));
+    expect(reset).toContain('순위 순으로 되돌림');
+    expect(reset).toMatch(/setTimeout\(clearRankOrderNotice, RANK_ORDER_NOTICE_MS\)/);
+    expect(ranking).toMatch(/onBeforeUnmount\(\(\) => clearTimeout\(rankOrderNoticeTimer\)\)/);
+  });
+
+  it('0회 해는 안내 상자 하나만 : 보일 줄이 없으면 표 카드(빈 상태)를 그리지 않는다', () => {
+    expect(ranking).toMatch(/const hideEmptyTable = computed\(\s*\(\) => noGamesYet\.value && summary\.value\.length === 0 && !rankingError\.value/);
+    expect(ranking).toMatch(/<Card v-if="!hideEmptyTable"/);
+  });
+
+  it('주소 연도가 목록에 없으면 모임 목록을 받은 뒤 주소에서 지운다', () => {
+    for (const src of [vue, ranking]) {
+      expect(src).toMatch(/dataInitialized\.value\] as const/);
+      expect(src).toMatch(/if \(loaded && route\.query\.year !== undefined\)/);
+      expect(src).toMatch(/delete rest\.year;\s*void router\.replace\(\{ query: rest \}\)/);
+    }
+  });
+
+  it('나의 기록 순위 카드 실패 시 원인 문구를 보조 줄로 보인다', () => {
+    expect(vue).toMatch(/\{\{ myRank\.message \}\}/);
+  });
+
+  it('서버 요약을 받을 해는 도착 전까지 평균 카드에 숫자 대신 골격을 둔다', () => {
+    expect(vue).toMatch(/const avgPending =\s*!!year && isRankingBasisAvailable\(year\) && !hasYearlySummary\(year\) && !getYearlySummaryError\(year\)/);
+    expect(vue.match(/v-if="derived\.avgPending"/g)?.length).toBe(2);
+  });
+
+  it('그래프 막대 호버 바탕은 Tailwind group-hover (v4 는 hover:hover 기기 한정)', () => {
+    expect(trend).toContain('group-hover:fill-muted');
+    expect(trend).toContain('@media (hover:hover)');
   });
 });

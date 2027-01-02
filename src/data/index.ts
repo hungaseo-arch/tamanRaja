@@ -110,7 +110,7 @@ export function clearData(): void {
   fill(MONTHLY_HANDICAPS, []);
   fill(MEETING_RESULTS, []);
   for (const key of Object.keys(SETTINGS)) delete SETTINGS[key];
-  for (const key of Object.keys(YEARLY_RANKING)) delete YEARLY_RANKING[key];
+  resetYearlyRanking();
   resetHistory();
   dataInitialized.value = false;
   dataError.value = null;
@@ -162,7 +162,7 @@ async function _fetchAll(): Promise<void> {
   const from = defaultFromYearMonth();
 
   // 기록을 다시 받으므로 서버 집계 캐시는 버린다 (저장 직후 재조회 포함).
-  for (const key of Object.keys(YEARLY_RANKING)) delete YEARLY_RANKING[key];
+  resetYearlyRanking();
   resetHistory();
   yearlyRankingVersion.value += 1;
 
@@ -496,8 +496,31 @@ export function getMonthlyData(yearMonth: string): MonthlyRow[] {
 // 집계를 다시 시키지 않기 위해서다. 기록을 고친 뒤에는 reload=true 로 부른다.
 const YEARLY_RANKING: Record<string, YearlySummary[]> = reactive({});
 
-export const yearlyRankingLoading = ref(false);
-export const yearlyRankingError = ref<string | null>(null);
+// 로딩·오류도 연도별로 둔다. 전역 한 칸이면 A 해 요청 중 B 해로 넘어갔을 때
+// 늦게 실패한 A 의 오류가 B 화면에 잠깐 뜬다. 화면은 자기가 보는 해의 값만 읽는다.
+const YEARLY_RANKING_LOADING: Record<string, boolean> = reactive({});
+const YEARLY_RANKING_ERROR: Record<string, string> = reactive({});
+// 연도별 마지막 요청 번호. 늦게 도착한 옛 응답(다시 받기 전 요청, 로그아웃 전 요청)은 버린다.
+const yearlyRankingRequest: Record<string, number> = {};
+let yearlyRankingSeq = 0;
+
+/** 그 해 랭킹을 받는 중인지. */
+export function isYearlySummaryLoading(year: string): boolean {
+  return !!year && YEARLY_RANKING_LOADING[year] === true;
+}
+
+/** 그 해 랭킹 받기에 실패했으면 원인 문구, 아니면 null. 다른 해의 실패는 섞이지 않는다. */
+export function getYearlySummaryError(year: string): string | null {
+  return (year && YEARLY_RANKING_ERROR[year]) || null;
+}
+
+function resetYearlyRanking(): void {
+  for (const key of Object.keys(YEARLY_RANKING)) delete YEARLY_RANKING[key];
+  for (const key of Object.keys(YEARLY_RANKING_LOADING)) delete YEARLY_RANKING_LOADING[key];
+  for (const key of Object.keys(YEARLY_RANKING_ERROR)) delete YEARLY_RANKING_ERROR[key];
+  for (const key of Object.keys(yearlyRankingRequest)) delete yearlyRankingRequest[key];
+  for (const key of Object.keys(yearlyRankingInflight)) delete yearlyRankingInflight[key];
+}
 
 /**
  * 원본 기록을 다시 받을 때마다 1 씩 오른다. 랭킹 화면이 이 값을 지켜보다가
@@ -515,14 +538,34 @@ export function hasYearlySummary(year: string): boolean {
   return YEARLY_RANKING[year] !== undefined;
 }
 
-export async function loadYearlySummary(year: string, reload = false): Promise<void> {
-  if (!year) return;
-  if (!reload && YEARLY_RANKING[year] !== undefined) return;
+// 연도별 진행 중 요청. 같은 해를 또 부르면 새 요청 없이 이 약속을 돌려줘 끝까지 기다리게 한다.
+// 바로 return 하면 await 직후 getYearlySummary 를 읽는 쪽(CSV 내보내기)이 빈 배열을 받는다.
+const yearlyRankingInflight: Record<string, Promise<void>> = {};
 
-  yearlyRankingLoading.value = true;
-  yearlyRankingError.value = null;
+export function loadYearlySummary(year: string, reload = false): Promise<void> {
+  if (!year) return Promise.resolve();
+  if (!reload) {
+    if (YEARLY_RANKING[year] !== undefined) return Promise.resolve();
+    const pending = yearlyRankingInflight[year];
+    if (pending) return pending;
+  }
+  const p: Promise<void> = fetchYearlySummary(year).finally(() => {
+    if (yearlyRankingInflight[year] === p) delete yearlyRankingInflight[year];
+  });
+  yearlyRankingInflight[year] = p;
+  return p;
+}
+
+async function fetchYearlySummary(year: string): Promise<void> {
+
+  const req = ++yearlyRankingSeq;
+  yearlyRankingRequest[year] = req;
+  YEARLY_RANKING_LOADING[year] = true;
+  delete YEARLY_RANKING_ERROR[year];
+  const isLatest = () => yearlyRankingRequest[year] === req;
   try {
     const { data, error } = await supabase.rpc('yearly_ranking', { p_year: year });
+    if (!isLatest()) return;
     if (error) throw new Error(error.message);
 
     // numeric 은 postgrest 가 문자열로 내려보낸다. 화면에서 toFixed 를 쓰므로
@@ -540,9 +583,9 @@ export async function loadYearlySummary(year: string, reload = false): Promise<v
       rank: Number(r.rank),
     }));
   } catch (err) {
-    yearlyRankingError.value = describeError(err, '연간 랭킹 불러오기 실패');
+    if (isLatest()) YEARLY_RANKING_ERROR[year] = describeError(err, '연간 랭킹 불러오기 실패');
   } finally {
-    yearlyRankingLoading.value = false;
+    if (isLatest()) delete YEARLY_RANKING_LOADING[year];
   }
 }
 

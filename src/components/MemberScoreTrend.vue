@@ -324,6 +324,8 @@ const ariaLabel = computed(
                     @keydown="onBarKeydown($event, b.ym)"
                   >
                     <title>{{ b.year }}년 {{ b.month }}월 · {{ b.score }}{{ b.course ? ` · ${b.course}` : '' }}</title>
+                    <!-- 막대 칸 호버 바탕. Tailwind v4 는 hover·group-hover 를 @media (hover:hover)
+                         안에서만 만든다(생성 CSS 확인). 터치 기기에서는 탭 뒤 회색 잔상이 남지 않는다. -->
                     <rect
                       :x="b.hitX"
                       :y="chart.plotTop"

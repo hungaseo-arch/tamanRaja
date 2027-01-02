@@ -19,8 +19,9 @@ import {
   hasYearlySummary,
   loadYearlySummary,
   yearlyRankingVersion,
-  yearlyRankingError,
-  yearlyRankingLoading,
+  getYearlySummaryError,
+  isYearlySummaryLoading,
+  dataInitialized,
 } from '@/data';
 import {
   getMemberScores,
@@ -48,6 +49,7 @@ import Card from '@/components/ui/Card.vue';
 import CardContent from '@/components/ui/CardContent.vue';
 import Badge from '@/components/ui/Badge.vue';
 import RankBadge from '@/components/ui/RankBadge.vue';
+import GroupBadge from '@/components/monthly/GroupBadge.vue';
 import MemberScoreTrend from '@/components/MemberScoreTrend.vue';
 import Table from '@/components/ui/Table.vue';
 import TableHeader from '@/components/ui/TableHeader.vue';
@@ -122,18 +124,25 @@ function defaultHistoryYear(years: string[]): string {
 }
 // 주소의 ?year=YYYY. 고른 연도를 주소에 남겨 "랭킹 보기" 뒤 뒤로 가기·새로고침에도
 // 같은 해가 열린다. 연간 랭킹과 같은 규칙으로, 고를 수 있는 연도 목록에 있을 때만 쓴다.
+// 목록에 없는 값은 주소에서도 지운다 (주소와 화면 연도가 어긋나지 않게).
 const queryYear = computed<string | null>(() => {
   const raw = route.query.year;
   const v = Array.isArray(raw) ? raw[0] : raw;
   return typeof v === 'string' && /^\d{4}$/.test(v) ? v : null;
 });
 watch(
-  () => [availableYears.value, MEETING_RESULTS.length, queryYear.value] as const,
-  ([years, , q]) => {
+  () => [availableYears.value, MEETING_RESULTS.length, queryYear.value, dataInitialized.value] as const,
+  ([years, , q, loaded]) => {
     if (years.length === 0) return;
     if (q && years.includes(q)) {
       historyYear.value = q;
       return;
+    }
+    // 모임 목록을 다 받은 뒤에만 지운다. 받기 전 목록은 올해 하나뿐이라 맞는 해도 없어 보인다.
+    if (loaded && route.query.year !== undefined) {
+      const rest = { ...route.query };
+      delete rest.year;
+      void router.replace({ query: rest });
     }
     if (!userPickedYear.value || !years.includes(historyYear.value)) {
       historyYear.value = defaultHistoryYear(years);
@@ -282,7 +291,12 @@ const derived = computed(() => {
 
   // 평균은 서버 집계(순위 계산에 쓴 값)가 있으면 그 값을 쓴다. 화면에서 따로
   // 계산하면 "이 평균인데 왜 이 순위냐"가 생길 수 있다. 서버 값이 없는 해
-  // (조회 창 밖·불러오는 중)만 표의 월별 기록으로 계산한다.
+  // (조회 창 밖·받기 실패)만 표의 월별 기록으로 계산한다.
+  // 서버 집계를 받을 해인데 아직 도착 전이면 숫자를 비워 둔다. 로컬 평균을 먼저
+  // 보이면 도착 뒤 반올림·집계 차이로 카드 숫자가 한 번 바뀐다.
+  const year = historyYear.value;
+  const avgPending =
+    !!year && isRankingBasisAvailable(year) && !hasYearlySummary(year) && !getYearlySummaryError(year);
   const server = myServerRow.value;
   const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
   const serverScore = server?.avg_score ?? null;
@@ -291,7 +305,7 @@ const derived = computed(() => {
   const avgScore = server ? serverScore : localScore;
 
   return {
-    attendedCount, winnerCount, medalistCount, hostCount,
+    attendedCount, winnerCount, medalistCount, hostCount, avgPending,
     avgNet: server ? serverNet : localNet,
     scoreAvg: avgScore !== null ? avgScore.toFixed(1) : '-',
   };
@@ -329,8 +343,9 @@ const myRank = computed<RankSummary>(() => {
   if (played === 0) return { kind: 'noGames' };
   if (!hasYearlySummary(year)) {
     // 실패하면 "불러오는 중"에 멈추지 않고 오류와 다시 시도를 보인다.
-    if (yearlyRankingError.value && !yearlyRankingLoading.value) {
-      return { kind: 'error', message: yearlyRankingError.value };
+    const error = getYearlySummaryError(year);
+    if (error && !isYearlySummaryLoading(year)) {
+      return { kind: 'error', message: error };
     }
     return { kind: 'loading' };
   }
@@ -477,8 +492,12 @@ function handleExport(): void {
                   <p class="m-0 text-[13px] text-muted-foreground">첫 경기 스코어 저장 후 순위 표시</p>
                 </template>
                 <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
+                <!-- 원인 문구를 보조 줄로 붙인다. 연간 랭킹 화면(AsyncState)과 같은 수준의 진단. -->
                 <div v-else-if="myRank.kind === 'error'" class="flex flex-wrap items-center gap-x-2 gap-y-1" role="alert">
-                  <p class="m-0 text-sm text-destructive">순위 불러오기 실패 · 잠시 후 다시 시도</p>
+                  <div class="min-w-0">
+                    <p class="m-0 text-sm text-destructive">순위 불러오기 실패 · 잠시 후 다시 시도</p>
+                    <p v-if="myRank.message" class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ myRank.message }}</p>
+                  </div>
                   <Button variant="outline" size="sm" class="gap-1.5" @click="retryRank">
                     <RefreshCw class="w-4 h-4" aria-hidden="true" />
                     다시 시도
@@ -519,7 +538,11 @@ function handleExport(): void {
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 스코어</p>
                 <p class="text-xl font-bold font-mono">
-                  <span v-if="derived.scoreAvg !== '-'" class="text-avg-score">{{ derived.scoreAvg }}</span>
+                  <template v-if="derived.avgPending">
+                    <span class="inline-block h-7 w-12 rounded bg-muted animate-pulse motion-reduce:animate-none align-middle" aria-hidden="true" />
+                    <span class="sr-only">불러오는 중</span>
+                  </template>
+                  <span v-else-if="derived.scoreAvg !== '-'" class="text-avg-score">{{ derived.scoreAvg }}</span>
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
               </CardContent>
@@ -528,7 +551,11 @@ function handleExport(): void {
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 Net</p>
                 <p class="text-xl font-bold font-mono">
-                  <template v-if="derived.avgNet !== null">
+                  <template v-if="derived.avgPending">
+                    <span class="inline-block h-7 w-14 rounded bg-muted animate-pulse motion-reduce:animate-none align-middle" aria-hidden="true" />
+                    <span class="sr-only">불러오는 중</span>
+                  </template>
+                  <template v-else-if="derived.avgNet !== null">
                     <span :class="derived.avgNet >= 0 ? 'text-net-plus' : 'text-net-minus'">
                       {{ derived.avgNet >= 0 ? '+' : '' }}{{ derived.avgNet.toFixed(2) }}
                     </span>
@@ -647,11 +674,7 @@ function handleExport(): void {
 
                     <TableCell class="text-center whitespace-nowrap">
                       <RankBadge v-if="isRankName(row.result_rank)" :rank="row.result_rank" />
-                      <Badge
-                        v-else-if="row.result_group === '1등조'"
-                        class="border-0 bg-group-first text-group-first-foreground hover:bg-group-first"
-                      >1등조</Badge>
-                      <Badge v-else-if="row.result_group" variant="secondary">{{ row.result_group }}</Badge>
+                      <GroupBadge v-else-if="row.result_group" :group="row.result_group" />
                     </TableCell>
                   </TableRow>
 
@@ -700,11 +723,7 @@ function handleExport(): void {
             </DetailItem>
             <DetailItem label="결과">
               <RankBadge v-if="isRankName(detailRow.result_rank)" :rank="detailRow.result_rank" />
-              <Badge
-                v-else-if="detailRow.result_group === '1등조'"
-                class="border-0 bg-group-first text-group-first-foreground hover:bg-group-first"
-              >1등조</Badge>
-              <Badge v-else-if="detailRow.result_group" variant="secondary">{{ detailRow.result_group }}</Badge>
+              <GroupBadge v-else-if="detailRow.result_group" :group="detailRow.result_group" />
             </DetailItem>
           </template>
         </RowDetailDialog>
