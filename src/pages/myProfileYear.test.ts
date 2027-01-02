@@ -419,7 +419,7 @@ describe('9차 P2·P3 정리 (re9)', () => {
   });
 
   it('차월 핸디 저장값 불일치는 넓은 화면 표 칸에도 보인다 (관리자 한정, 상세 창과 같은 문장)', () => {
-    expect(vue).toContain('<span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>');
+    expect(vue).toContain('<span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning-text">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>');
     expect(vue).toContain("const NEXT_HC_MISMATCH = '저장값 불일치(관리자 확인 필요)';");
     expect(vue).toContain('<Badge v-if="isAdmin && detailRow.next_hc_mismatch"');
   });
@@ -730,5 +730,17 @@ describe('14차 P2·P3 정리 (re14)', () => {
   it('그래프 5개 해 창 밖 선택 연도 안내', () => {
     expect(trend).toMatch(/const selectedOutOfWindow = computed\(/);
     expect(trend).toContain('선택한 {{ selectedYear }}년: 그래프 범위(최근 5개 해) 밖');
+  });
+});
+
+describe('15차 P2 : 랭킹 상세 지표 순서·반올림 안내', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  it('상세 창 지표를 순위 기준 순서(metricOrder)로 그리고 기준 지표에 · 기준을 붙인다', () => {
+    expect(ranking).toContain('<template v-for="key in metricOrder" :key="key">');
+    expect(ranking).toContain("rankBasis === key ? '평균 Net · 기준' : '평균 Net'");
+    expect(ranking).toContain("rankBasis === key ? '평균 스코어 · 기준' : '평균 스코어'");
+  });
+  it('순위 규칙에 반올림 전 값 비교를 적는다', () => {
+    expect(ranking).toContain('평균 비교 : 반올림 전 값 기준 · 화면(소수 1자리)이 같아도 순위가 다를 수 있음');
   });
 });

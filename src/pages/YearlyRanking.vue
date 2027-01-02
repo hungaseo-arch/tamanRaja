@@ -833,6 +833,8 @@ watch(rankable, (ok) => {
             <li v-if="myRow || myRowPending" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
+            <!-- 판정은 반올림 전 평균으로 한다(lib/ranking.ts). 화면 숫자가 같아도 순위가 갈리는 이유를 밝힌다. -->
+            <li>평균 비교 : 반올림 전 값 기준 · 화면(소수 1자리)이 같아도 순위가 다를 수 있음</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
             <li>스코어: 파 대비 오버 타수</li>
             <li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>
@@ -1131,17 +1133,20 @@ watch(rankable, (ok) => {
           <DetailItem v-if="rankable" label="기준핸디">
             <span class="font-mono">{{ stdHcMap.get(detailEntry.row.member_id) ?? '-' }}</span>
           </DetailItem>
-          <DetailItem label="평균 Net">
-            <span :class="cn('font-mono', netColorClass(detailEntry.row.avg_net_score))">
-              {{ formatNet(detailEntry.row.avg_net_score) }}
-            </span>
-          </DetailItem>
-          <DetailItem label="평균 스코어">
-            <span v-if="detailEntry.row.avg_score !== null" class="font-mono text-avg-score font-semibold">
-              {{ detailEntry.row.avg_score.toFixed(1) }}
-            </span>
-            <span v-else class="text-muted-foreground">-</span>
-          </DetailItem>
+          <!-- 표·상위 카드와 같은 순서(metricOrder) : 순위를 정한 지표가 먼저, 이름에 '· 기준'. -->
+          <template v-for="key in metricOrder" :key="key">
+            <DetailItem v-if="key === 'avg_net_score'" :label="rankBasis === key ? '평균 Net · 기준' : '평균 Net'">
+              <span :class="cn('font-mono', rankBasis === key && 'font-semibold', netColorClass(detailEntry.row.avg_net_score))">
+                {{ formatNet(detailEntry.row.avg_net_score) }}
+              </span>
+            </DetailItem>
+            <DetailItem v-else :label="rankBasis === key ? '평균 스코어 · 기준' : '평균 스코어'">
+              <span v-if="detailEntry.row.avg_score !== null" class="font-mono text-avg-score font-semibold">
+                {{ detailEntry.row.avg_score.toFixed(1) }}
+              </span>
+              <span v-else class="text-muted-foreground">-</span>
+            </DetailItem>
+          </template>
           <DetailItem label="Winner">
             <span v-if="detailEntry.row.winner_count" :class="awardClass('Winner')">{{ detailEntry.row.winner_count }}회</span>
             <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
