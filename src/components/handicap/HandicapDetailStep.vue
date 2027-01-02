@@ -3,7 +3,8 @@
  * 산정결과 상세 창(RowDetailDialog)의 한 줄. 왼쪽은 산식 단계 번호(①~⑨)와 항목 이름, 오른쪽은 값.
  * 번호는 버튼이다. 누르면 정책 본문 2번 섹션의 같은 단계 카드로 이동한다(부모가 창을 닫고 이동).
  * 번호가 없는 줄(요약·비교값·상태)은 DetailItem 과 같은 모양의 일반 줄이다.
- * sub 슬롯은 값 아래 보조 줄 : 그 단계에 들어간 입력값(가중 시상횟수, 참석률 등).
+ * sub 슬롯은 값 아래 보조 줄 : 그 단계에 들어간 입력값(가중 시상횟수, 참석률 등). 짧은 값 한두 개용(오른쪽 정렬).
+ * note 슬롯은 줄 전체 폭 안내 문장(왼쪽 정렬) : 여러 낱말이 이어지는 상태 안내(확정 후 수정 등)를 오른쪽 정렬로 접지 않게 둔다.
  * formula 는 본문 2번 섹션 산식 한 줄(원문, 또는 정책 화면 FORMULA_STEPS 의 창 전용 문구 detailFormula). 창을 닫지 않고 값과 산식을 같이 대조하게 줄 아래에 둔다.
  * 번호 없는 줄은 번호 원 폭만큼 빈 자리를 두어 모든 줄의 라벨이 같은 세로선에서 시작한다.
  */
@@ -42,6 +43,7 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
       <slot><span class="text-muted-foreground">—</span></slot>
       <span v-if="$slots.sub" class="hds-sub"><slot name="sub" /></span>
     </dd>
+    <dd v-if="$slots.note" class="hds-note"><slot name="note" /></dd>
     <dd v-if="props.formula" class="hds-formula"><span class="sr-only">산식 : </span>{{ props.formula }}</dd>
   </div>
 </template>
@@ -126,6 +128,14 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
     font-size: 0.8125rem;
     font-weight: 400;
     line-height: 1.35;
+    color: var(--muted-foreground);
+  }
+  /* 안내 문장 줄. 산식 줄과 같은 라벨 시작선에서 왼쪽 정렬로 시작하고, 인용선은 두지 않는다. */
+  .hds-note {
+    flex: 1 0 calc(100% - 2.25rem);
+    margin: 0.125rem 0 0 2.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
     color: var(--muted-foreground);
   }
   /* 산식 한 줄. 라벨 시작선(번호 원 1.75rem + 간격 0.5rem)에서 시작하고 나머지 폭을 쓴다.

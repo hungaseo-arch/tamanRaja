@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, type Directive } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Directive } from 'vue';
 import { setPageTitle } from '@/lib/title';
 import { supabase } from '@/lib/supabase';
 import { describeError, errorCause } from '@/lib/errors';
 import PolicySection, { openPolicySection } from '@/components/PolicySection.vue';
 import HandicapResultsTable from '@/components/HandicapResultsTable.vue';
 import '@/components/handicap/policy.css';
+import { CONFIRMED_FINAL_2027 } from '@/components/handicap/confirmed2027';
+import type { CappedMember } from '@/components/handicap/capped';
 
 onMounted(() => {
   setPageTitle('27년 기준핸디 (확정)');
@@ -171,6 +173,17 @@ const AWARD_EXAMPLE = [
   { date: '2026-08-01', award: 'Medalist', coef: '−0.25', band: 'A', wgt: '1.00', prod: '−0.250' },
   { date: '2026-09-05', award: 'Medalist', coef: '−0.25', band: 'A', wgt: '1.00', prod: '−0.250' },
 ];
+// 합계·건수는 위 행에서 계산한다 (계수 × 가중을 그대로 곱해 더함 : 행별 곱 표기는 셋째 자리 반올림이라 더하면 −1.126 이 된다).
+const AWARD_EXAMPLE_TOTAL = (() => {
+  const num = (v: string): number => Number(v.replace('\u2212', '-'));
+  const sum = AWARD_EXAMPLE.reduce((acc, e) => acc + num(e.coef) * num(e.wgt), 0);
+  return fmtSigned3(sum);
+})();
+/** 셋째 자리 부호 표기 (−1.125). */
+function fmtSigned3(v: number): string {
+  const t = Math.abs(v).toFixed(3);
+  return v > 0 ? `+${t}` : v < 0 ? `\u2212${t}` : t;
+}
 // 시상보정 상수 비교 (계수 6 선택 근거)
 const AWARD_CONSTANTS = [
   { k: '×4', over: '0명', verdict: '시상 효과가 너무 약함', chosen: false },
@@ -201,14 +214,19 @@ const LIMITS = [
   { kind: '표본 부족 시', limit: '±1타', reason: '가중 라운드 3.00 미만' },
 ];
 
-// 2027년 한도 적용자 4명 (한도 적용 전 → 후). DB handicap_annual 2027 과 동일.
+// 2027년 한도 적용자 4명 (한도 적용 전 → 후). p15 재산정 스냅샷 (src/data/handicapPolicy.test.ts 픽스처가 검증).
 // rule : 어느 한도에 걸렸는지. 신승민·이성남은 연 한도가 아니라 표본 부족(가중 라운드 3.00 미만) ±1타 한도.
+// 화면은 1번 결과 표가 v_handicap_annual 을 읽으면 그 capped 행(capped-members 이벤트)으로 바꿔 그린다.
+// 이 상수는 표를 읽기 전·조회 실패 때만 보이는 대체값이라 운영 값이 바뀌어도 두 화면 숫자가 어긋나지 않는다.
 const CAPPED_MEMBERS = [
   { name: '서종환', before: '−2.40', after: '−2.00', rule: '연 인하 2타' },
   { name: '정재욱', before: '+3.89', after: '+3.00', rule: '연 인상 3타' },
   { name: '신승민', before: '+2.20', after: '+1.00', rule: '표본 부족 ±1타' },
   { name: '이성남', before: '+6.12', after: '+1.00', rule: '표본 부족 ±1타' },
 ];
+
+const liveCapped = ref<CappedMember[] | null>(null);
+const cappedList = computed<readonly CappedMember[]>(() => liveCapped.value ?? CAPPED_MEMBERS);
 
 // 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-12 (전체 평균 Net 7.26)
 const COURSE_DIFFICULTY = [
@@ -275,26 +293,27 @@ function meanAbsDiff(key: 'std2026' | 'std2027'): string {
 // 값이 바뀌면 HandicapAdminStates.static.test.ts 의 고정 시험도 함께 고친다.
 const DORMANT_MEAN_ABS_DIFF_2026 = '1.0';
 
-// 6번 섹션 사례 : 2026-12-05 확정 시점 인간미. 출처는 마이그레이션 p17(20261206000200) 검증 블록.
-// 26년 기준·27년 제안은 WHS_ROWS 한 곳에서 읽고, 27년 기준(확정)과 26년 대비는 여기서 계산한다.
+// 6번 섹션 사례 : 산정상 +3타 인상 2명의 2026-12-05 확정 시점 결과.
+// 26년 기준·27년 제안은 WHS_ROWS, 확정 시점 27년 기준은 결과 표와 같은 CONFIRMED_FINAL_2027(handicap/confirmed2027.ts)에서 읽고,
+// 확정 시점 인간미(= 확정값 − 27년 제안)와 26년 대비는 여기서 계산한다. 인간미는 ⑧ 한도 적용 뒤에 더하므로 한도 밖이다.
 // 이후 관리자가 결과 표에서 인간미를 고쳐도 이 문장은 "확정 시점 값"으로 남고, 현재값은 1번 표가 맡는다.
-const CONFIRMED_HUMANITY_2026_12_05: Record<string, number> = { 남정곤: -2, 정재욱: -4 };
-const RAISE_CASES = Object.entries(CONFIRMED_HUMANITY_2026_12_05).map(([name, humanity]) => {
+const RAISE_NAMES = ['남정곤', '정재욱'] as const;
+const RAISE_CASES = RAISE_NAMES.map((name) => {
   const w = WHS_ROWS.find((r) => r.name === name);
-  if (!w) throw new Error(`WHS_ROWS 에 ${name} 없음`);
-  const final = w.std2027 + humanity;
-  return { name, std2026: w.std2026, proposal: w.std2027, humanity, final, change: final - w.std2026 };
+  const final = CONFIRMED_FINAL_2027[name];
+  if (!w || final === undefined) throw new Error(`WHS_ROWS · CONFIRMED_FINAL_2027 에 ${name} 없음`);
+  return { name, std2026: w.std2026, proposal: w.std2027, humanity: final - w.std2027, final, change: final - w.std2026 };
 });
-/** 6번 접힌 제목 : "확정 26년 대비 : 남정곤 +1 · 정재욱 −1 (2026-12-05 확정 시점 · 산정상 +3타 인상 2명 설명)".
- *  부호가 어느 회원 값인지 순서로 맞추지 않게 이름과 값을 붙여 적는다. 산정 증감이 같으면 한 번만 적는다. */
+/** 6번 접힌 제목 : "사례 : 산정상 +3타 인상 2명 설명 (남정곤 · 정재욱)". 섹션 주제(한도)의 사례라 산정 증감으로 부른다.
+ *  산정 증감이 같으면 한 번만 적는다. 확정(인간미 반영) 결과는 본문 첫 줄이 맡는다. */
 const RAISE_SUMMARY = (() => {
   const proposals = [...new Set(RAISE_CASES.map((c) => fmtSignedInt(c.proposal - c.std2026)))];
   return {
-    pairs: RAISE_CASES.map((c) => `${c.name} ${fmtSignedInt(c.change)}`).join(' · '),
+    names: RAISE_CASES.map((c) => c.name).join(' · '),
     proposals: proposals.join(' · '),
   };
 })();
-/** 26년 대비 변동 낱말. 6번 "확정 방향" 줄에 쓴다. */
+/** 26년 대비 변동 낱말. 6번 확정 줄에 쓴다. */
 function changeWord(v: number): string {
   return v > 0 ? '인상' : v < 0 ? '인하' : '유지';
 }
@@ -533,7 +552,7 @@ function goBack(): void {
       </details>
 
       <PolicySection id="sec-results" no="1" title="회원별 산정결과" default-open>
-        <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" @confirm-edits="confirmEdits = $event" />
+        <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" @confirm-edits="confirmEdits = $event" @capped-members="liveCapped = $event" />
       </PolicySection>
 
       <PolicySection id="sec-formula" no="2" title="산정 산식" default-open>
@@ -557,7 +576,7 @@ function goBack(): void {
         <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">구간별 기간과 가중</caption>
-            <colgroup><col style="width:10%" /><col style="width:28%" /><col style="width:22%" /><col style="width:40%" /></colgroup>
+            <colgroup><col class="pp-w10" /><col class="pp-w28" /><col class="pp-w22" /><col class="pp-w40" /></colgroup>
             <thead>
               <tr>
                 <th scope="col">구간</th>
@@ -587,7 +606,7 @@ function goBack(): void {
         <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">시상별 계수와 의미</caption>
-            <colgroup><col style="width:34%" /><col style="width:33%" /><col style="width:33%" /></colgroup>
+            <colgroup><col class="pp-w34" /><col class="pp-w33" /><col class="pp-w33" /></colgroup>
             <thead>
               <tr>
                 <th scope="col">시상</th>
@@ -615,7 +634,7 @@ function goBack(): void {
         </p>
 
         <details class="policy-details mt-3">
-          <summary>예시 : 박영진 (시상 8건, 원점수 −1.125)</summary>
+          <summary>예시 : 박영진 (시상 {{ AWARD_EXAMPLE.length }}건, 원점수 {{ AWARD_EXAMPLE_TOTAL }})</summary>
           <div v-scroll-region class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
               <caption class="sr-only">박영진 시상 원점수 계산 예시</caption>
@@ -649,7 +668,7 @@ function goBack(): void {
                 <tr>
                   <th scope="row" colspan="5" class="pw-hide">합계</th>
                   <th scope="row" colspan="3" class="pw-only-cell">합계</th>
-                  <td class="num pp-down">−1.125</td>
+                  <td class="num" :class="signClass(AWARD_EXAMPLE_TOTAL)">{{ AWARD_EXAMPLE_TOTAL }}</td>
                 </tr>
               </tfoot>
             </table>
@@ -702,7 +721,7 @@ function goBack(): void {
         <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">연간 참석률별 반영률</caption>
-            <colgroup><col style="width:50%" /><col style="width:50%" /></colgroup>
+            <colgroup><col class="pp-w50" /><col class="pp-w50" /></colgroup>
             <thead>
               <tr>
                 <th scope="col">연간 참석률</th>
@@ -736,7 +755,7 @@ function goBack(): void {
         <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all pp-limits">
             <caption class="sr-only">증감 한도</caption>
-            <colgroup><col style="width:33%" /><col style="width:33%" /><col style="width:34%" /></colgroup>
+            <colgroup><col class="pp-w33" /><col class="pp-w33" /><col class="pp-w34" /></colgroup>
             <thead>
               <tr>
                 <th scope="col">구분</th>
@@ -754,35 +773,32 @@ function goBack(): void {
           </table>
         </div>
         <p class="policy-note mt-2">
-          한도 초과분은 2028년 산정에 이월. 2027년 한도 적용자 {{ CAPPED_MEMBERS.length }}명
+          한도 초과분은 2028년 산정에 이월. 2027년 한도 적용자 {{ cappedList.length }}명
         </p>
+        <!-- 목록 값은 1번 표가 읽은 DB capped 행(cappedList). 표를 읽기 전·실패 때만 CAPPED_MEMBERS 스냅샷. -->
         <ul class="policy-list">
-          <li v-for="m in CAPPED_MEMBERS" :key="m.name">
+          <li v-for="m in cappedList" :key="m.name">
             <strong>{{ m.name }}</strong>
             <span class="policy-flag">한도 적용</span>
-            증감 <span class="font-mono" :class="signClass(m.before)">{{ m.before }}</span>
+            산정 증감 <span class="font-mono" :class="signClass(m.before)">{{ m.before }}</span>
             → <span class="font-mono" :class="signClass(m.after)">{{ m.after }}</span>
             <span class="text-muted-foreground">({{ m.rule }})</span>
           </li>
         </ul>
+        <!-- 계산 순서 : ⑦ 산정 증감 → ⑧ 한도 적용(27년 제안) → ⑨ 인간미 더함(27년 기준). 1번 표 "26년 대비"는 ⑨ 뒤 값이다. -->
+        <p class="policy-note">
+          <strong>인간미는 한도 적용 후 더함</strong> : 한도는 ⑦ → ⑧ 산정 증감에만 적용 · 1번 표 「26년 대비」는 인간미 포함 값이라 한도를 넘을 수 있음
+        </p>
 
-        <!-- 접힌 제목이 결론을 먼저 말한다 : 산정 +3 이 아니라 확정(인간미 반영) 26년 대비 값. 값은 RAISE_CASES 에서 계산. -->
+        <!-- 접힌 제목은 섹션 주제(한도)의 사례로 부른다. 확정(인간미 반영) 결과는 본문 첫 줄 한 곳에만 적는다. 값은 RAISE_CASES 에서 계산. -->
         <details class="policy-details mt-3">
-          <summary>
-            확정 26년 대비 : {{ RAISE_SUMMARY.pairs }}
-            <span class="text-muted-foreground">(2026-12-05 확정 시점 · 산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명)</span>
-          </summary>
-          <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
+          <summary>사례 : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명 ({{ RAISE_SUMMARY.names }})</summary>
+          <!-- 확정 시점 값 출처 : CONFIRMED_FINAL_2027 (마이그레이션 p17 검증 블록). 남정곤 18 → 16, 정재욱 21 → 17. 인간미 사유는 적지 않고 반영 사실만 적는다. -->
           <p class="policy-note">
             <strong>27년 기준(2026-12-05 확정 시점)</strong> :
             <template v-for="(c, i) in RAISE_CASES" :key="c.name">{{ i > 0 ? ' · ' : '' }}{{ c.name }} <span class="font-mono">{{ c.final }}</span>
-              (인간미 <span class="font-mono">{{ fmtSignedInt(c.humanity) }}</span>, 26년 대비 <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span>)</template>
+              (인간미 <span class="font-mono">{{ fmtSignedInt(c.humanity) }}</span>, 26년 대비 <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span> {{ changeWord(c.change) }})</template>
             · 이후 수정분 포함 현재값은 1번 산정결과 표 기준
-          </p>
-          <!-- 확정 결과는 산정(인상)에 연말모임 인간미를 더한 값이라 인하로 바뀐 회원도 있다. 인간미 사유는 적지 않고 반영 사실만 적는다. -->
-          <p class="policy-note">
-            <strong>확정 방향</strong> : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상에 연말모임 인간미 반영 ·
-            <template v-for="(c, i) in RAISE_CASES" :key="c.name">{{ i > 0 ? ' · ' : '' }}{{ c.name }} <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span> {{ changeWord(c.change) }}</template>
           </p>
           <div class="policy-card mt-3">
             <h3 class="policy-card-title">산정(27년 제안) 근거 · 인간미 반영 전</h3>
@@ -819,7 +835,7 @@ function goBack(): void {
               </li>
             </ul>
             <p class="policy-note">
-              위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
+              위 인상폭은 산정(27년 제안) 기준 · 한도 적용 뒤 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
             </p>
           </div>
         </details>
@@ -1180,21 +1196,28 @@ function goBack(): void {
       padding-left: 0.375rem;
       padding-right: 0.375rem;
     }
-    /* 증감 한도 : 사유 문장이 세로로 쪼개지지 않게 좁은 화면에서만 사유 열을 넓힌다. */
+    /* 증감 한도 : 사유 문장이 세로로 쪼개지지 않게 좁은 화면에서만 사유 열을 넓힌다 (아래 열 폭 규칙과 같은 선택자 세기). */
     .policy-table.pp-limits col:nth-child(1) {
-      width: 28% !important;
+      width: 28%;
     }
     .policy-table.pp-limits col:nth-child(2) {
-      width: 17% !important;
+      width: 17%;
     }
     .policy-table.pp-limits col:nth-child(3) {
-      width: 55% !important;
+      width: 55%;
     }
   }
-  /* 열 폭을 colgroup 비율로 고정한다 (내용 길이에 따라 열이 쏠리지 않게). */
+  /* 열 폭을 colgroup 비율로 고정한다 (내용 길이에 따라 열이 쏠리지 않게). 폭은 인라인 style 대신 아래 클래스 한 곳에서 정한다. */
   .policy-table.pp-fixed {
     table-layout: fixed;
   }
+  .pp-w10 { width: 10%; }
+  .pp-w22 { width: 22%; }
+  .pp-w28 { width: 28%; }
+  .pp-w33 { width: 33%; }
+  .pp-w34 { width: 34%; }
+  .pp-w40 { width: 40%; }
+  .pp-w50 { width: 50%; }
   /* 숫자·짧은 코드 열은 가운데 정렬한다. 두세 줄로 접히는 문장 열(설명·의미·사유)은 pp-left 로 왼쪽에 둔다.
      행 아래 설명(colspan 행)은 왼쪽 그대로 둔다. */
   .policy-table.pp-center-all th,
@@ -1351,6 +1374,7 @@ function goBack(): void {
 
 /* 인쇄 : 접힌 참고 내용도 펼쳐 낸다. */
 @media print {
+  /* 종이는 흰색이다. 어두운 테마에서 인쇄해도 화면 바탕 토큰(--background)이 종이에 찍히지 않게 흰색을 고정한다(토큰 예외). */
   .policy-page {
     background: #fff;
   }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { cappedMembersOf } from '@/components/handicap/capped';
 
 // 핸디 산정결과 표·관리자 회원 화면의 상태 표시와 확인 단계를 정적으로 점검한다.
 const table = readFileSync('src/components/HandicapResultsTable.vue', 'utf-8');
@@ -8,6 +9,7 @@ const policy = readFileSync('src/pages/HandicapPolicy.vue', 'utf-8');
 const attend = readFileSync('src/components/AttendancePanel.vue', 'utf-8');
 const policyCss = readFileSync('src/components/handicap/policy.css', 'utf-8');
 const section = readFileSync('src/components/PolicySection.vue', 'utf-8');
+const confirmed = readFileSync('src/components/handicap/confirmed2027.ts', 'utf-8');
 
 describe('인간미 저장 확인', () => {
   it('확정 뒤 수정 : 확인 창이 확정값 변경과 1월 월간 핸디 미반영을 알린다', () => {
@@ -75,7 +77,7 @@ describe('핸디 정책 F2 보강', () => {
   });
   it('인쇄 직전 details 를 펼치고, 수치는 상수에서 파생하며, 단계 목록은 의미를 유지한다', () => {
     expect(policy).toContain("addEventListener('beforeprint', openAllDetails)");
-    expect(policy).toContain('CAPPED_MEMBERS.length');
+    expect(policy).toContain('cappedList.length');
     expect(policy).toMatch(/<ol[^>]*role="list"/);
   });
 });
@@ -276,8 +278,8 @@ describe('핸디 정책 re8 보강', () => {
     // WHS 보조 줄 값은 부호색 없이 본문 잉크 600 (re11 P2).
     expect(policy).toMatch(/\.pw-cap-val \{\s+color: var\(--foreground\);\s+font-weight: 600;/);
   });
-  it('한도 적용자 목록은 "증감" 라벨·부호 색·적용 한도를 함께 보인다', () => {
-    expect(policy).toMatch(/증감 <span class="font-mono" :class="signClass\(m\.before\)">/);
+  it('한도 적용자 목록은 "산정 증감" 라벨·부호 색·적용 한도를 함께 보인다', () => {
+    expect(policy).toMatch(/산정 증감 <span class="font-mono" :class="signClass\(m\.before\)">/);
     expect(policy).toContain(':class="signClass(m.after)"');
     expect(policy).toContain("rule: '표본 부족 ±1타'");
     expect(policy).toContain('({{ m.rule }})');
@@ -299,8 +301,8 @@ describe('핸디 정책 re8 보강', () => {
     expect(step).toContain('{{ props.no }}<span class="sr-only"> 산식 {{ props.step }}단계 설명으로 이동</span>');
     expect(step).not.toContain('<span aria-hidden="true">{{ props.no }}</span>');
   });
-  it('문구 : 확정 여부를 밝힌 접힌 제목, 퍼센트 한 형식, "병기" 대신 쉬운 말', () => {
-    expect(policy).toContain('확정 26년 대비 : {{ RAISE_SUMMARY.pairs }}');
+  it('문구 : 6번 접힌 제목은 한도 사례(re14), 퍼센트 한 형식, "병기" 대신 쉬운 말', () => {
+    expect(policy).toContain('<summary>사례 : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상');
     expect(policy).not.toMatch(/위 60% /);
     expect(table).toContain('subtitle="27년 기준핸디 산정 근거 · 번호 누르면 산식 설명"');
   });
@@ -404,27 +406,24 @@ describe('핸디 정책 re11 P2·P3', () => {
     expect(whs).toContain('증감 표의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시');
     expect(whs).not.toContain('색은 부호 보조');
   });
-  it('6번 사례 값은 확정 시점 인간미 상수와 WHS_ROWS 에서 계산하고, 본문에 숫자를 박지 않는다', () => {
-    expect(policy).toContain('const CONFIRMED_HUMANITY_2026_12_05: Record<string, number> = { 남정곤: -2, 정재욱: -4 };');
-    expect(policy).toMatch(/const final = w\.std2027 \+ humanity;/);
+  it('6번 사례 값은 확정 시점 27년 기준(공용 스냅샷)과 WHS_ROWS 에서 계산하고, 본문에 숫자를 박지 않는다', () => {
+    expect(policy).not.toContain('CONFIRMED_HUMANITY_2026_12_05');
+    expect(policy).toMatch(/humanity: final - w\.std2027, final, change: final - w\.std2026/);
     expect(policy).not.toContain('남정곤 16 (인간미');
     expect(policy).not.toContain('정재욱 17 (인간미');
     expect(sec6).toMatch(/<template v-for="\(c, i\) in RAISE_CASES"/);
   });
-  it('확정 시점 인간미 상수는 p17 마이그레이션 27년 기준과 맞는다 (27년 제안 + 인간미)', () => {
+  it('6번 사례의 확정 시점 인간미(확정값 − 27년 제안)는 남정곤 −2 · 정재욱 −4 (p17 마이그레이션과 같음)', () => {
     const sql = readFileSync('supabase/migrations/20261206000200_p17_handicap_humanity_range5.sql', 'utf-8');
     const rows: Record<string, number> = { 남정곤: 18, 정재욱: 21 };
     const hum: Record<string, number> = { 남정곤: -2, 정재욱: -4 };
     for (const name of Object.keys(rows)) {
-      expect(policy).toContain(`{ name: '${name}', index: `);
       expect(policy).toMatch(new RegExp(`name: '${name}', index: [\\d.]+, std2026: \\d+, std2027: ${rows[name]} \\}`));
+      expect(confirmed).toMatch(new RegExp(`${name}: ${rows[name]! + hum[name]!}[,\\s]`));
       expect(sql).toContain(`('${name}', ${rows[name]! + hum[name]!})`);
     }
   });
-  it('6번 접힌 제목은 결론(확정 26년 대비) 먼저, 산정상 인상 설명은 괄호 보조', () => {
-    expect(sec6).toMatch(/<summary>\s*확정 26년 대비 : \{\{ RAISE_SUMMARY\.pairs \}\}\s*<span class="text-muted-foreground">\(2026-12-05 확정 시점 · 산정상 \{\{ RAISE_SUMMARY\.proposals \}\}타 인상 \{\{ RAISE_CASES\.length \}\}명 설명\)<\/span>/);
-    expect(policy).not.toContain('<summary>산정상 3타 인상 2명');
-    // 본문 첫 줄이 확정값
+  it('6번 본문 첫 줄이 확정 시점 값 (접힌 제목은 re14 에서 한도 사례로 바뀜)', () => {
     const body = sec6.slice(sec6.indexOf('</summary>'));
     expect(body.indexOf('27년 기준(2026-12-05 확정 시점)')).toBeLessThan(body.indexOf('핸디 인상은 불이익이 아니라 혜택'));
   });
@@ -462,26 +461,25 @@ describe('핸디 정책 re12 P2·P3', () => {
     expect(table).toMatch(/\.pp-sm-cap \{[^}]*white-space: normal;[^}]*\}/);
     expect(table).toMatch(/\.pp-sm-cap-base,\s+\.pp-sm-cap-val \{\s+white-space: nowrap;/);
   });
-  it('6번 : 확정 방향(인상·인하)을 데이터로 적고, 인상 근거는 "산정 근거 · 인간미 반영 전" 묶음 안에 둔다', () => {
-    expect(sec6).toContain('<strong>확정 방향</strong> : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상에 연말모임 인간미 반영');
+  it('6번 : 확정 줄에 방향(인상·인하)을 데이터로 적고, 인상 근거는 "산정 근거 · 인간미 반영 전" 묶음 안에 둔다', () => {
     expect(sec6).toContain('{{ changeWord(c.change) }}');
     expect(policy).toMatch(/function changeWord\(v: number\): string \{\s+return v > 0 \? '인상' : v < 0 \? '인하' : '유지';/);
     const group = sec6.slice(sec6.indexOf('산정(27년 제안) 근거 · 인간미 반영 전</h3>'));
-    expect(sec6.indexOf('<strong>확정 방향</strong>')).toBeLessThan(sec6.indexOf('산정(27년 제안) 근거 · 인간미 반영 전</h3>'));
+    expect(sec6.indexOf('{{ changeWord(c.change) }}')).toBeLessThan(sec6.indexOf('산정(27년 제안) 근거 · 인간미 반영 전</h3>'));
     expect(group).toContain('핸디 인상은 불이익이 아니라 혜택');
     expect(group).toContain('두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태');
     // 인간미 사유는 만들어 내지 않는다
-    const raise = sec6.slice(sec6.indexOf('{{ RAISE_SUMMARY.pairs }}'));
+    const raise = sec6.slice(sec6.indexOf('<summary>사례'));
     expect(raise.replace(/<!--[\s\S]*?-->/g, '')).not.toMatch(/사유/);
   });
   it('확정 후 수정 : 인간미 수정 시각·수정자를 읽고, 확정 시점 값(p17 검증 블록)과 비교해 판정한다', () => {
     expect(table).toContain("const HUM_COLUMNS = 'member_id, adj, updated_at, updated_by';");
     expect(table.match(/from\('handicap_humanity'\)\.select\(HUM_COLUMNS\)/g)?.length).toBe(2);
-    expect(table).toContain("const CONFIRMED_ON = '2026-12-05';");
+    expect(confirmed).toContain("export const CONFIRMED_ON = '2026-12-05';");
     expect(table).toMatch(/if \(updatedBy == null \|\| typeof updatedAt !== 'string'\) return null;/);
     expect(table).toMatch(/return day > CONFIRMED_ON \? day : null;/);
     const sql = readFileSync('supabase/migrations/20261206000200_p17_handicap_humanity_range5.sql', 'utf-8');
-    const block = table.slice(table.indexOf('const CONFIRMED_FINAL_2027'), table.indexOf('};', table.indexOf('const CONFIRMED_FINAL_2027')));
+    const block = confirmed.slice(confirmed.indexOf('const CONFIRMED_FINAL_2027'), confirmed.indexOf('};', confirmed.indexOf('const CONFIRMED_FINAL_2027')));
     const pairs = [...block.matchAll(/([가-힣]+): (\d+)/g)];
     expect(pairs.length).toBe(15);
     for (const [, name, v] of pairs) expect(sql).toMatch(new RegExp(`\\('${name}',\\s+${v}\\)`));
@@ -490,7 +488,7 @@ describe('핸디 정책 re12 P2·P3', () => {
     expect(table).toContain('<span v-if="confirmEditOf(r)" class="policy-flag pp-flag-edited">확정 후 수정</span>');
     expect(table).toContain('<span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨');
     expect(table).toContain("confirmEditOf(selected) ? '27년 기준 (확정 후 수정)' : '27년 기준 (확정)'");
-    expect(table).toContain('· 1월 월간 핸디 자동 변경 안 됨</template></template>');
+    expect(table).toContain('· 1월 월간 핸디 자동 변경 안 됨</template>');
     expect(table).toContain('edited: confirmEditOf(r),');
     expect(table).toMatch(/\.pp-flag-edited \{\s+border-color: var\(--humanity\);\s+color: var\(--humanity\);/);
     expect(table).toMatch(/watch\(confirmEdits, \(v\) => emit\('confirm-edits', v\), \{ immediate: true \}\);/);
@@ -532,5 +530,74 @@ describe('핸디 정책 re13 P2·P3', () => {
     expect(policy).toContain('<span class="block text-muted-foreground">1월 월간 핸디 자동 변경 안 됨 · 1번 표에 「확정 후 수정」 표시</span>');
     expect(policy).toContain('<small class="pw-only">계수 {{ e.coef }}</small>');
     expect(policyCss).toContain('font-size: var(--text-base, 1rem);');
+  });
+});
+
+describe('핸디 정책 re14 P2·P3', () => {
+  const sec6 = policy.slice(policy.indexOf('id="sec-limits"'), policy.indexOf('id="sec-course"'));
+  const step = readFileSync('src/components/handicap/HandicapDetailStep.vue', 'utf-8');
+  it('"증감" 두 뜻 분리 : 표 열은 "26년 대비", 6번·상세 ⑦⑧·인쇄 표는 "산정 증감"', () => {
+    expect(table).toContain("{ key: 'final_change', label: '26년 대비', cls: 'num pp-hide-sm' },");
+    expect(table).not.toContain("label: '증감'");
+    expect(table).toContain('<li><strong>26년 대비</strong> : 27년 기준 − 26년 기준 (인간미 포함)');
+    expect(table).toContain('label="산정 증감 (한도 적용 전)"');
+    expect(table).toContain('한도 적용 후 산정 증감 <span');
+    expect(table).toContain('<th scope="col">⑦ 한도 적용 전 산정 증감</th>');
+    expect(table).toContain('<th scope="col">⑧ 한도 적용 후 산정 증감</th>');
+  });
+  it('인간미는 ⑧ 한도 적용 뒤 더한다 : 계산 순서(27년 기준 = std_hc + 인간미)와 6번·범례 문장이 같다', () => {
+    expect(table).toMatch(/function finalOf\(r: Row\): number \{\s+return r\.std_hc \+ \(humanityOf\(r\) \?\? 0\);/);
+    expect(sec6).toContain('<strong>인간미는 한도 적용 후 더함</strong> : 한도는 ⑦ → ⑧ 산정 증감에만 적용');
+    expect(table).toContain('인간미는 한도 적용 후 더해 26년 대비가 한도를 넘을 수 있음');
+  });
+  it('확정 시점 27년 기준은 한 모듈(confirmed2027.ts)에서 결과 표·정책 6번이 함께 읽는다', () => {
+    expect(table).toContain("import { CONFIRMED_FINAL_2027, CONFIRMED_ON } from '@/components/handicap/confirmed2027';");
+    expect(policy).toContain("import { CONFIRMED_FINAL_2027 } from '@/components/handicap/confirmed2027';");
+    expect(table).not.toMatch(/const CONFIRMED_(ON|FINAL_2027)\b/);
+    expect(policy).not.toMatch(/const CONFIRMED_(ON|FINAL_2027)\b/);
+  });
+  it('6번 한도 적용자 목록은 결과 표 DB capped 행을 쓰고, 정적 상수는 대체값으로만 남는다', () => {
+    expect(table).toMatch(/refreshFailed\.value = false;\s+emit\('capped-members', cappedMembersOf\(rows\.value\)\);/);
+    expect(policy).toContain('@capped-members="liveCapped = $event"');
+    expect(policy).toContain('const cappedList = computed<readonly CappedMember[]>(() => liveCapped.value ?? CAPPED_MEMBERS);');
+    expect(sec6).toContain('<li v-for="m in cappedList" :key="m.name">');
+    expect(sec6).not.toContain('v-for="m in CAPPED_MEMBERS"');
+  });
+  it('6번 사례 : 접힌 제목은 한도 사례, 확정 결과는 본문 한 줄, "확정 방향" 반복 줄 없음', () => {
+    expect(sec6).toContain('<summary>사례 : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명 ({{ RAISE_SUMMARY.names }})</summary>');
+    expect(sec6).not.toContain('확정 방향');
+    expect(sec6).not.toContain('RAISE_SUMMARY.pairs');
+    expect(sec6.match(/v-for="\(c, i\) in RAISE_CASES"/g)).toHaveLength(1);
+  });
+  it('박영진 시상 예시 건수·합계는 행에서 계산한다 (본문에 −1.125 를 박지 않는다)', () => {
+    expect(policy).toContain('<summary>예시 : 박영진 (시상 {{ AWARD_EXAMPLE.length }}건, 원점수 {{ AWARD_EXAMPLE_TOTAL }})</summary>');
+    expect(policy).toContain('{{ AWARD_EXAMPLE_TOTAL }}</td>');
+    expect(policy).not.toContain('<td class="num pp-down">−1.125</td>');
+  });
+  it('쉬운 P3 : 인간미 칸 낭독 이름 U+2212, 열 폭 클래스 일원화(!important·인라인 없음), 인쇄 흰색 사유, ⑨ 안내 왼쪽 줄, 확인 버튼 이름', () => {
+    expect(table).toContain('${fmtSignedInt(HUMANITY_MIN)} ~ ${fmtSignedInt(HUMANITY_MAX)} 정수');
+    expect(policy).not.toMatch(/<col style=/);
+    expect(policy).not.toContain('!important');
+    expect(policy).toMatch(/\.pp-w33 \{ width: 33%; \}/);
+    expect(policy).toMatch(/토큰 예외\)\. \*\/\s+\.policy-page \{\s+background: #fff;/);
+    expect(step).toContain('<dd v-if="$slots.note" class="hds-note"><slot name="note" /></dd>');
+    expect(table).toMatch(/<template v-if="!humBlocked && confirmEditOf\(selected\)" #note>확정 후 수정/);
+    expect(table).toContain("{{ saving ? '저장 중…' : '확정값 변경 저장' }}");
+  });
+  it('cappedMembersOf : DB 행에서 만든 목록이 정적 스냅샷(CAPPED_MEMBERS) 모양·순서와 같다', () => {
+    const list = cappedMembersOf([
+      { member_name: '이성남', raw_delta: 6.12, final_delta: 1, capped: true, low_sample: true },
+      { member_name: '정재욱', raw_delta: 3.89, final_delta: 3, capped: true, low_sample: false },
+      { member_name: '박영진', raw_delta: -1.51, final_delta: -1.51, capped: false, low_sample: false },
+      { member_name: '신승민', raw_delta: 2.2, final_delta: 1, capped: true, low_sample: true },
+      { member_name: '서종환', raw_delta: -2.4, final_delta: -2, capped: true, low_sample: false },
+    ]);
+    expect(list).toEqual([
+      { name: '서종환', before: '−2.40', after: '−2.00', rule: '연 인하 2타' },
+      { name: '정재욱', before: '+3.89', after: '+3.00', rule: '연 인상 3타' },
+      { name: '신승민', before: '+2.20', after: '+1.00', rule: '표본 부족 ±1타' },
+      { name: '이성남', before: '+6.12', after: '+1.00', rule: '표본 부족 ±1타' },
+    ]);
+    for (const m of list) expect(policy).toContain(`{ name: '${m.name}', before: '${m.before}', after: '${m.after}', rule: '${m.rule}' }`);
   });
 });

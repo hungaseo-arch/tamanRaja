@@ -13,6 +13,8 @@ import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Alert from '@/components/ui/Alert.vue';
 import HandicapDetailStep from '@/components/handicap/HandicapDetailStep.vue';
+import { CONFIRMED_FINAL_2027, CONFIRMED_ON } from '@/components/handicap/confirmed2027';
+import { cappedMembersOf, type CappedMember } from '@/components/handicap/capped';
 import { ArrowDown, ArrowUp, ChevronsUpDown, RefreshCw } from 'lucide-vue-next';
 import '@/components/handicap/policy.css';
 
@@ -65,15 +67,7 @@ const HUMANITY_MAX = 5;
 // ── 확정 후 수정 ─────────────────────────────────────────────────────────────
 // 27년 기준은 2026-12-05(토) 연말모임에서 확정돼 1월 월간 핸디로 옮겨졌다(p18). 그 뒤 관리자가 인간미를 고치면
 // 1월 월간 핸디는 자동으로 바뀌지 않으므로(알려진 과제) 회원 화면에도 "확정 후 수정"을 밝힌다.
-const CONFIRMED_ON = '2026-12-05';
-// 확정 시점 27년 기준. 출처 : 마이그레이션 p17(20261206000200) 검증 블록 15명.
-// p16·p17 은 확정 다음 날 마이그레이션으로 인간미를 넣어 updated_at 만으로는 확정 반영과 이후 수정을 가를 수 없다.
-// 그래서 이 목록에 있는 회원은 확정 시점 값과 비교하고, 없는 회원은 관리자 저장(updated_by 있음) 날짜로만 판정한다.
-const CONFIRMED_FINAL_2027: Readonly<Record<string, number>> = {
-  박영진: 9, 박재현: 9, 정인원: 10, 서종환: 10, 김재헌: 13,
-  유영보: 12, 장효익: 14, 고영춘: 16, 남정곤: 16, 조학영: 16,
-  정기혁: 17, 정재욱: 17, 손동현: 24, 신승민: 24, 이성남: 24,
-};
+// 확정일·확정 시점 값은 정책 6번 사례와 같은 출처(handicap/confirmed2027.ts)에서 읽는다.
 const KST_DATE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** 관리자 저장(updated_by 있음)이 확정일 뒤(KST)면 그 날짜, 아니면 null. */
 function editedOnOf(updatedAt: unknown, updatedBy: unknown): string | null {
@@ -114,6 +108,8 @@ const emit = defineEmits<{
   (e: 'save-bar-resize', height: number): void;
   /** 확정(2026-12-05) 뒤 인간미가 바뀐 회원 수와 가장 최근 수정 날짜. 정책 제목 아래 안내에 쓴다. */
   (e: 'confirm-edits', info: { count: number; latest: string | null }): void;
+  /** 한도 적용자(DB capped 행). 정책 6번 목록이 정적 스냅샷 대신 이 값을 써서 표와 같은 숫자를 보인다. 못 읽었으면 보내지 않는다. */
+  (e: 'capped-members', list: CappedMember[]): void;
 }>();
 
 const NUMERIC_KEYS = [
@@ -161,6 +157,7 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
       return out as unknown as Row;
     });
   refreshFailed.value = false;
+  emit('capped-members', cappedMembersOf(rows.value));
   return !hum.error;
 }
 onMounted(() => void load());
@@ -822,7 +819,8 @@ if (inject(matchedRouteKey, null)?.value) {
   });
 }
 
-// 열 단계 : 375px 4열(성명·27년 제안·인간미·27년 기준) → 640px 6열(+26년 기준·증감) → 1024px 9열.
+// 열 단계 : 375px 4열(성명·27년 제안·인간미·27년 기준) → 640px 6열(+26년 기준·26년 대비) → 1024px 9열.
+// '26년 대비'(인간미 포함 최종 변동)는 6번·상세 ⑦⑧ 의 '산정 증감'(한도 대상)과 다른 값이라 열 이름을 '증감'으로 두지 않는다.
 // 가로 스크롤 없이 폭 안에 들어가야 열 제목 sticky 가 main 기준으로 걸린다. 숨은 값은 성명을 눌러 상세 창에서 본다.
 const COLS: { key: SortKey; label: string; cls: string }[] = [
   { key: 'member_name', label: '성명', cls: 'pp-col-name' },
@@ -831,7 +829,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   { key: 'std_hc', label: '27년 제안', cls: 'num pp-col-proposal' },
   { key: 'humanity', label: '인간미', cls: 'num pp-col-hum' },
   { key: 'final', label: '27년 기준', cls: 'num pp-col-final' },
-  { key: 'final_change', label: '증감', cls: 'num pp-hide-sm' },
+  { key: 'final_change', label: '26년 대비', cls: 'num pp-hide-sm' },
   { key: 'w_avg', label: '가중평균 오버파', cls: 'num pp-hide-md' },
   { key: 'attend_rate', label: '26년 참석률', cls: 'num pp-hide-md' },
 ];
@@ -988,7 +986,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                     :id="`hum-${r.member_id}`"
                     size="cell"
                     :class="cn('mx-auto sm:pointer-coarse:h-11 w-12 sm:w-14 text-center font-bold', humClass(r), showInvalid(r) && 'bg-destructive/10')"
-                    :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX} 정수)`"
+                    :ariaLabel="`${r.member_name} 인간미 (${fmtSignedInt(HUMANITY_MIN)} ~ ${fmtSignedInt(HUMANITY_MAX)} 정수)`"
                     :ariaInvalid="showInvalid(r)"
                     :ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"
                     @keydown.enter.prevent="requestSave"
@@ -1089,9 +1087,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <!-- 표 읽는 법 : 배지는 해당 행이 보일 때 뜻이 생기므로 표 앞이 아니라 표 바로 아래에 둔다. -->
       <ul class="pp-legend pp-legend-after" aria-label="표 읽는 법">
         <li>인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>) · — : 미입력(0으로 계산)</li>
-        <li><strong>증감</strong> : 26년 기준 대비 27년 기준 변동 (인간미 포함) · 좁은 화면은 27년 기준 칸 아래 「26년 대비」로 표시</li>
+        <li><strong>26년 대비</strong> : 27년 기준 − 26년 기준 (인간미 포함) · 좁은 화면은 27년 기준 칸 아래 표시</li>
+        <li>한도(−2 ~ +3, 표본 부족 ±1)는 ⑦ → ⑧ 산정 증감에만 적용 · 인간미는 한도 적용 후 더해 26년 대비가 한도를 넘을 수 있음</li>
         <li class="pp-legend-flags">
-          <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감 한도 초과</span>
+          <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감(⑦)이 한도 초과</span>
           <span class="pp-legend-item"><span class="policy-flag pp-flag-low">표본 부족</span>가중 라운드 3.00 미만</span>
           <span class="pp-legend-item"><span class="policy-flag pp-flag-dormant">휴면</span>복귀 전 참고값</span>
           <span class="pp-legend-item"><span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨</span>
@@ -1116,8 +1115,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               <th scope="col">⑤ 시상보정</th>
               <th scope="col">⑥ 산출핸디</th>
               <th scope="col">⑦ 반영률</th>
-              <th scope="col">⑦ 한도 적용 전 증감</th>
-              <th scope="col">⑧ 한도 적용 후 증감</th>
+              <th scope="col">⑦ 한도 적용 전 산정 증감</th>
+              <th scope="col">⑧ 한도 적용 후 산정 증감</th>
               <th scope="col">비고</th>
             </tr>
           </thead>
@@ -1171,7 +1170,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <div class="flex justify-end gap-2 pt-1">
           <!-- 저장 줄 "취소"(수정 종료)와 뜻이 달라 버리기 창과 같은 "계속 수정"으로 부른다. -->
           <Button variant="outline" :disabled="saving" @click="confirmOpen = false">계속 수정</Button>
-          <Button :disabled="saving" @click="confirmSave">{{ saving ? '저장 중…' : '저장' }}</Button>
+          <!-- 주의 상자(확정값 변경)와 같은 말로 행동을 부른다. -->
+          <Button :disabled="saving" @click="confirmSave">{{ saving ? '저장 중…' : '확정값 변경 저장' }}</Button>
         </div>
       </div>
     </Dialog>
@@ -1223,7 +1223,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <HandicapDetailStep no="⑥" :step="6" label="산출핸디" :formula="formulaOf(6)" @jump="goFormulaStep">
           {{ fmt(selected.calc_hc) }}
         </HandicapDetailStep>
-        <HandicapDetailStep no="⑦" :step="7" label="증감 (한도 적용 전)" :formula="formulaOf(7)" @jump="goFormulaStep">
+        <HandicapDetailStep no="⑦" :step="7" label="산정 증감 (한도 적용 전)" :formula="formulaOf(7)" @jump="goFormulaStep">
           <span :class="deltaClass(selected.raw_delta)">{{ fmtSigned2(selected.raw_delta) }}</span>
           <template #sub>
             26년 기준 {{ selected.prev_std_hc ?? '—' }} · 참석률 {{ fmtPct(selected.attend_rate) }} → 반영률
@@ -1233,7 +1233,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <HandicapDetailStep no="⑧" :step="8" label="27년 제안" :formula="formulaOf(8)" @jump="goFormulaStep">
           {{ selected.std_hc }}
           <template #sub>
-            한도 적용 후 증감 <span :class="deltaClass(selected.final_delta)">{{ fmtSigned2(selected.final_delta) }}</span>
+            한도 적용 후 산정 증감 <span :class="deltaClass(selected.final_delta)">{{ fmtSigned2(selected.final_delta) }}</span>
             <!-- 표본 부족 회원은 연 한도(−2 ~ +3)가 아니라 ±1 한도를 받는다 (6번 섹션 표와 같은 규칙). -->
             <span v-if="selected.capped" class="pp-up"> · {{ selected.low_sample ? '표본 부족 ±1 한도 적용' : '한도 적용' }}</span>
             <span v-else-if="selected.low_sample" class="pp-flag-low-text"> · 표본 부족 ±1 한도 이내</span>
@@ -1244,9 +1244,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <HandicapDetailStep no="⑨" :step="9" :label="humBlocked ? '27년 기준 (표시 중지)' : editing ? '27년 기준 (입력 중)' : confirmEditOf(selected) ? '27년 기준 (확정 후 수정)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
           <span class="pp-std">{{ fmtFinal(selected) }}</span>
           <template v-if="humBlocked" #sub>인간미 조회 실패 · 27년 제안 {{ selected.std_hc }} 에 인간미 미반영</template>
-          <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span><template v-if="confirmEditOf(selected)">
-            · 확정 후 수정<template v-if="confirmEditOf(selected)?.on"> {{ confirmEditOf(selected)?.on }}</template><template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template>
-            · 1월 월간 핸디 자동 변경 안 됨</template></template>
+          <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
+          <!-- 확정 후 수정 안내는 여러 낱말이라 값 아래 오른쪽 정렬(sub)로 접지 않고 줄 전체 폭 왼쪽 정렬(note)로 둔다. -->
+          <template v-if="!humBlocked && confirmEditOf(selected)" #note>확정 후 수정<template v-if="confirmEditOf(selected)?.on"> {{ confirmEditOf(selected)?.on }}</template><template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template>
+            · 1월 월간 핸디 자동 변경 안 됨</template>
         </HandicapDetailStep>
         <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
         <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
