@@ -8,6 +8,7 @@ import { consumeSessionEndReason, describeSessionEnd } from '@/lib/session';
 import Card from '@/components/ui/Card.vue';
 import CardContent from '@/components/ui/CardContent.vue';
 import LoginForm from '@/components/LoginForm.vue';
+import logoUrl from '@/assets/logo.svg';
 
 const router = useRouter();
 const route = useRoute();
@@ -36,7 +37,7 @@ function onSuccess(): void {
   <main class="flex flex-col items-center justify-center min-h-dvh px-4 py-10">
     <div class="w-full max-w-sm space-y-6">
       <div class="text-center space-y-2">
-        <span class="text-5xl" aria-hidden="true">🏌️</span>
+        <img :src="logoUrl" alt="" class="mx-auto h-20 w-20" width="80" height="80" />
         <h1 class="text-2xl font-bold text-foreground">따만라자 골프모임</h1>
         <p class="text-sm text-muted-foreground">로그인 후 기록 확인</p>
       </div>
