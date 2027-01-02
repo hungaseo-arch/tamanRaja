@@ -473,6 +473,11 @@ const dormantTried = ref(false);
 const dormantMonthError = computed(() =>
   MONTH_PATTERN.test(dormantMonth.value.trim()) ? null : 'YYYY-MM 형식으로 입력 (예: 2027-03)'
 );
+// 지난 달을 고르면 이미 치른 모임의 집계·랭킹에서도 빠진다. 형식이 맞을 때만 확인 전에 알린다.
+const dormantPastMonth = computed(() => {
+  const m = dormantMonth.value.trim();
+  return !dormantMonthError.value && m < currentYearMonth();
+});
 
 function openDormant(row: AdminMemberRow): void {
   dormantRow.value = row;
@@ -792,7 +797,9 @@ function menuItems(row: AdminMemberRow): DropdownMenuItem[] {
 
 // ── 줄 상세 ──────────────────────────────────────────────────────────────────
 // 좁은 화면에서는 가입·참석·마지막 로그인 열이 숨는다. 이름을 누르면 통째로 본다.
-const compact = useCompactTable('sm');
+// 7열·줄 버튼 4개가 태블릿 폭(640~1023px)에서 화면을 넘는다. 표는 main 기준 sticky 를 위해 스스로 스크롤하지 않으므로
+// lg 미만은 네 열 + '⋯' 배치(compact)를 쓴다. 숨는 열(hidden lg:table-cell)과 같은 분기점.
+const compact = useCompactTable('lg');
 const detailRow = ref<AdminMemberRow | null>(null);
 const detailOpen = ref(false);
 
@@ -883,11 +890,9 @@ watch(compact, (isCompact) => {
         </AlertDescription>
       </Alert>
 
-      <!-- 넓은 화면: 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
-           태블릿 폭(640~1023px)에서 7열·줄 버튼 4개가 화면보다 넓으면 카드는 화면 폭(max-w-full)에서 멈추고
-           표 상자(Table scroll)가 가로 스크롤을 맡는다. 페이지 전체가 옆으로 밀리지 않는다.
-           좁은 화면(compact): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
-      <Card :class="compact ? 'w-full' : 'w-min min-w-full max-w-full'">
+      <!-- 넓은 화면(lg 이상): 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
+           lg 미만(compact, 태블릿 포함): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
+      <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
             :loading="showSkeleton"
@@ -931,9 +936,9 @@ watch(compact, (isCompact) => {
                     <TableHead class="font-bold text-foreground whitespace-nowrap">이름</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">등급</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">상태</TableHead>
-                    <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">가입</TableHead>
-                    <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">참석 횟수</TableHead>
-                    <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">마지막 로그인</TableHead>
+                    <TableHead class="font-bold text-center whitespace-nowrap hidden lg:table-cell">가입</TableHead>
+                    <TableHead class="font-bold text-center whitespace-nowrap hidden lg:table-cell">참석 횟수</TableHead>
+                    <TableHead class="font-bold text-center whitespace-nowrap hidden lg:table-cell">마지막 로그인</TableHead>
                     <TableHead class="font-bold text-right whitespace-nowrap">관리</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -966,13 +971,13 @@ watch(compact, (isCompact) => {
                       </span>
                       <span v-else class="whitespace-nowrap">{{ statusLabel(row) }}</span>
                     </TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
+                    <TableCell class="text-center font-mono whitespace-nowrap hidden lg:table-cell">
                       {{ row.enrollment_year ?? DASH }}
                     </TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
+                    <TableCell class="text-center font-mono whitespace-nowrap hidden lg:table-cell">
                       {{ row.attended_count }}
                     </TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell text-muted-foreground">
+                    <TableCell class="text-center font-mono whitespace-nowrap hidden lg:table-cell text-muted-foreground">
                       {{ formatLastLogin(row.last_login_at) }}
                     </TableCell>
                     <TableCell class="text-right whitespace-nowrap">
@@ -1217,12 +1222,15 @@ watch(compact, (isCompact) => {
               type="month"
               placeholder="YYYY-MM"
               :ariaInvalid="dormantTried && !!dormantMonthError"
-              ariaDescribedby="dormant-month-hint"
+              :ariaDescribedby="dormantPastMonth ? 'dormant-month-hint dormant-month-past' : 'dormant-month-hint'"
             />
             <p
               id="dormant-month-hint"
               :class="dormantTried && dormantMonthError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'"
             >{{ dormantTried && dormantMonthError ? dormantMonthError : '이 달 모임부터 제외 · 복귀 처리로 언제든 해제' }}</p>
+            <p v-if="dormantPastMonth" id="dormant-month-past" class="text-sm text-warning-text">
+              지난 달 선택 · 이미 치른 {{ dormantMonth.trim() }} 이후 모임의 집계·랭킹에서도 빠짐
+            </p>
           </div>
           <Alert v-if="dormantError" variant="destructive">
             <AlertCircle class="h-4 w-4" aria-hidden="true" />

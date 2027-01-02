@@ -229,6 +229,8 @@ onMounted(() => void load());
  */
 const resultAnnounce = computed(() => {
   if (loading.value || error.value) return '';
+  // 재조회 실패 뒤에는 표가 이전 조건 결과다. 새 필터 이름에 직전 건수를 붙여 읽지 않고 실패를 알린다.
+  if (refreshError.value && rows.value.length > 0) return `${refreshError.value} · 표는 이전 조건 결과`;
   const member = memberOptions.value.find((o) => String(o.value) === memberFilter.value)?.label ?? '전체 회원';
   const period = PERIODS.find((o) => o.value === periodFilter.value)?.label ?? '';
   const kind = eventOptions.find((o) => o.value === eventFilter.value)?.label ?? '';

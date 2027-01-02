@@ -622,7 +622,22 @@ describe('16차 P2 : 관리 화면 새로고침 버튼·태블릿 회원 표', (
       expect(src).toContain('@click="!loading && load()"');
     }
   });
-  it('넓은 화면 회원 카드는 화면 폭에서 멈춘다', () => {
-    expect(read('pages/AdminMembers.vue')).toContain("'w-min min-w-full max-w-full'");
+  it('태블릿 폭(lg 미만)은 회원 표를 네 열 + ⋯ 배치로 바꾼다(표는 스스로 스크롤하지 않음)', () => {
+    const src = read('pages/AdminMembers.vue');
+    expect(src).toContain("const compact = useCompactTable('lg');");
+    expect(src).not.toContain('hidden sm:table-cell');
+    expect(src.match(/hidden lg:table-cell[" ]/g)?.length).toBe(6);
+    expect(read('composables/useCompactTable.ts')).toContain('lg: 1024');
+  });
+});
+
+describe('17차 셸 정리', () => {
+  it('휴면 시작 달이 지난 달이면 경고 문구를 입력칸 설명에 묶는다', () => {
+    const members = read('pages/AdminMembers.vue');
+    expect(members).toContain('id="dormant-month-past"');
+    expect(members).toContain("dormantPastMonth ? 'dormant-month-hint dormant-month-past' : 'dormant-month-hint'");
+  });
+  it('로그 재조회 실패 시 이전 결과를 표가 보이고 있다고 알림', () => {
+    expect(read('pages/AdminLogs.vue')).toContain('· 표는 이전 조건 결과');
   });
 });

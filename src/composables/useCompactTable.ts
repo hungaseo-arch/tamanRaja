@@ -2,7 +2,7 @@ import { useMediaQuery } from '@vueuse/core';
 import type { Ref } from 'vue';
 
 /** Tailwind 기본 분기점 — 이 폭부터 그 단계의 열이 드러난다. */
-const MIN_WIDTH = { sm: 640, md: 768 } as const;
+const MIN_WIDTH = { sm: 640, md: 768, lg: 1024 } as const;
 
 /**
  * 표가 열을 숨기고 있는 좁은 화면인지.
