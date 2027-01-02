@@ -1,6 +1,0 @@
-import{n as l}from"./index-Cu2kVA2b.js";/**
- * @license lucide-vue-next v0.462.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const m=l("ChevronRightIcon",[["path",{d:"m9 18 6-6-6-6",key:"mthhwq"}]]),h="avg_score",v={avg_score:"평균 스코어",avg_net_score:"평균 Net"};function _(e){return e!==null&&Number.isFinite(e)?e:null}function d(e,o){return _(o==="avg_score"?e.avg_score:e.avg_net_score)}function f(e){const o=e==="avg_score"?"avg_net_score":"avg_score";return(i,s)=>{for(const n of[e,o]){const t=d(i,n),r=d(s,n);if(!(t===null&&r===null)){if(t===null)return 1;if(r===null)return-1;if(t!==r)return t-r}}return 0}}function S(e){return Math.ceil(e/2)}function R(e,o,i){const s=new Set;for(const n of i)n.attended&&n.score!==null&&n.score>0&&s.add(n.meeting_id);return o.filter(n=>n.year_month.startsWith(e)&&s.has(n.id)).length}function p(e,o,i){const s=f(i),n=e.filter(c=>c.attended_count>=o).sort(s),t=new Map,r=new Set;return n.forEach((c,u)=>{const a=n[u-1];a&&s(a,c)===0?(t.set(String(c.member_id),t.get(String(a.member_id))),r.add(String(c.member_id)),r.add(String(a.member_id))):t.set(String(c.member_id),u+1)}),{ordered:n,ranks:t,tied:r}}export{m as C,h as D,v as R,p as a,R as c,_ as f,S as m};
