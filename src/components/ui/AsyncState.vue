@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
+import { errorCause } from '@/lib/errors';
 
 // 불러오는 중 / 실패 / 내용 없음 을 한 곳에서 같은 모양으로 그린다.
 // 화면마다 제각각 문구를 두면 어떤 화면은 아무 말도 없이 비어 보인다.
@@ -62,8 +63,9 @@ const emit = defineEmits<{ retry: [] }>();
       {{ props.label ? `${props.label} 불러오기 실패` : '불러오기 실패' }}
     </p>
     <!-- 원인을 감추지 않는다. "오류가 발생했습니다"만 보면 기다려야 할지
-         새로고침해야 할지 판단할 수가 없다. -->
-    <p class="text-sm text-destructive wrap-break-word max-w-md">{{ props.error }}</p>
+         새로고침해야 할지 판단할 수가 없다. 제목이 이미 "불러오기 실패"라고 말하므로
+         오류 문구 앞의 같은 접두는 떼고 원인·조치만 남긴다(errorCause). -->
+    <p class="text-sm text-destructive wrap-break-word max-w-md">{{ errorCause(props.error) }}</p>
     <Button variant="outline" size="sm" class="gap-1.5" @click="emit('retry')">
       <RefreshCw class="w-4 h-4" aria-hidden="true" />
       다시 시도

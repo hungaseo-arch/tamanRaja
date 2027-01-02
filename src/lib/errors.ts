@@ -24,6 +24,16 @@ function messageOf(err: unknown): string {
  * 기다려야 할지 다시 눌러야 할지 알 수가 없다. 연결 문제로 보이면 우리말
  * 안내로 바꾸고, 그 외에는 서버가 준 메시지를 감추지 않고 그대로 전한다.
  */
+/**
+ * 조회 RPC 가 직접 내는 한국어 거절 문장 → 앱 문구. 서버 문장은
+ * supabase/migrations 의 raise exception 그대로이며, 실제 문장으로 테스트를 고정했다(errors.test.ts).
+ * 저장 RPC 문장은 monthly/saveErrors.ts 가 맡는다.
+ */
+export const READ_ERROR_RULES: { pattern: RegExp; text: string }[] = [
+  { pattern: /관리자만 (?:조회|사용)할 수 있습니다/, text: '관리자 전용 · 관리자 계정으로 다시 로그인 후 시도' },
+  { pattern: /연도가 올바르지 않습니다/, text: '연도 값 오류 · 새로고침 후 다시 시도' },
+];
+
 export function describeError(err: unknown, fallback = '오류 발생'): string {
   const raw = messageOf(err);
   if (/failed to fetch|load failed|networkerror|network request failed/i.test(raw)) {
@@ -35,8 +45,24 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
   if (/jwt|permission denied|not authorized|unauthorized|401|403/i.test(raw)) {
     return `${fallback} · 접근 권한 없음 · 다시 로그인 후 시도`;
   }
-  // 서버 함수가 직접 내는 안내는 한국어다. 그 밖의 원문(영문 DB·라이브러리 오류)은
-  // 회원이 할 수 있는 일을 알려 주지 못하므로 화면에 그대로 내지 않는다.
+  // 조회 화면에 나가는 서버 문장(존댓말 완결문)은 앱 문구 규칙(개조식 + 다음 행동)으로 바꾼다.
+  for (const rule of READ_ERROR_RULES) {
+    if (rule.pattern.test(raw)) return rule.text;
+  }
+  // 그 밖의 한국어 서버 안내는 원문 그대로 둔다. 저장 거절 사유는 부르는 쪽
+  // (monthly/saveErrors.ts)이 이 원문을 규칙으로 다시 바꾸므로 여기서 손대면 안 된다.
+  // 영문 DB·라이브러리 원문은 회원이 할 수 있는 일을 알려 주지 못하므로 내지 않는다.
   if (raw && /[가-힣]/.test(raw)) return raw;
   return raw ? `${fallback} · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의` : fallback;
+}
+
+/**
+ * 제목이 이미 "○○ 불러오기 실패"라고 말하는 자리(AsyncState·순위 카드)에 붙일 원인 줄.
+ * describeError 결과 앞의 fallback 접두("○○ 불러오기 실패 · ", "○○ 못했음 · ")를 떼고 원인·조치만 남긴다. 원인이 따로
+ * 없으면(접두만 있던 경우) 할 일만 알린다.
+ */
+export function errorCause(text: string): string {
+  const head = text.split(' · ')[0] ?? '';
+  const rest = /(불러오기 실패|못했음)$/.test(head.trim()) ? text.slice(head.length).replace(/^\s*·\s*/, '') : text;
+  return rest.trim() || '잠시 후 다시 시도';
 }

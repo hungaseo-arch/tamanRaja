@@ -216,15 +216,8 @@ describe('마감 P3 (re5)', () => {
   it('나의 기록 순위 실패 : 제목은 "순위 불러오기 실패"만, 보조 줄은 원인만 (실패·재시도 반복 없음)', () => {
     expect(vue).toContain('<p class="m-0 text-sm text-destructive">순위 불러오기 실패</p>');
     expect(vue).not.toContain('순위 불러오기 실패 · 잠시 후 다시 시도');
-    expect(vue).toMatch(/message: rankErrorCause\(error\)/);
-    // 접두를 떼는 규칙을 그대로 돌려 본다
-    const re = /^연간 랭킹 불러오기 실패(?:\s*·\s*)?/;
-    const cause = (m: string) => m.replace(re, '').trim() || '잠시 후 다시 시도';
-    expect(cause('연간 랭킹 불러오기 실패 · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의'))
-      .toBe('서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의');
-    expect(cause('서버 연결 실패 · 네트워크 상태 확인 후 다시 시도')).toBe('서버 연결 실패 · 네트워크 상태 확인 후 다시 시도');
-    expect(cause('연간 랭킹 불러오기 실패')).toBe('잠시 후 다시 시도');
-    expect(vue).toContain(String(re));
+    expect(vue).toMatch(/message: errorCause\(error\)/);
+    // 접두 떼기 규칙은 lib/errors.test.ts 의 errorCause 에서 실제 함수로 고정한다
   });
 
   it('CSV : 내보낼 줄이 없으면(받는 중·실패·0건) 버튼을 막고 이유를 aria-describedby 로 잇는다', () => {

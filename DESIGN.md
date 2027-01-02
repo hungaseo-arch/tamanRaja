@@ -192,6 +192,7 @@ components:
 ### Alerts
 - `ui/Alert.vue`. 기본 `role="status"`, 즉시 알려야 할 오류만 `role="alert"`
 - `variant="warning"`: `--warning-surface` 바탕 + `--warning-border` 테두리 + 본문색 글자(아이콘만 `--warning`). 다시 불러오기 필요 같은 주의 배너
+- 오류 문구: 실패 사유는 `lib/errors.ts` 의 `describeError` 한 곳에서 만든다. 서버가 내는 존댓말 완결문은 조회용 `READ_ERROR_RULES`·저장용 `monthly/saveErrors.ts` 규칙으로 개조식 + 다음 행동으로 바꾼다. 제목이 이미 "○○ 불러오기 실패"인 자리(AsyncState·순위 카드)는 `errorCause` 로 같은 접두를 떼고 원인·조치만 보인다
 
 ### Badges
 - 6px 모서리, 13px font-semibold, hover·focus 없음(누를 수 없는 표시). default/secondary/destructive/outline 변형

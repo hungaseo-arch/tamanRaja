@@ -20,6 +20,7 @@ import {
 } from '@/data';
 import type { YearlySummary } from '@/lib';
 import { cn } from '@/lib/utils';
+import { errorCause } from '@/lib/errors';
 import { RANK_STYLE, podiumCardClass } from '@/lib/rank';
 import {
   DEFAULT_RANK_BASIS,
@@ -183,7 +184,7 @@ const hideEmptyTable = computed(() => noGamesYet.value && summary.value.length =
 // 안내 상자의 오류 제목이 이미 "연간 랭킹 불러오기 실패"라서 보조 줄에는 원인·조치만 남긴다.
 watch(rankingPending, (p) => { if (!p) noGamesRetrying.value = false; });
 const noGamesErrorCause = computed(
-  () => (rankingError.value ?? '').replace(/^연간 랭킹 불러오기 실패(?:\s*·\s*)?/, '').trim() || '잠시 후 다시 시도'
+  () => errorCause(rankingError.value ?? '')
 );
 
 // 순위를 매기지 않는 해는 모두 한 구역(기준 미달 구분 없음)에 둔다.
