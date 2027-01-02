@@ -879,16 +879,19 @@ watch(compact, (isCompact) => {
       </div>
 
       <!-- 재조회 실패. 첫 로드 실패만 AsyncState 오류 화면이고, 표가 있으면 표를 남기고 여기 알린다. -->
-      <Alert v-if="refreshError && rows.length > 0" variant="destructive">
-        <AlertCircle class="h-4 w-4" aria-hidden="true" />
-        <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 직전 목록</p>
-          <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
-            <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
-            {{ loading ? '불러오는 중' : '다시 시도' }}
-          </Button>
-        </AlertDescription>
-      </Alert>
+      <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+      <div role="alert" aria-atomic="true" class="empty:sr-only">
+        <Alert v-if="refreshError && rows.length > 0" variant="destructive" role="none">
+          <AlertCircle class="h-4 w-4" aria-hidden="true" />
+          <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 직전 목록</p>
+            <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
+              <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
+              {{ loading ? '불러오는 중' : '다시 시도' }}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
 
       <!-- 넓은 화면(lg 이상): 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
            lg 미만(compact, 태블릿 포함): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
@@ -955,6 +958,7 @@ watch(compact, (isCompact) => {
                       <RowDetailButton
                         :label="row.name"
                         :enabled="compact"
+                        compact-below="lg"
                         @click="openDetail(row)"
                       ><span class="block max-w-[6em] truncate sm:max-w-none" :title="row.name">{{ row.name }}</span></RowDetailButton>
                     </TableCell>
@@ -1157,10 +1161,13 @@ watch(compact, (isCompact) => {
             <span class="text-muted-foreground"> · 본인에게 전달, 첫 로그인에서 새 PIN 설정</span>
           </p>
 
-          <Alert v-if="addError" variant="destructive">
-            <AlertCircle class="h-4 w-4" aria-hidden="true" />
-            <AlertDescription>{{ addError }}</AlertDescription>
-          </Alert>
+          <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+          <div role="alert" aria-atomic="true" class="empty:sr-only">
+            <Alert v-if="addError" variant="destructive" role="none">
+              <AlertCircle class="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>{{ addError }}</AlertDescription>
+            </Alert>
+          </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" :disabled="addSaving" @click="addOpen = false">취소</Button>
@@ -1182,10 +1189,13 @@ watch(compact, (isCompact) => {
           <p class="text-sm text-muted-foreground">
             {{ roleNext === 'admin' ? '관리자는 기록 입력과 회원 관리 권한 보유' : '관리 권한 즉시 회수' }}
           </p>
-          <Alert v-if="roleError" variant="destructive">
-            <AlertCircle class="h-4 w-4" aria-hidden="true" />
-            <AlertDescription>{{ roleError }}</AlertDescription>
-          </Alert>
+          <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+          <div role="alert" aria-atomic="true" class="empty:sr-only">
+            <Alert v-if="roleError" variant="destructive" role="none">
+              <AlertCircle class="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>{{ roleError }}</AlertDescription>
+            </Alert>
+          </div>
           <DialogFooter>
             <Button variant="outline" :disabled="roleSaving" @click="roleOpen = false">취소</Button>
             <!-- 해제는 권한 축소라 삭제·PIN 초기화와 같은 destructive 색, 버튼 이름도 동작명으로 -->
@@ -1232,10 +1242,13 @@ watch(compact, (isCompact) => {
               지난 달 선택 · 이미 치른 {{ dormantMonth.trim() }} 이후 모임의 집계·랭킹에서도 빠짐
             </p>
           </div>
-          <Alert v-if="dormantError" variant="destructive">
-            <AlertCircle class="h-4 w-4" aria-hidden="true" />
-            <AlertDescription>{{ dormantError }}</AlertDescription>
-          </Alert>
+          <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+          <div role="alert" aria-atomic="true" class="empty:sr-only">
+            <Alert v-if="dormantError" variant="destructive" role="none">
+              <AlertCircle class="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>{{ dormantError }}</AlertDescription>
+            </Alert>
+          </div>
 
           <DialogFooter>
             <Button type="button" variant="outline" :disabled="dormantSaving" @click="dormantOpen = false">취소</Button>
@@ -1257,10 +1270,13 @@ watch(compact, (isCompact) => {
           <p class="text-sm text-muted-foreground">
             새 임시 PIN은 한 번만 표시 · 본인에게 전달하면 첫 로그인에서 새 PIN 설정
           </p>
-          <Alert v-if="resetError" variant="destructive">
-            <AlertCircle class="h-4 w-4" aria-hidden="true" />
-            <AlertDescription>{{ resetError }}</AlertDescription>
-          </Alert>
+          <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+          <div role="alert" aria-atomic="true" class="empty:sr-only">
+            <Alert v-if="resetError" variant="destructive" role="none">
+              <AlertCircle class="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>{{ resetError }}</AlertDescription>
+            </Alert>
+          </div>
 
           <DialogFooter>
             <Button variant="outline" :disabled="resetSaving" @click="resetOpen = false">취소</Button>
@@ -1279,10 +1295,13 @@ watch(compact, (isCompact) => {
             <span class="font-medium">{{ deleteRow?.name }}</span> 회원 명단에서 완전히 삭제
             · 로그인 정보·접속 기록 함께 삭제 · 되돌리기 불가
           </p>
-          <Alert v-if="deleteError" variant="destructive">
-            <AlertCircle class="h-4 w-4" aria-hidden="true" />
-            <AlertDescription>{{ deleteError }}</AlertDescription>
-          </Alert>
+          <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+          <div role="alert" aria-atomic="true" class="empty:sr-only">
+            <Alert v-if="deleteError" variant="destructive" role="none">
+              <AlertCircle class="h-4 w-4" aria-hidden="true" />
+              <AlertDescription>{{ deleteError }}</AlertDescription>
+            </Alert>
+          </div>
 
           <DialogFooter>
             <Button variant="outline" :disabled="deleteSaving" @click="deleteOpen = false">취소</Button>

@@ -641,3 +641,20 @@ describe('17차 셸 정리', () => {
     expect(read('pages/AdminLogs.vue')).toContain('· 표는 이전 조건 결과');
   });
 });
+
+describe('18차 셸 정리 (2027-01-02)', () => {
+  const dropdown = read('components/ui/DropdownMenu.vue');
+  const detail = read('components/ui/RowDetailButton.vue');
+  it('관리 화면 오류 알림은 늘 있는 role=alert 틀 안에서 나타난다', () => {
+    const wrap = '<div role="alert" aria-atomic="true" class="empty:sr-only">';
+    expect(members.split(wrap).length - 1).toBe(6);
+    expect(logs.split(wrap).length - 1).toBe(1);
+    expect(members).not.toMatch(/<Alert v-if="[^"]+" variant="destructive">/);
+  });
+  it('터치 기기 sm 이상에서도 행 메뉴·상세 버튼 44px', () => {
+    expect(dropdown).toContain('sm:pointer-coarse:h-11 sm:pointer-coarse:w-11');
+    expect(detail).toContain("'lg:min-h-8'");
+    expect(members).toContain('compact-below="lg"');
+  });
+});
+

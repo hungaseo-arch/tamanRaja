@@ -7,7 +7,7 @@ import { computed } from 'vue';
  *
  * 터치 영역 : 상세를 켜는 분기점(compactBelow) 미만은 44px(min-h-11),
  * 그 이상은 32px. 표가 md 미만에서 상세를 켜면 compactBelow="md" 로 넘겨
- * 가로로 든 휴대폰(640~767px)에서도 44px 를 지킨다.
+ * 가로로 든 휴대폰(640~767px)에서도 44px 를 지킨다. 회원 관리처럼 lg 미만에서 켜면 "lg".
  *
  * 열이 모두 보이는 넓은 화면에서는 상세 창이 표와 같은 내용이라
  * enabled=false 로 넘겨 이름만 글자로 둔다 — 눌러도 아무 일이 없는
@@ -18,11 +18,13 @@ interface Props {
   /** 상세를 열 수 있는 화면인지. 아니면 글자만 남는다. */
   enabled?: boolean;
   /** 상세를 켜는 화면 분기점. 그 미만에서 44px 터치 영역. 기본 sm */
-  compactBelow?: 'sm' | 'md';
+  compactBelow?: 'sm' | 'md' | 'lg';
 }
 const props = withDefaults(defineProps<Props>(), { enabled: true, compactBelow: 'sm' });
 // Tailwind 가 읽도록 클래스 이름을 문자열 그대로 둔다
-const heightClass = computed(() => (props.compactBelow === 'md' ? 'md:min-h-8' : 'sm:min-h-8'));
+const heightClass = computed(() =>
+  props.compactBelow === 'lg' ? 'lg:min-h-8' : props.compactBelow === 'md' ? 'md:min-h-8' : 'sm:min-h-8',
+);
 </script>
 
 <template>

@@ -131,7 +131,7 @@ useEventListener(window, 'resize', () => follow());
     <Button
       variant="outline"
       :size="props.size"
-      class="w-11 px-0 sm:w-8"
+      class="w-11 px-0 sm:w-8 sm:pointer-coarse:h-11 sm:pointer-coarse:w-11"
       :disabled="props.disabled"
       aria-haspopup="menu"
       :aria-expanded="open"

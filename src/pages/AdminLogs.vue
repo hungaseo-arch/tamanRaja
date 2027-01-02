@@ -394,16 +394,19 @@ function openDetail(row: AuthEventRow): void {
 
       <!-- 재조회 실패. 첫 로드 실패만 AsyncState 오류 화면이고, 표가 있으면 표를 남기고 여기 알린다.
            필터를 바꾸다 실패하면 표는 새 조건이 아니라 이전 조건 결과라 그 사실을 적는다. -->
-      <Alert v-if="refreshError && rows.length > 0" variant="destructive">
-        <AlertCircle class="h-4 w-4" aria-hidden="true" />
-        <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 이전 조건 결과</p>
-          <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
-            <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
-            {{ loading ? '불러오는 중' : '다시 시도' }}
-          </Button>
-        </AlertDescription>
-      </Alert>
+      <!-- 늘 있는 알림 영역 : 오류가 생기는 순간 바로 읽히도록 틀을 먼저 둔다. 비어 있으면 sr-only 로 자리 차지 없음. -->
+      <div role="alert" aria-atomic="true" class="empty:sr-only">
+        <Alert v-if="refreshError && rows.length > 0" variant="destructive" role="none">
+          <AlertCircle class="h-4 w-4" aria-hidden="true" />
+          <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 이전 조건 결과</p>
+            <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
+              <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
+              {{ loading ? '불러오는 중' : '다시 시도' }}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
 
       <!-- 필터 결과 건수 낭독. AsyncState 의 빈·오류 화면에서도 남도록 카드 밖에 늘 둔다. -->
       <p class="sr-only" role="status" id="log-result-status">{{ resultAnnounce }}</p>
