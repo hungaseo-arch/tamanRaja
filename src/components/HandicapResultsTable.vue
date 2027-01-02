@@ -595,6 +595,16 @@ async function retryRefresh(): Promise<void> {
 const confirmOpen = ref(false);
 /** 변경 없이 Enter·저장을 누른 직후 저장 줄에 "바뀐 값 없음"을 보인다. 입력이 바뀌거나 수정을 다시 시작하면 거둔다. */
 const noChangeNotice = ref(false);
+/** 저장 줄 live 영역 문구. 행동이 필요한 상태만 읽고, 건수·기본 안내는 비워 입력 중 반복 낭독을 막는다. */
+const saveLiveMsg = computed(() => {
+  if (saving.value) return '저장 중…';
+  if (shownInvalidRows.value.length) {
+    return `인간미는 −5 ~ +5 사이 정수만 입력 가능 · 확인 필요 : ${shownInvalidRows.value.map((r) => r.member_name).join(' · ')}`;
+  }
+  if (saveError.value && changed.value.length) return `저장 실패 : ${saveError.value} · 입력값 ${changed.value.length}건 유지, 다시 저장 가능`;
+  if (noChangeNotice.value) return '바뀐 값 없음 · 인간미 칸 값을 바꾼 뒤 저장';
+  return '';
+});
 watch(draft, () => (noChangeNotice.value = false), { deep: true });
 function requestSave(): void {
   if (saving.value) return;
@@ -778,7 +788,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <Button
             variant="outline"
             size="bar"
-            class="gap-1.5 shrink-0"
+            class="gap-1.5 shrink-0 sm:pointer-coarse:h-11"
             :aria-disabled="humRetrying || undefined"
             @click="retryHumanity"
           >
@@ -797,7 +807,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <Button
             variant="outline"
             size="bar"
-            class="gap-1.5 shrink-0"
+            class="gap-1.5 shrink-0 sm:pointer-coarse:h-11"
             :aria-disabled="refreshRetrying || undefined"
             @click="retryRefresh"
           >
@@ -819,9 +829,9 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template v-if="selfSummary.dormant"> · 휴면 중 참고값</template>
         </p>
         <div class="pp-self-sum-actions">
-          <Button variant="outline" size="bar" @click="selectedId = selfSummary.id">산정 근거 보기</Button>
+          <Button variant="outline" size="bar" class="sm:pointer-coarse:h-11" @click="selectedId = selfSummary.id">산정 근거 보기</Button>
           <!-- 로그인 회원 본인 행 바로 가기. 본인 행이 표에 있을 때만 보인다. -->
-          <Button v-if="selfRow" variant="outline" size="bar" @click="goSelfRow">내 줄 보기</Button>
+          <Button v-if="selfRow" variant="outline" size="bar" class="sm:pointer-coarse:h-11" @click="goSelfRow">내 줄 보기</Button>
         </div>
       </div>
       <!-- 표 앞에는 핵심 한 줄만 둔다. 증감·배지 뜻은 표 아래 "표 읽는 법"에 있다. 관리자 버튼은 같은 줄 오른쪽 끝. -->
@@ -836,7 +846,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               :id="EDIT_BUTTON_ID"
               variant="outline"
               size="bar"
-              class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+              class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed sm:pointer-coarse:h-11"
               :aria-disabled="humBlocked || undefined"
               :aria-describedby="humBlocked ? HUM_ERROR_ID : undefined"
               @click="startEdit()"
@@ -963,13 +973,13 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
 
       <!-- 수정 중 하단 고정 저장 줄. 긴 표 아래쪽 회원을 고친 뒤에도 저장·취소가 엄지 닿는 곳에 남는다.
            main 이 스크롤을 맡고 섹션 상자는 overflow: clip 이라 sticky bottom-0 이 하단 탭 바로 위에 붙는다.
-           상태 문구는 항상 있는 polite 영역이고, 오류 칸의 aria-describedby 가 이 문구를 가리킨다. -->
+           상태 문구는 오류 칸·저장 버튼의 aria-describedby 가 가리키는 설명문이다. 칸 값이 바뀔 때마다 건수를 읽지 않도록
+           live 영역은 따로 두고, 행동이 필요한 상태(저장 중·형식 오류·저장 실패·바뀐 값 없음)만 읽는다. -->
       <div v-if="editing" ref="saveBarEl" class="pp-save-bar">
         <p
           :id="ERROR_ID"
           class="pp-save-msg"
           :class="(shownInvalidRows.length || saveError) && !saving ? 'text-destructive' : 'text-muted-foreground'"
-          aria-live="polite"
         >
           <template v-if="saving">저장 중…</template>
           <template v-else-if="shownInvalidRows.length">
@@ -983,12 +993,13 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template v-else-if="noChangeNotice">바뀐 값 없음 · 인간미 칸 값을 바꾼 뒤 저장</template>
           <template v-else>인간미 칸에 −5 ~ +5 정수 입력 · 비우면 지움</template>
         </p>
+        <p class="sr-only" role="status" aria-live="polite">{{ saveLiveMsg }}</p>
         <div class="pp-save-actions">
-          <Button variant="outline" size="bar" :disabled="saving" @click="cancelEdit">취소</Button>
+          <Button variant="outline" size="bar" class="sm:pointer-coarse:h-11" :disabled="saving" @click="cancelEdit">취소</Button>
           <!-- 바뀐 값이 없을 때는 disabled 대신 aria-disabled : 탭 순서에 남아 사유(저장 줄 문구)를 읽고, 누르면 "바뀐 값 없음"을 알린다. -->
           <Button
             size="bar"
-            class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+            class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed sm:pointer-coarse:h-11"
             :disabled="saving"
             :aria-disabled="(changed.length === 0 && !hasInvalid) || undefined"
             :aria-describedby="ERROR_ID"
@@ -1058,7 +1069,12 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     <Dialog v-model:open="confirmOpen" label="인간미 저장 확인" content-class="sm:max-w-sm" :busy="saving">
       <div class="space-y-3 px-1 pt-1">
         <h2 class="text-base font-bold m-0">인간미 {{ confirmItems.length }}건 저장</h2>
-        <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 확정 · 저장 후 서버 값으로 다시 표시</p>
+        <!-- 27년 기준은 2026-12-05 연말모임에서 확정돼 2027-01 월간 핸디로 이미 옮겨졌다(p18).
+             save_handicap_humanity 는 인간미만 바꾸고 월간 핸디는 다시 계산하지 않으므로, 확정값 변경이라는 점과 함께 알린다. -->
+        <p role="note" class="m-0 rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning">
+          <strong>확정값 변경</strong> : 2026-12-05 연말모임 확정 27년 기준 수정 · 이미 적용된 1월 월간 핸디는 자동 변경 안 됨
+        </p>
+        <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 변경 · 저장 후 서버 값으로 다시 표시</p>
         <ul class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm">
           <li v-for="it in confirmItems" :key="it.id" class="space-y-0.5 border-b border-border py-2">
             <div class="flex items-baseline justify-between gap-3">

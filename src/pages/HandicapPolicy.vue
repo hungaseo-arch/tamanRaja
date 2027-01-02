@@ -150,7 +150,7 @@ const WEIGHT_BANDS = [
 // 시상 가중치 (3-4절)
 const AWARDS = [
   { name: 'Winner', weight: '−0.50', meaning: '핸디 대비 호성적 → 핸디 인하' },
-  { name: 'Medalist', weight: '−0.25', meaning: 'Gross 최저타 → 실력 입증' },
+  { name: 'Medalist', weight: '−0.25', meaning: 'Gross 최저타 → 핸디 인하(소폭)' },
   { name: 'Host', weight: '+0.50', meaning: '최하위 → 핸디 인상' },
 ];
 
@@ -600,7 +600,7 @@ function goBack(): void {
           명부 미등재 모임은 분모에서 제외
         </p>
         <ul class="policy-list">
-          <li>기본 : 13명은 분모 12</li>
+          <li>기본 : 분모 12 (13명)</li>
           <li>예외 : 이성남 분모 3 (2026-04 휴면)</li>
           <li>예외 : 박재현 분모 11 (2026-06-06 모임 명부 미등재)</li>
         </ul>
@@ -711,8 +711,8 @@ function goBack(): void {
           </ul>
           <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
           <p class="policy-note">
-            위 인상폭은 산정(27년 제안) 기준 · 확정 때 인간미를 더한 <strong>27년 기준</strong> : 남정곤 16 (인간미 −2, 26년 대비 +1)
-            · 정재욱 17 (인간미 −4, 26년 대비 −1) · 회원별 확정값은 1번 산정결과 표 참조
+            위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 <strong>27년 기준</strong> : 남정곤 16 (인간미 −2, 26년 대비 +1)
+            · 정재욱 17 (인간미 −4, 26년 대비 −1) · 이후 수정분 포함 현재값은 1번 산정결과 표 기준
           </p>
         </details>
       </PolicySection>
@@ -842,11 +842,11 @@ function goBack(): void {
                 <td class="num">{{ w.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ w.std2026 }}
-                  <small class="pw-only" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</span></small>
                 </td>
                 <td class="num">
                   {{ w.std2027 }}
-                  <small class="pw-only" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</span></small>
                 </td>
                 <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</td>
                 <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</td>
@@ -858,11 +858,11 @@ function goBack(): void {
                 <td class="num">{{ WHS_AVG.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ WHS_AVG.std2026.toFixed(1) }}
-                  <small class="pw-only" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</span></small>
                 </td>
                 <td class="num">
                   {{ WHS_AVG.std2027.toFixed(1) }}
-                  <small class="pw-only" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</span></small>
                 </td>
                 <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</td>
                 <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</td>
@@ -1020,6 +1020,15 @@ function goBack(): void {
     font-weight: 400;
     line-height: 1.25;
     color: var(--muted-foreground);
+  }
+  /* WHS 표 보조 줄 : 숨은 차이 열의 비교 기준(Index − 기준핸디)을 값 앞에 붙인다. 결과 표 .pp-sm-cap 과 같은 구조로
+     기준은 흐린 400, 값은 부호색 600. 각자 한 덩어리로 줄바꿈한다. 기준 없는 ±값은 핸디 증감으로 읽힌다. */
+  .pw-cap-base,
+  .pw-cap-val {
+    white-space: nowrap;
+  }
+  .pw-cap-val {
+    font-weight: 600;
   }
   .pw-only-cell {
     display: table-cell;

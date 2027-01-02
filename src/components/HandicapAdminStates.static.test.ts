@@ -10,6 +10,16 @@ const policyCss = readFileSync('src/components/handicap/policy.css', 'utf-8');
 const section = readFileSync('src/components/PolicySection.vue', 'utf-8');
 
 describe('인간미 저장 확인', () => {
+  it('확정 뒤 수정 : 확인 창이 확정값 변경과 1월 월간 핸디 미반영을 알린다', () => {
+    const dlg = table.slice(table.indexOf('label="인간미 저장 확인"'), table.indexOf('label="인간미 변경 취소 확인"'));
+    expect(dlg).toMatch(/role="note"[^>]*border-warning-border[^>]*>\s*<strong>확정값 변경<\/strong> : 2026-12-05 연말모임 확정 27년 기준 수정 · 이미 적용된 1월 월간 핸디는 자동 변경 안 됨/);
+    expect(dlg).not.toContain('아래 값으로 27년 기준 확정');
+    expect(dlg).toContain('아래 값으로 27년 기준 변경');
+  });
+  it('정책 6번 인간미 결과 문장은 확정 시점 값이고 현재값은 표를 따른다', () => {
+    expect(policy).toContain('2026-12-05 확정 시점 인간미를 더한');
+    expect(policy).toContain('이후 수정분 포함 현재값은 1번 산정결과 표 기준');
+  });
   it('저장 버튼과 Enter 는 확인 창을 먼저 연다', () => {
     expect(table).toMatch(/@click="requestSave"/);
     expect(table).toMatch(/@keydown\.enter\.prevent="requestSave"/);
@@ -125,7 +135,7 @@ describe('핸디 정책 2027-01-01 재감사 보강', () => {
   });
   it('수정 중 저장·취소는 하단 고정 줄에 있고 오류 문구는 polite 로 칸과 연결된다', () => {
     expect(table).toMatch(/\.pp-save-bar \{\s+position: sticky;\s+bottom: 0;/);
-    expect(table).toMatch(/:id="ERROR_ID"[\s\S]*aria-live="polite"/);
+    expect(table).toMatch(/:id="ERROR_ID"[\s\S]*?<p class="sr-only" role="status" aria-live="polite">\{\{ saveLiveMsg \}\}<\/p>/);
     expect(table).not.toContain('role="alert"');
     expect(table).toContain(':ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"');
   });
@@ -350,5 +360,38 @@ describe('핸디 정책 re9 보강', () => {
 describe('이성남 안내 문장(re10 P2)', () => {
   it('산정 줄은 27로 산정까지 완결된 문장', () => {
     expect(policy).toContain('만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족');
+  });
+});
+
+describe('핸디 정책 re10 P2·P3', () => {
+  const whs = policy.slice(policy.indexOf('id="sec-whs"'), policy.indexOf('id="sec-schedule"'));
+  it('WHS 대조 표 375px 보조 줄은 비교 기준 "Index 차"를 값 앞에 붙인다 (본문·평균 줄 4곳)', () => {
+    const caps = whs.match(/<small class="pw-only">[\s\S]*?<\/small>/g) ?? [];
+    expect(caps).toHaveLength(4);
+    for (const c of caps) {
+      expect(c).toMatch(/^<small class="pw-only"><span class="pw-cap-base">Index 차<\/span> <span class="pw-cap-val" :class="diffClass\(/);
+    }
+    expect(whs).not.toMatch(/<small class="pw-only" :class="diffClass/);
+    expect(policy).toMatch(/\.pw-cap-val \{\s+font-weight: 600;/);
+  });
+  it('이성남 안내 산정 줄은 "27로 산정"까지 완결', () => {
+    expect(policy).toContain('<strong>+1.00</strong> 만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족');
+    expect(policy).not.toMatch(/적용해 27 ·/);
+  });
+  it('저장 줄 문구는 live 영역이 아니고, 행동 필요 상태만 별도 live 영역이 읽는다', () => {
+    expect(table).not.toMatch(/:id="ERROR_ID"[^>]*aria-live/);
+    const live = table.slice(table.indexOf('const saveLiveMsg'), table.indexOf('const saveLiveMsg') + 700);
+    expect(live).toContain("return '';");
+    expect(live).not.toContain('저장하지 않은 변경');
+  });
+  it('머리·저장 줄 bar 버튼 7개 모두 640px 이상 터치 기기에서 44px', () => {
+    const bars = table.match(/<Button[^>]*size="bar"[^>]*>/g) ?? [];
+    expect(bars).toHaveLength(7);
+    for (const b of bars) expect(b).toContain('sm:pointer-coarse:h-11');
+  });
+  it('문구 : Medalist 의미 방향 통일, 분모 어순', () => {
+    expect(policy).toContain("meaning: 'Gross 최저타 → 핸디 인하(소폭)'");
+    expect(policy).not.toContain('실력 입증');
+    expect(policy).toContain('<li>기본 : 분모 12 (13명)</li>');
   });
 });
