@@ -1025,13 +1025,16 @@ function goBack(): void {
             <li><strong>현황</strong> : 2026년 4월부터 휴면 · 2026년 참석은 1 ~ 3월 중 2회, 가중 라운드 2.00</li>
             <li>
               <strong>산정</strong> : 산출상 인상폭 <strong>+6.12</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
-              <strong>+1.00</strong> 만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족
+              <strong>+1.00</strong> 만 적용해 27년 제안 27 · 2회 기록만으로 6타 인상은 근거 부족
             </li>
             <li>
               <strong>적용</strong> : <strong>복귀 전까지 적용되지 않는 참고값</strong> · 복귀한 라운드부터 적용,
               복귀 후 3회 참석 시점에 그간 성적으로 재산정
             </li>
-            <li><strong>표에 남긴 이유</strong> : 복귀 시 시작 핸디를 미리 알 수 있게</li>
+            <li>
+              <strong>복귀 시 시작 핸디</strong> : 1번 표 27년 기준 값 (2026-12-05 확정 시점 <strong class="font-mono">{{ CONFIRMED_FINAL_2027['이성남'] }}</strong> = 제안 27 + 인간미 <span class="font-mono">{{ fmtSignedInt(CONFIRMED_FINAL_2027['이성남'] - 27) }}</span>) ·
+              표에 남긴 이유는 이 값을 미리 알 수 있게
+            </li>
           </ul>
         </div>
       </PolicySection>
