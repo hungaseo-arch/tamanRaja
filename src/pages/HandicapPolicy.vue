@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { setPageTitle } from '@/lib/title';
 import { supabase } from '@/lib/supabase';
-import { describeError } from '@/lib/errors';
+import { describeError, errorCause } from '@/lib/errors';
 import PolicySection, { openPolicySection } from '@/components/PolicySection.vue';
 import HandicapResultsTable from '@/components/HandicapResultsTable.vue';
 import '@/components/handicap/policy.css';
@@ -316,7 +316,8 @@ async function loadCourseRatings(): Promise<void> {
     .order('name');
   courseRatingsLoading.value = false;
   if (error) {
-    courseRatingsError.value = describeError(error, '골프장 정보를 불러오지 못했음');
+    // 표시 줄 접두 "불러오기 실패 : "가 실패를 이미 말하므로 원인·조치만 남긴다.
+    courseRatingsError.value = errorCause(describeError(error, '골프장 정보를 불러오지 못했음'));
     return;
   }
   courseRatings.value = (data ?? []).map((c) => ({

@@ -4,7 +4,7 @@ import { matchedRouteKey, onBeforeRouteLeave } from 'vue-router';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useToast } from '@/composables/useToast';
-import { describeError } from '@/lib/errors';
+import { describeError, errorCause } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import Dialog from '@/components/ui/Dialog.vue';
@@ -540,7 +540,9 @@ async function saveEdit(): Promise<boolean> {
     });
     return true;
   } catch (e) {
-    saveError.value = describeError(e, '서버 오류');
+    // 제목·접두("인간미 저장 실패", "저장 실패 : ")가 이미 실패를 말하므로 원인·조치만 남긴다.
+    // fallback 을 "…못했음" 형으로 줘야 errorCause 가 접두를 뗀다(영문 원문 오류 때 "서버 오류 · 서버 오류" 반복 방지).
+    saveError.value = errorCause(describeError(e, '인간미를 저장하지 못했음'));
     toast({
       title: '인간미 저장 실패',
       description: `${saveError.value} · 입력값은 그대로 유지, 다시 저장 가능`,
@@ -653,9 +655,9 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         </ul>
         <div v-if="selfRow || isAdmin" class="pp-head-actions">
           <!-- 로그인 회원 본인 행 바로 가기. 본인 행이 표에 있을 때만 보인다. -->
-          <Button v-if="selfRow" variant="outline" size="xs" class="min-h-11 sm:min-h-0" @click="goSelfRow">내 줄 보기</Button>
+          <Button v-if="selfRow" variant="outline" size="bar" @click="goSelfRow">내 줄 보기</Button>
           <div v-if="isAdmin" class="pp-edit-bar">
-            <Button v-if="!editing" :id="EDIT_BUTTON_ID" variant="outline" size="xs" class="min-h-11 sm:min-h-0" @click="startEdit()">인간미 수정</Button>
+            <Button v-if="!editing" :id="EDIT_BUTTON_ID" variant="outline" size="bar" @click="startEdit()">인간미 수정</Button>
           </div>
         </div>
       </div>
@@ -794,8 +796,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template v-else>인간미 칸에 −5 ~ +5 정수 입력 · 비우면 지움</template>
         </p>
         <div class="pp-save-actions">
-          <Button variant="outline" size="xs" class="min-h-11 sm:min-h-0" :disabled="saving" @click="cancelEdit">취소</Button>
-          <Button size="xs" class="min-h-11 sm:min-h-0" :disabled="saving || (changed.length === 0 && !hasInvalid)" @click="requestSave">
+          <Button variant="outline" size="bar" :disabled="saving" @click="cancelEdit">취소</Button>
+          <Button size="bar" :disabled="saving || (changed.length === 0 && !hasInvalid)" @click="requestSave">
             {{ saving ? '저장 중…' : `${saveError ? '다시 저장' : '저장'}${changed.length ? ` (${changed.length}건)` : ''}` }}
           </Button>
         </div>

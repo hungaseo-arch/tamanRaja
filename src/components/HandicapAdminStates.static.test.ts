@@ -59,7 +59,7 @@ describe('핸디 정책 F2 보강', () => {
   });
   it('조회 오류는 원문 대신 describeError 로 바꿔 보인다', () => {
     expect(table).toContain("describeError(err, '산정결과를 불러오지 못했음')");
-    expect(policy).toContain("describeError(error, '골프장 정보를 불러오지 못했음')");
+    expect(policy).toContain("errorCause(describeError(error, '골프장 정보를 불러오지 못했음'))");
     expect(policy).not.toMatch(/courseRatingsError\.value = error\.message/);
   });
   it('인쇄 직전 details 를 펼치고, 수치는 상수에서 파생하며, 단계 목록은 의미를 유지한다', () => {
@@ -173,9 +173,14 @@ describe('핸디 정책 2027-01-01 3회차 보강', () => {
     expect(step).toContain('<span v-else class="hds-no-space" aria-hidden="true"></span>');
   });
   it('저장 실패는 저장 줄에 남고 버튼이 "다시 저장"이 된다', () => {
-    expect(table).toMatch(/catch \(e\) \{\s+saveError\.value = describeError/);
+    expect(table).toMatch(/saveError\.value = errorCause\(describeError\(e, '인간미를 저장하지 못했음'\)\)/);
+    expect(table).not.toContain("'서버 오류'");
     expect(table).toContain('저장 실패 : {{ saveError }} · 입력값 {{ changed.length }}건 유지, 다시 저장 가능');
     expect(table).toContain("saveError ? '다시 저장' : '저장'");
+  });
+  it('머리·저장 줄 버튼은 공용 size="bar" 규격을 쓰고 높이를 덮어쓰지 않는다', () => {
+    expect(table).not.toContain('min-h-11 sm:min-h-0');
+    expect(table.match(/size="bar"/g)?.length).toBe(4);
   });
   it('로그인 회원 행이 있을 때만 "내 줄 보기"를 보인다', () => {
     expect(table).toMatch(/<Button v-if="selfRow"[^>]*@click="goSelfRow">내 줄 보기<\/Button>/);
