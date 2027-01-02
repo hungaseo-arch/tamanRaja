@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { getMonthlyData, getAvailableMonths, getAttendanceMonth, getDefaultMonth, canAnswerAttendance, firstSaturday, GOLF_COURSES, MEETINGS, MEETING_RESULTS, loadData, dataError, dataInitialized } from '@/data';
 import { useAuth } from '@/composables/useAuth';
@@ -21,16 +21,34 @@ import { mapSaveErrorText } from '@/components/monthly/saveErrors';
 const availableMonths = computed(() => getAvailableMonths());
 const { currentMember, isAdmin } = useAuth();
 
-const today = new Date();
-const currentYM = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+// 지금 시각. 화면을 띄워 둔 채(PWA) 달이 바뀌거나 수정 기한이 지나도 이번 달·편집 가능 판정이
+// 따라가도록 1분마다, 그리고 화면으로 돌아올 때(visibilitychange) 새로 잰다.
+const now = ref(new Date());
+function tickNow(): void {
+  now.value = new Date();
+}
+let clockTimer: number | undefined;
+function onVisibility(): void {
+  if (document.visibilityState === 'visible') tickNow();
+}
+onMounted(() => {
+  clockTimer = window.setInterval(tickNow, 60_000);
+  document.addEventListener('visibilitychange', onVisibility);
+});
+onBeforeUnmount(() => {
+  window.clearInterval(clockTimer);
+  document.removeEventListener('visibilitychange', onVisibility);
+});
+
+const toYM = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const currentYM = computed(() => toYM(now.value));
 // 12월의 다음 달은 이듬해 1월이다. 월만 더하면 '2026-13' 이 된다.
-const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-const nextYM = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`;
+const nextYM = computed(() => toYM(new Date(now.value.getFullYear(), now.value.getMonth() + 1, 1)));
 
 // 현재월·다음달은 미팅 없어도 선택 가능
-const SELECTABLE = new Set([currentYM, nextYM]);
+const selectableNow = computed(() => new Set([currentYM.value, nextYM.value]));
 const existingMonths = computed(() => new Set(availableMonths.value.map((m) => m.year_month)));
-const isSelectable = (ym: string): boolean => existingMonths.value.has(ym) || SELECTABLE.has(ym);
+const isSelectable = (ym: string): boolean => existingMonths.value.has(ym) || selectableNow.value.has(ym);
 
 // ── 주소 ?month= 검증 ─────────────────────────────────────────────────────────
 // 단톡방에 붙인 주소의 오타('2027-1')나 모임이 없는 과거 달이 그대로 열리면, 모임 행이
@@ -90,6 +108,9 @@ let leaveApproved = false;
 const leaveOpen = ref(false);
 // 취소하면 올라 있던 select 가 고른 값을 그대로 보여 주므로, 번호를 올려 칸을 새로 그린다.
 const selectRevision = ref(0);
+// 확인 창을 띄운 연·월 선택 칸. 머물기를 고르면 칸을 새로 그리므로(selectRevision) 창이 돌려줄
+// 요소가 사라진다. 새로 그린 같은 칸으로 초점을 되돌린다.
+let pendingSelectId: string | null = null;
 
 const leaveTitle = computed(() => (pendingRoute.value ? '화면 이동 확인' : '달 이동 확인'));
 
@@ -100,6 +121,8 @@ function requestMonth(ym: string): void {
     return;
   }
   pendingMonth.value = ym;
+  const active = document.activeElement;
+  pendingSelectId = active instanceof HTMLSelectElement && active.id ? active.id : 'monthly-month';
   leaveOpen.value = true;
 }
 
@@ -127,6 +150,10 @@ function stayOnMonth(): void {
   if (route.path === ROUTE_PATHS.MONTHLY && route.query.month !== selectedMonth.value) {
     void router.replace({ query: { ...route.query, month: selectedMonth.value } });
   }
+  const selectId = pendingSelectId;
+  pendingSelectId = null;
+  // 화면 이동 취소는 창이 원래 요소(탭·링크)로 돌려주므로 달 이동 취소만 옮긴다.
+  if (selectId) void nextTick(() => document.getElementById(selectId)?.focus());
 }
 
 // 새로고침·탭 닫기. 변경분이 있을 때만 브라우저 기본 경고를 띄운다.
@@ -184,7 +211,7 @@ const selectedMeeting = computed(() =>
 // 연도 → 월 2단 선택 (4-1). 연도는 기록이 있는 해와 고를 수 있는 달(이번 달·
 // 다음 달)이 속한 해. 고를 달이 하나도 없는 해는 넣지 않는다.
 const yearOptions = computed(() => {
-  const years = new Set([...existingMonths.value, ...SELECTABLE].map((ym) => ym.slice(0, 4)));
+  const years = new Set([...existingMonths.value, ...selectableNow.value].map((ym) => ym.slice(0, 4)));
   return [...years].sort().reverse().map((y) => ({ value: y, label: `${y}년` }));
 });
 
@@ -195,7 +222,7 @@ const selectedYear = computed({
     if (y === selectedMonth.value.slice(0, 4)) return;
     const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(12 - i).padStart(2, '0')}`)
       .filter(isSelectable);
-    requestMonth(months.find((ym) => ym <= currentYM) ?? months[months.length - 1] ?? `${y}-01`);
+    requestMonth(months.find((ym) => ym <= currentYM.value) ?? months[months.length - 1] ?? `${y}-01`);
   },
 });
 
@@ -208,7 +235,7 @@ const monthOptions = computed(() =>
       value: ym,
       label: `${12 - i}월`,
       disabled,
-      disabledReason: disabled ? (ym < currentYM ? '기록 없음' : '예정') : undefined,
+      disabledReason: disabled ? (ym < currentYM.value ? '기록 없음' : '예정') : undefined,
     };
   })
 );
@@ -254,8 +281,9 @@ function openAttendance(): void {
   router.push({ path: ROUTE_PATHS.ATTENDANCE, query: { month: selectedMonth.value } });
 }
 
-// 화면 노출 조건일 뿐 권한 경계가 아니다. 실제 쓰기 허용 여부는 서버 RLS 가
-// app.can_manage_month() 로 동일한 규칙(관리자 또는 전월 Host)을 재검증한다.
+// 화면 노출 조건일 뿐 권한 경계가 아니다. 서버(save_meeting_results → app.can_manage_month)는
+// '관리자 또는 전월 Host' 만 재검증한다. 수정 기한(경기일+3일)은 서버에 없고 이 화면만 지킨다
+// (isEditableMonth, 저장 직전 deadlineBlock). 서버 기한 검증은 별도 마이그레이션 과제.
 const isManager = computed(() => {
   if (!currentMember.value) return false;
   if (isAdmin.value) return true;
@@ -283,16 +311,28 @@ const effectiveCourseName = computed(() =>
     : manualCourse.value
 );
 
-// 편집 가능 기간: 미래월(기획) 또는 경기일 +3일까지(당월 수정)
-const isEditableMonth = computed(() => {
-  if (isFutureMonth.value) return true;
+// 편집 가능 기간: 미래월(기획) 또는 경기일 +3일까지(당월 수정). now 가 1분마다 바뀌므로
+// 화면을 띄워 둔 채 기한이 지나도 수정 버튼이 남지 않는다(편집 중이던 입력은 표가 붙잡아 둔다).
+function isPastDeadline(at: Date): boolean {
   const md = effectiveMeetingDate.value;
-  if (!md) return false;
+  if (!md) return true;
   const deadline = new Date(`${md}T00:00:00`);
   deadline.setDate(deadline.getDate() + 3);
   deadline.setHours(23, 59, 59, 999);
-  return new Date() <= deadline;
-});
+  return at > deadline;
+}
+const isEditableMonth = computed(() => isFutureMonth.value || !isPastDeadline(now.value));
+
+// 저장 직전 기한 재판정. 서버가 기한을 보지 않으므로, 편집 중에 기한이 지났으면 여기서 막는다.
+// 관리자는 잠금 해제(사유 기록)로 연 편집만 기한 뒤 저장을 허용한다.
+function deadlineBlock(payload: SavePayload): string | null {
+  if (isFutureMonth.value || payload.unlockReason) return null;
+  tickNow();
+  if (!isPastDeadline(now.value)) return null;
+  return isAdmin.value
+    ? '수정 기한 지남 · 취소 후 잠금 해제(사유 기록)로 다시 수정'
+    : '수정 기한 지남 · 관리자에게 수정 요청';
+}
 
 // 기한이 지난(확정된) 달도 관리자는 사유를 남기고 고칠 수 있다 (4-2). 서버
 // can_manage_month 는 원래 관리자에게 기한을 두지 않으므로 화면 가드만 푼다.
@@ -352,6 +392,13 @@ function describeSaveError(err: unknown): string {
 
 async function handleSaveMonth(payload: SavePayload): Promise<void> {
   if (saveState.value === 'saving') return;
+  const blocked = deadlineBlock(payload);
+  if (blocked) {
+    // 낭독은 저장 줄 alert 하나가 맡는다(아래 catch 와 같음).
+    saveError.value = blocked;
+    saveState.value = 'error';
+    return;
+  }
   saveError.value = null;
   saveState.value = 'saving';
   try {
@@ -411,11 +458,10 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
       }`,
     });
   } catch (err) {
-    // 인라인 문구는 남겨 둔다 — 토스트는 몇 초 뒤 사라지는데, 저장에 실패했다는
-    // 사실은 다시 저장할 때까지 화면에 남아 있어야 한다.
+    // 실패 사유는 하단 고정 저장 줄(role=alert)이 다시 저장할 때까지 보이고 한 번 읽는다.
+    // 같은 사유를 토스트(status)로도 띄우면 낭독기가 두 번 읽으므로 토스트는 두지 않는다.
     saveError.value = describeSaveError(err);
     saveState.value = 'error';
-    toast({ title: '저장 실패', description: `${saveError.value} · 입력값 유지`, variant: 'destructive' });
   }
 }
 </script>
@@ -449,6 +495,7 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
         :year-month="selectedMonth"
         :monthly-data="monthlyData"
         :meeting-date="effectiveMeetingDate"
+        :meeting-date-tentative="!selectedMeeting?.meeting_date"
         :course-name="effectiveCourseName"
         :is-manager="isManager"
         :can-unlock="canUnlock"

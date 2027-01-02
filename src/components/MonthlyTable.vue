@@ -58,6 +58,8 @@ interface Props {
   yearMonth: string;
   monthlyData: MonthlyRow[];
   meetingDate: string;
+  /** 모임 행이 없어 meetingDate 가 추정값(첫째 토요일)인지. 참석 창처럼 '예정'을 붙인다. */
+  meetingDateTentative?: boolean;
   courseName: string;
   isFutureMonth?: boolean;
   isEditable?: boolean;
@@ -157,9 +159,52 @@ const responses = computed(() => getAttendance(props.yearMonth));
 // 편집 가능 여부: 미래월(기획) 또는 경기일 +3일 이내(당월 수정) — 관리자 한정
 // 잠금 해제(4-2): 기한이 지난 달을 관리자가 사유를 남기고 다시 연다. 달을 바꾸면 다시 잠긴다.
 const unlockReason = ref<string | null>(null);
+// 편집 중에는 붙잡아 둔다 — 화면을 띄워 둔 채 수정 기한이 지나 isEditable 이 거짓이 되어도 입력값이
+// 조용히 지워지지 않게 한다. 기한 뒤 저장은 부모(Monthly.vue deadlineBlock)가 저장 직전에 막는다.
 const canManage = computed(() =>
-  ((props.isEditable ?? props.isFutureMonth ?? false) || unlockReason.value !== null) && (props.isManager ?? false)
+  ((props.isEditable ?? props.isFutureMonth ?? false) || unlockReason.value !== null || isEditing.value)
+    && (props.isManager ?? false)
 );
+
+// ── 편집 전환 뒤 초점 ─────────────────────────────────────────────────────────
+// 편집 진입·종료 때 누른 버튼이 v-if 로 사라져 초점이 body 로 빠진다(WCAG 2.4.3).
+// 진입: 좁은 화면·터치 기기는 표 스크롤 영역(자판이 뜨지 않게), 그 밖은 첫 입력 칸(치르기 전 달은
+// 모임 날짜, 치른 달은 첫 스코어 칸). 종료: 다시 나타난 '기록 입력/수정'(또는 잠금 해제) 버튼, 없으면 제목.
+function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+// 공용 컴포넌트(Button·CardTitle)는 strictTemplates 로 임의 속성을 받지 않아 ref 의 $el 로 찾는다.
+type ElRef = { $el: HTMLElement } | null;
+const headingRef = ref<ElRef>(null);
+const editEntryRef = ref<ElRef>(null);
+const saveBarSaveRef = ref<ElRef>(null);
+// 제목은 버튼이 없을 때의 마지막 자리다. 탭 순서에는 넣지 않고 스크립트 초점만 받게 한다.
+function focusHeading(): void {
+  const h = headingRef.value?.$el;
+  if (!h) return;
+  h.setAttribute('tabindex', '-1');
+  h.focus();
+}
+function focusEditStart(): void {
+  void nextTick(() => {
+    const root = rootEl.value;
+    if (!root) return;
+    const region = root.querySelector<HTMLElement>('[role="region"]');
+    const target = isCoarsePointer() || tableScrolls.value
+      ? region
+      : (props.isFutureMonth ? root.querySelector<HTMLElement>('#monthly-edit-date') : null)
+        ?? root.querySelector<HTMLElement>('input[data-score-input]');
+    if (target) target.focus();
+    else focusHeading();
+  });
+}
+function focusEditExit(): void {
+  void nextTick(() => {
+    const btn = editEntryRef.value?.$el;
+    if (btn) btn.focus();
+    else focusHeading();
+  });
+}
 
 function clearLocal(): void {
   [localScores, localGroups, localRanks, localNextHc].forEach((map) =>
@@ -241,6 +286,7 @@ function enterEdit(): void {
   }
   isEditing.value = true;
   void nextTick(captureBaseline);
+  focusEditStart();
 }
 
 // 좁은 폭 보조 줄의 차월 핸디. 편집 중이면 입력으로 계산한 값, 아니면 저장된 값이다.
@@ -614,6 +660,11 @@ watch(
     if (before === 'saving' && now === 'idle') {
       isEditing.value = false;
       unlockReason.value = null; // 한 번 저장하면 다시 잠근다. 또 고치려면 사유를 새로 적는다.
+      focusEditExit();
+    } else if (now === 'error') {
+      // 저장 중 잠긴 버튼에 있던 초점은 body 로 빠진다. 다시 저장할 버튼으로 옮기고, 버튼 설명으로
+      // 실패 사유를 잇는다(alert 낭독이 초점 이동에 끊겨도 버튼에서 다시 읽힌다).
+      void nextTick(() => saveBarSaveRef.value?.$el?.focus());
     }
   },
 );
@@ -649,6 +700,7 @@ function cancelEdit(): void {
   isEditing.value = false;
   unlockReason.value = null;
   emit('clear-save-error');
+  focusEditExit();
 }
 
 // 변경분이 있으면 한 번 더 묻는다. 없으면 바로 닫는다.
@@ -800,6 +852,15 @@ const heading = computed(() =>
 // h1 은 날짜가 주인공이고 골프장은 딸린 설명이다 — 나의 기록의
 // "나의 기록 — 홍길동 님" 과 같은 짜임으로 맞춘다.
 const headingDate = computed(() => formatDate(props.meetingDate) || formatYearMonth(props.selectedMonth));
+// 모임 행이 없는 달의 날짜는 첫째 토요일로 잡은 추정값이다. 참석 창(AttendancePanel)과 같이 '예정'을 붙여
+// 확정된 날짜로 읽히지 않게 한다. 날짜가 없어 연월만 보일 때는 붙이지 않는다.
+const headingTentative = computed(() => !!props.meetingDateTentative && !!formatDate(props.meetingDate));
+// 표 caption·빈 화면·상세 창 부제에 쓰는 표제. 저장 확인 창은 저장할 값이라 heading 그대로 쓴다.
+const displayHeading = computed(() => {
+  if (!headingTentative.value) return heading.value;
+  const course = props.courseName?.trim();
+  return `${headingDate.value} 예정${course ? ` - ${course}` : ''}`;
+});
 const headingCourse = computed(() => props.courseName?.trim() ?? '');
 
 const sortedMonthlyData = computed(() => {
@@ -981,8 +1042,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
     <div class="space-y-2 pt-1">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <!-- 연월 (제목) — 이 화면의 h1 이다. 사이트 이름은 헤더의 일반 텍스트다. -->
-        <CardTitle as="h1" class="px-0 min-w-0 wrap-break-word text-lg font-bold text-foreground">
-          {{ headingDate }}
+        <!-- 편집을 마친 뒤 돌아갈 버튼이 없을 때 초점을 받는 자리(focusHeading). -->
+        <CardTitle ref="headingRef" as="h1" class="px-0 min-w-0 wrap-break-word text-lg font-bold text-foreground">
+          {{ headingDate }}<span v-if="headingTentative" class="text-sm font-medium text-muted-foreground"> 예정</span>
           <span v-if="headingCourse" class="text-sm font-medium text-muted-foreground">· {{ headingCourse }}</span>
         </CardTitle>
 
@@ -1034,6 +1096,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
               :min="monthDateMin"
               :max="monthDateMax"
               ariaLabel="모임 날짜"
+              id="monthly-edit-date"
               class="font-mono sm:w-auto"
             />
             <!-- 골프장은 목록에서 고르는 것이 기본이다. datalist 는 제안일 뿐이라
@@ -1079,7 +1142,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             @click="requestCancel"
           >취소</Button>
           <!-- 아직 치르지 않은 달은 조회 상태로 열고 이 버튼으로 입력에 들어간다. -->
-          <Button v-else size="xs" variant="outline" class="flex-1 gap-1 sm:flex-none" @click="enterEdit">
+          <Button v-else size="xs" variant="outline" class="flex-1 gap-1 sm:flex-none" ref="editEntryRef" @click="enterEdit">
             <PenLine class="h-4 w-4" aria-hidden="true" />{{ isFutureMonth ? '기록 입력' : '수정' }}
           </Button>
         </template>
@@ -1092,6 +1155,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           class="flex-2 gap-1 sm:flex-none"
           aria-label="잠금 해제 후 수정"
           aria-describedby="monthly-edit-rule"
+          ref="editEntryRef"
           @click="openUnlock"
         >
           <LockOpen class="h-4 w-4" aria-hidden="true" />수정
@@ -1123,8 +1187,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           class="min-w-20 flex-1 sm:w-20 sm:min-w-0 sm:flex-none"
         />
 
-        <!-- 엑셀(CSV) 다운로드 — 해당 연도 전체 기록. 모든 폭에서 아이콘만이라
-             이름(aria-label·title)을 따로 준다. 편집 중 모바일에서는 숨긴다. -->
+        <!-- 엑셀(CSV) 다운로드 — 해당 연도 전체 기록. sm 이상은 'CSV' 글자를 붙인다. 375px 툴바는
+             연·월·핸디 규칙과 한 줄에 들도록 아이콘만 둔다. 접근 이름은 보이는 'CSV'를 포함한다(WCAG 2.5.3).
+             편집 중 모바일에서는 숨긴다. -->
         <Button
           variant="outline"
           size="xs"
@@ -1133,19 +1198,19 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           :aria-label="`${exportYear}년 전체 기록 CSV 다운로드(엑셀용)`"
           @click="exportYearlyRecords(props.selectedMonth)"
         >
-          <Download class="w-4 h-4" aria-hidden="true" />
+          <Download class="w-4 h-4" aria-hidden="true" /><span class="max-sm:hidden">CSV</span>
         </Button>
 
-        <!-- 핸디 규칙 도움말 -->
+        <!-- 핸디 규칙 도움말. 물음표 아이콘만으로는 무엇을 여는지 읽히지 않아 모든 폭에서 글자를 붙인다.
+             보이는 글자가 곧 접근 이름이다. -->
         <Button
           variant="outline"
           size="xs"
           class="shrink-0 gap-1"
-          title="핸디 규칙 보기"
-          aria-label="핸디 규칙 보기"
+          aria-haspopup="dialog"
           @click="showHcHelp = true"
         >
-          <CircleHelp class="w-4 h-4" aria-hidden="true" />
+          <CircleHelp class="w-4 h-4" aria-hidden="true" />핸디 규칙
         </Button>
         </div>
       </div>
@@ -1239,7 +1304,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                넘어갈 수단은 남아 있어야 한다. -->
           <AsyncState
             :empty="props.monthlyData.length === 0"
-            :empty-title="`${heading} 기록 없음`"
+            :empty-title="`${displayHeading} 기록 없음`"
             empty-hint="다른 달 선택 또는 모임 결과 저장 시 표 표시"
           >
           <!-- 평소에는 스크롤을 페이지가 한다. 그래야 위쪽 표제 줄이 함께
@@ -1255,7 +1320,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             :scroll="tableScrolls"
             :max-height-class="tableScrolls ? 'max-h-(--monthly-table-max-h)' : undefined"
             class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground max-[359px]:[&_td]:px-1 max-[359px]:[&_th]:px-1"
-            :caption="`${heading} 회원별 핸디·스코어 기록`"
+            :caption="`${displayHeading} 회원별 핸디·스코어 기록`"
           >
             <TableHeader>
               <TableRow>
@@ -1406,7 +1471,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                         :ariaInvalid="isScoreInvalid(row.member_id) || undefined"
                         :ariaDescribedby="isScoreInvalid(row.member_id) ? 'monthly-score-hint' : undefined"
                         size="cell"
-                        :class="cn('w-16 text-center font-mono',
+                        :class="cn('w-14 text-center font-mono',
                           isScoreInvalid(row.member_id) && 'text-destructive focus-visible:ring-destructive')"
                         @update:model-value="(v: string) => setScore(row.member_id, v)"
                         @keydown="onScoreKeydown"
@@ -1415,7 +1480,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                         size="cell"
                         variant="outline"
                         :aria-label="`${row.member_name} 스코어 부호 바꾸기`"
-                        class="hidden pointer-coarse:inline-flex w-9 shrink-0 px-0 font-mono text-base font-normal"
+                        class="hidden pointer-coarse:inline-flex w-11 shrink-0 px-0 font-mono text-base font-normal"
                         @click="toggleSign(row.member_id)"
                       >±</Button>
                     </span>
@@ -1517,7 +1582,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <div class="min-w-0 flex-1 text-sm">
         <!-- 실패 사유 아래에 복구 경로를 적는다. 입력값은 지워지지 않고, 옆 저장 버튼으로 다시 보낸다. -->
         <div v-if="props.saveState === 'error'" role="alert" class="m-0">
-          <p class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
+          <p id="monthly-save-error" class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
           <p class="m-0 text-muted-foreground">입력값 그대로 유지 · 확인 후 다시 저장</p>
         </div>
         <p
@@ -1556,8 +1621,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <Button
         size="bar"
         class="shrink-0"
+        ref="saveBarSaveRef"
         :disabled="props.saveState === 'saving' || missingHcNames.length > 0"
-        :aria-describedby="missingHcNames.length > 0 ? 'monthly-missing-hc' : undefined"
+        :aria-describedby="missingHcNames.length > 0 ? 'monthly-missing-hc' : props.saveState === 'error' ? 'monthly-save-error' : undefined"
         @click="handleSave"
       >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
     </div>
@@ -1566,7 +1632,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
     <RowDetailDialog
       v-model:open="detailOpen"
       :title="detailRow?.member_name ?? ''"
-      :subtitle="heading"
+      :subtitle="displayHeading"
     >
       <template v-if="detailRow">
         <DetailItem label="참석 여부">

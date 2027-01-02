@@ -332,3 +332,40 @@ describe('월간 기록 re6 P3 정리', () => {
     expect(table).toContain('const rankTaken = rankHeldByOther(memberId, c.rank, localRanks, manualRanks);');
   });
 });
+
+describe('re7 월간 P1·P2', () => {
+  it('기한 판정은 고정 상수가 아니라 시계(now)로 다시 계산하고 저장 직전에 한 번 더 막는다', () => {
+    expect(page).not.toMatch(/const SELECTABLE = /);
+    expect(page).toMatch(/const now = ref\(new Date\(\)\)/);
+    expect(page).toMatch(/isPastDeadline\(now\.value\)/);
+    expect(page).toMatch(/const blocked = deadlineBlock\(/);
+    expect(page).not.toContain('서버가 동일 규칙 재검증');
+  });
+
+  it('저장 실패는 저장 줄 alert 한 번만 알린다(토스트 중복 없음)', () => {
+    expect(page).not.toMatch(/title: '저장 실패'/);
+    expect(table).toContain(':aria-describedby="missingHcNames.length > 0 ? \'monthly-missing-hc\' : props.saveState === \'error\' ? \'monthly-save-error\' : undefined"');
+  });
+
+  it('편집 진입·종료·저장 실패 뒤 초점을 의미 있는 자리로 옮긴다', () => {
+    expect(table).toMatch(/function enterEdit[\s\S]*?focusEditStart\(\);/);
+    expect(table).toMatch(/function cancelEdit[\s\S]*?focusEditExit\(\);/);
+    expect((table.match(/ref="editEntryRef"/g) ?? []).length).toBe(2);
+    expect(table).toContain('ref="saveBarSaveRef"');
+  });
+
+  it('모임 행이 없는 달의 날짜는 제목에 예정으로 표시한다', () => {
+    expect(page).toContain(':meeting-date-tentative="!selectedMeeting?.meeting_date"');
+    expect(table).toContain('<span v-if="headingTentative" class="text-sm font-medium text-muted-foreground"> 예정</span>');
+  });
+
+  it('핸디 규칙·CSV 버튼은 보이는 글자를 가진다', () => {
+    expect(table).toContain('<CircleHelp class="w-4 h-4" aria-hidden="true" />핸디 규칙');
+    expect(table).not.toContain('aria-label="핸디 규칙 보기"');
+    expect(table).toContain('<span class="max-sm:hidden">CSV</span>');
+  });
+
+  it('± 부호 버튼은 터치 44px(w-11)', () => {
+    expect(table).toContain('pointer-coarse:inline-flex w-11 shrink-0');
+  });
+});
