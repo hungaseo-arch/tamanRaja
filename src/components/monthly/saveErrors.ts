@@ -15,6 +15,8 @@ export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) =>
   { pattern: /회원 행이 비었거나/, text: () => '회원 목록이 최신과 다름 · 새로고침 후 다시 입력' },
   { pattern: /조는 1등조·2등조/, text: () => '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장' },
   { pattern: /시상은 Winner·Medalist·Host/, text: () => '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장' },
+  // 20270102000100_p22 배제 제약. RPC 안에서 나는 제약 위반이라 서버 문장 대신 제약 이름으로 맞춘다.
+  { pattern: /meeting_results_single_award/, text: () => 'Winner·Medalist 중복 · 월 1명만 남긴 뒤 다시 저장' },
 ];
 
 export function mapSaveErrorText(text: string): string | null {
