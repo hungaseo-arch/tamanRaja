@@ -507,7 +507,8 @@ function goBack(): void {
             <tbody>
               <tr v-for="a in AWARDS" :key="a.name">
                 <th scope="row">{{ a.name }}</th>
-                <td class="num">{{ a.weight }}</td>
+                <!-- 아래 예시 표의 계수 칸과 같은 부호색(+ 인상 빨강 · − 인하 파랑) -->
+                <td class="num" :class="signClass(a.weight)">{{ a.weight }}</td>
                 <td class="pp-left">{{ a.meaning }}</td>
               </tr>
             </tbody>
@@ -677,10 +678,9 @@ function goBack(): void {
         <details class="policy-details mt-3">
           <summary>산정상 3타 인상 2명 설명 (확정값은 인간미 반영) : 남정곤 · 정재욱</summary>
           <p class="policy-note">
-            <strong>핸디 인상은 불이익이 아니라 혜택</strong>임. 핸디가 커진다는 것은 그만큼 타수를 더 받는다는
-            뜻임.
+            <strong>핸디 인상은 불이익이 아니라 혜택</strong> : 핸디가 커질수록 받는 타수 증가
           </p>
-          <p class="policy-note">두 회원은 26년 기준핸디가 실제 기량보다 낮게 묶여 있었음.</p>
+          <p class="policy-note">두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태</p>
           <div class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
               <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
@@ -699,18 +699,20 @@ function goBack(): void {
               </tbody>
             </table>
           </div>
-          <p class="policy-note mt-2">
-            산출상 인상폭은 남정곤 +3.00 · 정재욱 +3.89 임. 남정곤은 한도와 같아 그대로 적용하고, 정재욱은
-            연 3타 한도로 +3.00 만 적용함. 정재욱 잔여분 0.89 는 2028년 산정에 자연히 이월됨.
-          </p>
-          <p class="policy-note">
-            두 회원은 Host(최하위) 가중 횟수도 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음. 핸디 대비 고전해 왔다는
-            뜻이며 시상보정에서도 +0.50 · +0.49 가 인상 방향으로 작용함.
-          </p>
+          <ul class="policy-list policy-list-note">
+            <li>
+              <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 +3.89 → 남정곤은 한도와 같아 그대로 적용,
+              정재욱은 연 3타 한도로 +3.00 만 적용 (잔여분 0.89 는 2028년 산정에 이월)
+            </li>
+            <li>
+              <strong>Host(최하위) 가중 횟수</strong> : 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음 · 핸디 대비 고전했다는 뜻,
+              시상보정 +0.50 · +0.49 도 인상 방향으로 작용
+            </li>
+          </ul>
           <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
           <p class="policy-note">
-            위 인상폭은 산정(27년 제안) 기준임. 확정 때 인간미가 더해져 <strong>27년 기준</strong>은
-            남정곤 16 (인간미 −2, 26년 대비 +1) · 정재욱 17 (인간미 −4, 26년 대비 −1) 임. 회원별 확정값은 1번 산정결과 표 참조.
+            위 인상폭은 산정(27년 제안) 기준 · 확정 때 인간미를 더한 <strong>27년 기준</strong> : 남정곤 16 (인간미 −2, 26년 대비 +1)
+            · 정재욱 17 (인간미 −4, 26년 대비 −1) · 회원별 확정값은 1번 산정결과 표 참조
           </p>
         </details>
       </PolicySection>
@@ -718,7 +720,7 @@ function goBack(): void {
       <PolicySection id="sec-course" no="7" title="코스 난이도 지수">
         <p class="policy-lead">
           동일 회원·동일 핸디 조건에서 특정 골프장 Net이 높으면 난이도 높은 골프장으로 판단.
-          WHS의 PCC와 동일 원리
+          WHS의 PCC(당일 코스 상태 보정)와 동일 원리
         </p>
         <pre class="policy-formula">난이도지수 = 해당 골프장 평균 Net − 전체 평균 Net
 가중적용치 = 난이도지수 × (모임 수 ÷ 4, 최대 1.0)   ※ 표본 적은 골프장은 영향 축소</pre>
@@ -869,7 +871,11 @@ function goBack(): void {
           </table>
         </div>
         <ul class="policy-list policy-list-note">
-          <li><strong>산출</strong> : 최근 20라운드 Score Differential 중 최저 8개 평균 (2026-12 모임까지)</li>
+          <li><strong>산출</strong> : 최근 20라운드 Score Differential(라운드별 핸디 환산 점수) 중 최저 8개 평균 (2026-12 모임까지)</li>
+          <li>
+            <strong>차이</strong> : Handicap Index − 기준핸디 · + 는 기준핸디가 Index 보다 낮게 잡힌 것(받는 타수 적음),
+            − 는 높게 잡힌 것 · 색은 부호 보조
+          </li>
           <li><strong>20라운드 미만</strong> : WHS 규칙 5.2a 표 적용 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0)</li>
           <li>
             <strong>평균 절대차</strong> : 26년 기준 {{ meanAbsDiff('std2026') }}타, 27년 제안 {{ meanAbsDiff('std2027') }}타
@@ -894,20 +900,18 @@ function goBack(): void {
 
         <div id="sec-dormant-note" class="policy-card mt-3">
           <h3 class="policy-card-title">이성남 회원 안내</h3>
-          <p class="policy-note m-0">
-            이성남 회원은 2026년 4월부터 휴면 상태임. 2026년 참석은 1 ~ 3월 중 2회뿐이며 가중 라운드는 2.00 임.
-          </p>
-          <p class="policy-note">
-            산출상 인상폭은 <strong>+6.12</strong> 였으나 가중 라운드 3.00 미만이므로 표본 부족 규칙에 따라
-            <strong>+1.00</strong> 만 적용해 27 로 산정함. 2회 기록만으로 6타를 올리는 것은 근거가 약하기 때문임.
-          </p>
-          <p class="policy-note">
-            이 값은 <strong>복귀 전까지 적용되지 않는 참고값</strong>임. 실제 적용은 복귀한 라운드부터이며, 복귀 후 3회
-            참석 시점에 그간 성적으로 다시 산정함.
-          </p>
-          <p class="policy-note">
-            표에서 빼지 않고 남겨 둔 이유는 복귀 시 시작 핸디를 미리 알 수 있게 하기 위함임.
-          </p>
+          <ul class="policy-list policy-list-note m-0">
+            <li><strong>현황</strong> : 2026년 4월부터 휴면 · 2026년 참석은 1 ~ 3월 중 2회, 가중 라운드 2.00</li>
+            <li>
+              <strong>산정</strong> : 산출상 인상폭 <strong>+6.12</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
+              <strong>+1.00</strong> 만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족
+            </li>
+            <li>
+              <strong>적용</strong> : <strong>복귀 전까지 적용되지 않는 참고값</strong> · 복귀한 라운드부터 적용,
+              복귀 후 3회 참석 시점에 그간 성적으로 재산정
+            </li>
+            <li><strong>표에 남긴 이유</strong> : 복귀 시 시작 핸디를 미리 알 수 있게</li>
+          </ul>
         </div>
       </PolicySection>
       <!-- 참조로 이동한 뒤에만 보인다. 스크롤 영역 아래에 붙어 따라온다.

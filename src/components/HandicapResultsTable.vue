@@ -368,6 +368,11 @@ function deltaClass(v: number | null): string {
   if (v === null || v === 0) return '';
   return v > 0 ? 'pp-up' : 'pp-down';
 }
+/** 인간미 칸 색 클래스. 인간미는 증감(빨강·파랑)과 뜻이 달라 pp-up/pp-down 을 빌리지 않고 청록 전용 클래스를 쓴다.
+ *  값이 있으면(0 아닌 정수) pp-hum-set, 없음·0·형식 오류는 흐린 회색. */
+function humClass(r: Row): string {
+  return humanityOf(r) ? 'pp-hum-set' : '';
+}
 /** 색만으로 뜻을 전달하지 않도록 붙이는 문자 라벨. */
 function deltaLabel(v: number | null): string {
   if (v === null) return '';
@@ -397,6 +402,19 @@ function isSelf(r: Row): boolean {
 }
 // 로그인 회원 행이 표에 있을 때만 "내 줄 보기"를 보인다. 정렬이 바뀌어도 바로 본인 행으로 간다.
 const selfRow = computed(() => rows.value.find(isSelf) ?? null);
+/** 표 앞 본인 결과 한 줄(27년 기준 · 26년 대비). 저장된 값 기준이라 관리자 수정 중 입력에 흔들리지 않는다.
+ *  인간미 조회 실패 중에는 인간미가 빠진 값이라 숫자를 막는다(표와 같은 규칙). */
+const selfSummary = computed(() => {
+  const r = selfRow.value;
+  if (!r) return null;
+  const final = savedFinalOf(r);
+  return {
+    id: r.member_id,
+    final: humBlocked.value ? null : final,
+    change: humBlocked.value || r.prev_std_hc === null ? null : final - r.prev_std_hc,
+    dormant: Boolean(r.dormant_from),
+  };
+});
 // 도착한 본인 행을 짧게(1초) 바탕 펄스로 짚는다. 스크롤이 끝난 뒤(scrollend, 없으면 0.6초 뒤) 시작해야 눈에 들어온다.
 // 움직임 줄이기 설정이면 펄스 없이 이동·포커스만 한다.
 const flashId = ref<number | null>(null);
@@ -575,6 +593,9 @@ async function retryRefresh(): Promise<void> {
 // 인간미는 27년 기준에 바로 더해지므로 잘못 누른 저장을 한 번 걸러 준다.
 // 형식이 틀린 칸이 있으면 창을 열지 않고 첫 오류 칸으로 포커스를 옮긴다 (Enter 저장 경로).
 const confirmOpen = ref(false);
+/** 변경 없이 Enter·저장을 누른 직후 저장 줄에 "바뀐 값 없음"을 보인다. 입력이 바뀌거나 수정을 다시 시작하면 거둔다. */
+const noChangeNotice = ref(false);
+watch(draft, () => (noChangeNotice.value = false), { deep: true });
 function requestSave(): void {
   if (saving.value) return;
   if (hasInvalid.value) {
@@ -582,7 +603,11 @@ function requestSave(): void {
     focusInput(invalidRows.value[0].member_id);
     return;
   }
-  if (changed.value.length === 0) return;
+  // 바뀐 값이 없으면 조용히 넘기지 않고 저장 줄 문구로 알린다 (저장 버튼은 aria-disabled 라 눌러도 이 경로로 온다).
+  if (changed.value.length === 0) {
+    noChangeNotice.value = true;
+    return;
+  }
   confirmOpen.value = true;
 }
 /** 확인 창 목록 : 이름, 인간미 기존 값 → 새 값, 그 결과인 27년 기준 변화와 26년 대비 증감.
@@ -782,20 +807,29 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         </div>
       </Alert>
       <p class="sr-only" role="status" aria-live="polite">{{ humStatus }}</p>
-      <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 수정 중 저장·취소는 표 아래 고정 줄에 있다. -->
-      <div class="pp-head-row">
-        <ul class="pp-legend">
-          <li><strong>27년 기준</strong> = 27년 제안 + 인간미. 인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
-          <li><strong>증감</strong> 26년 기준 대비 27년 기준 변동 (인간미 포함) · 성명 누르면 산식 ①~⑨ 단계별 근거</li>
-          <li class="pp-legend-flags">
-            <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감 한도 초과</span>
-            <span class="pp-legend-item"><span class="policy-flag pp-flag-low">표본 부족</span>가중 라운드 3.00 미만</span>
-            <span class="pp-legend-item"><span class="policy-flag pp-flag-dormant">휴면</span>복귀 전 참고값</span>
-          </li>
-        </ul>
-        <div v-if="selfRow || isAdmin" class="pp-head-actions">
+      <!-- 로그인 회원 본인 결과 한 줄. 17행 표에서 자기 행을 찾기 전에 결론(27년 기준 · 26년 대비)을 먼저 보인다.
+           바탕은 표의 본인 행과 같은 --row-self 라 아래 표의 "나" 행과 같은 대상임을 잇는다. -->
+      <div v-if="selfSummary" class="pp-self-sum">
+        <p class="pp-self-sum-text">
+          <strong>내 27년 기준</strong>
+          <span class="pp-std pp-self-sum-num">{{ selfSummary.final ?? '—' }}</span>
+          <template v-if="selfSummary.final === null"> · 인간미 조회 실패로 표시 중지</template>
+          <template v-else-if="selfSummary.change !== null"> · 26년 대비
+            <span :class="deltaClass(selfSummary.change)">{{ fmtChange(selfSummary.change) }} {{ deltaLabel(selfSummary.change) }}</span></template>
+          <template v-if="selfSummary.dormant"> · 휴면 중 참고값</template>
+        </p>
+        <div class="pp-self-sum-actions">
+          <Button variant="outline" size="bar" @click="selectedId = selfSummary.id">산정 근거 보기</Button>
           <!-- 로그인 회원 본인 행 바로 가기. 본인 행이 표에 있을 때만 보인다. -->
           <Button v-if="selfRow" variant="outline" size="bar" @click="goSelfRow">내 줄 보기</Button>
+        </div>
+      </div>
+      <!-- 표 앞에는 핵심 한 줄만 둔다. 증감·배지 뜻은 표 아래 "표 읽는 법"에 있다. 관리자 버튼은 같은 줄 오른쪽 끝. -->
+      <div class="pp-head-row">
+        <p class="pp-legend-lead">
+          <strong>27년 기준</strong> = 27년 제안 + <span class="pp-hum-legend">인간미</span> · 성명 누르면 산식 ①~⑨ 단계별 근거
+        </p>
+        <div class="pp-head-actions">
           <div v-if="isAdmin" class="pp-edit-bar">
             <Button
               v-if="!editing"
@@ -856,7 +890,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                 <td class="num pp-hide-sm">{{ r.prev_std_hc ?? '—' }}</td>
                 <td class="num pp-proposal">{{ r.std_hc }}</td>
                 <!-- 칸을 떠나면(focusout 은 안쪽 입력에서 올라온다) 그 칸의 형식 오류를 보인다. -->
-                <td class="num pp-hum" :class="deltaClass(humanityOf(r) || null)" @focusout="editing && markTouched(r.member_id)">
+                <td class="num pp-hum" :class="humClass(r)" @focusout="editing && markTouched(r.member_id)">
                   <!-- 글자 입력 칸 : number 입력은 "+2" 같은 부호 입력을 빈 값으로 넘겨 조용히 '지움'이 되므로 text 로 받는다.
                        범위·정수 검증은 parseHumanity 가 맡고, 오류 표시는 칸을 떠날 때·저장할 때 한다. -->
                   <Input
@@ -867,7 +901,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                     :maxlength="3"
                     :id="`hum-${r.member_id}`"
                     size="cell"
-                    :class="cn('mx-auto sm:pointer-coarse:h-11 w-12 sm:w-14 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
+                    :class="cn('mx-auto sm:pointer-coarse:h-11 w-12 sm:w-14 text-center font-bold', humClass(r), showInvalid(r) && 'bg-destructive/10')"
                     :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX} 정수)`"
                     :ariaInvalid="showInvalid(r)"
                     :ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"
@@ -887,10 +921,11 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                 <td class="num pp-std pp-final">
                   {{ fmtFinal(r) }}<span v-if="humBlocked" class="sr-only"> 인간미 조회 실패로 표시 중지</span>
                   <!-- 좁은 화면은 숨은 증감 열(26년 기준 대비 최종 변동)을 이 칸 아래 캡션으로 합친다. -->
+                  <!-- 비교 기준("26년 대비")을 값 앞에 붙인다. 바로 왼쪽 인간미 열도 ±정수라 기준 없이는 인간미로 읽힌다.
+                       폭이 모자라면 기준과 값이 각자 한 덩어리로 두 줄이 된다. -->
                   <small v-if="finalChange(r) !== null" class="pp-sm-cap">
-                    <span :class="deltaClass(finalChange(r))">
-                      {{ fmtChange(finalChange(r)) }} {{ deltaLabel(finalChange(r)) }}
-                    </span>
+                    <span class="pp-sm-cap-base">26년 대비</span>
+                    <span class="pp-sm-cap-val" :class="deltaClass(finalChange(r))">{{ fmtChange(finalChange(r)) }} {{ deltaLabel(finalChange(r)) }}</span>
                   </small>
                 </td>
                 <td class="num pp-hide-sm" :class="deltaClass(finalChange(r))">
@@ -945,15 +980,35 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
             저장 실패 : {{ saveError }} · 입력값 {{ changed.length }}건 유지, 다시 저장 가능
           </template>
           <template v-else-if="changed.length">저장하지 않은 변경 {{ changed.length }}건</template>
+          <template v-else-if="noChangeNotice">바뀐 값 없음 · 인간미 칸 값을 바꾼 뒤 저장</template>
           <template v-else>인간미 칸에 −5 ~ +5 정수 입력 · 비우면 지움</template>
         </p>
         <div class="pp-save-actions">
           <Button variant="outline" size="bar" :disabled="saving" @click="cancelEdit">취소</Button>
-          <Button size="bar" :disabled="saving || (changed.length === 0 && !hasInvalid)" @click="requestSave">
+          <!-- 바뀐 값이 없을 때는 disabled 대신 aria-disabled : 탭 순서에 남아 사유(저장 줄 문구)를 읽고, 누르면 "바뀐 값 없음"을 알린다. -->
+          <Button
+            size="bar"
+            class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+            :disabled="saving"
+            :aria-disabled="(changed.length === 0 && !hasInvalid) || undefined"
+            :aria-describedby="ERROR_ID"
+            @click="requestSave"
+          >
             {{ saving ? '저장 중…' : `${saveError ? '다시 저장' : '저장'}${changed.length ? ` (${changed.length}건)` : ''}` }}
           </Button>
         </div>
       </div>
+
+      <!-- 표 읽는 법 : 배지는 해당 행이 보일 때 뜻이 생기므로 표 앞이 아니라 표 바로 아래에 둔다. -->
+      <ul class="pp-legend pp-legend-after" aria-label="표 읽는 법">
+        <li>인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
+        <li><strong>증감</strong> : 26년 기준 대비 27년 기준 변동 (인간미 포함) · 좁은 화면은 27년 기준 칸 아래 「26년 대비」로 표시</li>
+        <li class="pp-legend-flags">
+          <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감 한도 초과</span>
+          <span class="pp-legend-item"><span class="policy-flag pp-flag-low">표본 부족</span>가중 라운드 3.00 미만</span>
+          <span class="pp-legend-item"><span class="policy-flag pp-flag-dormant">휴면</span>복귀 전 참고값</span>
+        </li>
+      </ul>
 
       <!-- 인쇄 전용: 성명을 눌러야 보이는 모달 상세는 종이에 나오지 않으므로, 같은 근거를 표 한 장으로 따로 낸다.
            열 순서와 번호는 산식 ①~⑨ 와 같다. 화면에서는 숨김. -->
@@ -1020,7 +1075,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           </li>
         </ul>
         <div class="flex justify-end gap-2 pt-1">
-          <Button variant="outline" :disabled="saving" @click="confirmOpen = false">취소</Button>
+          <!-- 저장 줄 "취소"(수정 종료)와 뜻이 달라 버리기 창과 같은 "계속 수정"으로 부른다. -->
+          <Button variant="outline" :disabled="saving" @click="confirmOpen = false">계속 수정</Button>
           <Button :disabled="saving" @click="confirmSave">{{ saving ? '저장 중…' : '저장' }}</Button>
         </div>
       </div>
@@ -1174,9 +1230,53 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     /* 글(범례)은 섹션 번호 원의 가로 중심(0.75rem)에서 시작한다. 표는 원래 위치. */
     margin-left: 0.75rem;
   }
-  .pp-head-row .pp-legend {
+  .pp-head-row .pp-legend-lead {
     flex: 1 1 16rem;
     min-width: 0;
+  }
+  /* 표 앞 핵심 한 줄. 범례와 같은 14px 흐린 잉크, 정의어만 본문 잉크. */
+  .pp-legend-lead {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+  }
+  .pp-legend-lead strong {
+    color: var(--foreground);
+  }
+  /* 표 아래 "표 읽는 법". 글은 섹션 번호 원 중심(0.75rem)에서 시작한다. */
+  .pp-legend-after {
+    margin: 0.75rem 0 0 0.75rem;
+  }
+  /* 본인 결과 한 줄 : 표의 본인 행과 같은 바탕(--row-self, 의미색 글자 4.5:1 이상). 큰 숫자 장식 없이 문장 한 줄. */
+  .pp-self-sum {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--row-self);
+  }
+  .pp-self-sum-text {
+    flex: 1 1 14rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--foreground);
+  }
+  .pp-self-sum-num {
+    font-family: var(--font-mono);
+    font-size: 1.125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .pp-self-sum-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   .pp-head-actions {
     display: flex;
@@ -1216,7 +1316,14 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     font-weight: 600;
     line-height: 1.25;
     color: var(--muted-foreground);
+  }
+  /* 기준과 값은 각자 한 덩어리로 줄바꿈한다. 기준은 흐린 400, 값은 부호색 600. */
+  .pp-sm-cap-base,
+  .pp-sm-cap-val {
     white-space: nowrap;
+  }
+  .pp-sm-cap-base {
+    font-weight: 400;
   }
 
   /* ── 결과 표 ── */
@@ -1285,9 +1392,11 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     text-align: inherit;
   }
   /* 640~1023px 태블릿 터치 폭도 44px 를 채운다. */
+  /* 칸 폭 전체가 눌리게 한다(글자 폭만 눌리면 375px 좁은 열에서 터치 폭 44px 미달). */
   .pp-sort {
     flex-wrap: wrap;
     justify-content: center;
+    width: 100%;
     min-height: 2.75rem;
   }
   .pp-col-name .pp-sort {
@@ -1326,7 +1435,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 2.25rem;
+    min-width: 2.75rem;
     min-height: 2rem;
     padding: 0.1rem 0.3rem;
     border: 1px dashed var(--input);
@@ -1337,23 +1446,21 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     cursor: text;
   }
   /* 인간미 색 : 값이 있으면(±) 청록, 없음·0 은 흐린 회색. 증감 열의 빨강·파랑과 겹치지 않는다. 부호 글자가 본체이고 색은 보조다. */
-  .pp-hum:not(.pp-up):not(.pp-down) .pp-hum-cell {
+  /* 인간미 전용 클래스(pp-hum-set)만 쓴다. 증감 클래스(pp-up/pp-down)를 빌리면 선택자 순서가 바뀔 때 빨강·파랑이 샌다. */
+  .pp-hum:not(.pp-hum-set) .pp-hum-cell {
     color: var(--muted-foreground);
   }
-  .pp-hum.pp-up,
-  .pp-hum.pp-down {
+  .pp-hum.pp-hum-set {
     color: var(--humanity);
   }
-  .pp-hum.pp-up .pp-hum-cell,
-  .pp-hum.pp-down .pp-hum-cell {
+  .pp-hum.pp-hum-set .pp-hum-cell {
     border-style: solid;
     border-color: currentColor;
     background: color-mix(in oklch, currentColor 10%, transparent);
     font-weight: 700;
   }
   /* 입력 칸 글자만 청록. 테두리는 공유 --input(3:1) 그대로 둔다. */
-  .pp-hum input.pp-up,
-  .pp-hum input.pp-down {
+  .pp-hum input.pp-hum-set {
     color: var(--humanity);
   }
   .pp-hum-cell:hover,

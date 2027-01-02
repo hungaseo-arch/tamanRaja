@@ -51,8 +51,8 @@ describe('글자 크기', () => {
 });
 
 describe('핸디 정책 F2 보강', () => {
-  it('결과 표는 제안·인간미·색·배지 뜻을 표 위 범례로 설명한다', () => {
-    expect(table).toContain('class="pp-legend"');
+  it('결과 표는 제안·인간미·색·배지 뜻을 범례로 설명한다 (re9 : 표 앞 한 줄 + 표 아래 표 읽는 법)', () => {
+    expect(table).toContain('class="pp-legend pp-legend-after"');
     expect(table).toContain('인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값');
   });
   it('모바일 표는 숨은 증감을 2027 기준 칸 캡션으로 합친다', () => {
@@ -181,8 +181,8 @@ describe('핸디 정책 2027-01-01 3회차 보강', () => {
   });
   it('머리·저장 줄 버튼은 공용 size="bar" 규격을 쓰고 높이를 덮어쓰지 않는다', () => {
     expect(table).not.toContain('min-h-11 sm:min-h-0');
-    // 내 줄 보기 · 인간미 수정 · 저장 줄 취소·저장 · 인간미 조회 실패 다시 시도 · 저장 후 갱신 실패 다시 불러오기
-    expect(table.match(/size="bar"/g)?.length).toBe(6);
+    // 본인 요약 산정 근거 보기·내 줄 보기 · 인간미 수정 · 저장 줄 취소·저장 · 인간미 조회 실패 다시 시도 · 저장 후 갱신 실패 다시 불러오기
+    expect(table.match(/size="bar"/g)?.length).toBe(7);
   });
   it('로그인 회원 행이 있을 때만 "내 줄 보기"를 보인다', () => {
     expect(table).toMatch(/<Button v-if="selfRow"[^>]*@click="goSelfRow">내 줄 보기<\/Button>/);
@@ -293,5 +293,62 @@ describe('핸디 정책 re8 보강', () => {
     expect(policy).toContain('산정상 3타 인상 2명 설명 (확정값은 인간미 반영)');
     expect(policy).not.toMatch(/위 60% /);
     expect(table).toContain('단계마다 산식 함께 표시');
+  });
+});
+
+describe('핸디 정책 re9 보강', () => {
+  it('375px 증감 캡션은 비교 기준 "26년 대비"를 값 앞에 붙이고, 기준·값을 각자 한 덩어리로 줄바꿈한다', () => {
+    expect(table).toMatch(/class="pp-sm-cap">\s*<span class="pp-sm-cap-base">26년 대비<\/span>\s*<span class="pp-sm-cap-val" :class="deltaClass\(finalChange\(r\)\)">/);
+    expect(table).toMatch(/\.pp-sm-cap-base,\s+\.pp-sm-cap-val \{\s+white-space: nowrap;/);
+    expect(table).not.toMatch(/\.pp-sm-cap \{[^}]*white-space: nowrap;/);
+  });
+  it('정렬 머리글 버튼은 칸 폭 전체, 인간미 칸 버튼은 폭 44px 이상', () => {
+    expect(table).toMatch(/\.pp-sort \{[^}]*width: 100%;[^}]*min-height: 2\.75rem;/);
+    expect(table).toMatch(/\.pp-hum-cell \{[^}]*min-width: 2\.75rem;/);
+  });
+  it('로그인 회원 본인 결과를 표 앞 한 줄로 요약하고 산정 근거 창을 바로 연다', () => {
+    expect(table).toMatch(/<div v-if="selfSummary" class="pp-self-sum">[\s\S]*?내 27년 기준[\s\S]*?26년 대비[\s\S]*?@click="selectedId = selfSummary\.id">산정 근거 보기<\/Button>/);
+    // 저장값 기준, 인간미 조회 실패 중에는 숫자를 막는다.
+    expect(table).toMatch(/const selfSummary = computed\([\s\S]*?savedFinalOf\(r\)[\s\S]*?final: humBlocked\.value \? null : final,/);
+    expect(table).toContain('인간미 조회 실패로 표시 중지</template>');
+    expect(table).toMatch(/\.pp-self-sum \{[^}]*background: var\(--row-self\);/);
+  });
+  it('표 앞은 핵심 한 줄, 증감·배지 범례는 표 아래 "표 읽는 법"', () => {
+    const head = table.slice(table.indexOf('class="pp-head-row"'), table.indexOf('class="policy-table-wrap pp-results-wrap"'));
+    expect(head).toContain('class="pp-legend-lead"');
+    expect(head).not.toContain('pp-legend-flags');
+    expect(head).not.toContain('class="pp-legend"');
+    const after = table.slice(table.indexOf('</table>'));
+    expect(after).toMatch(/<ul class="pp-legend pp-legend-after" aria-label="표 읽는 법">[\s\S]*?pp-legend-flags/);
+  });
+  it('인간미 칸은 증감 클래스를 빌리지 않고 청록 전용 pp-hum-set 을 쓴다', () => {
+    expect(table).not.toContain('deltaClass(humanityOf(r)');
+    expect(table).toContain('<td class="num pp-hum" :class="humClass(r)"');
+    expect(table).not.toMatch(/\.pp-hum[^{]*\.pp-(up|down)/);
+    expect(table).toMatch(/\.pp-hum\.pp-hum-set \{\s+color: var\(--humanity\);/);
+  });
+  it('변경 없는 저장·Enter 는 "바뀐 값 없음"을 알리고, 저장 버튼은 aria-disabled 로 탭 순서에 남는다', () => {
+    expect(table).toMatch(/if \(changed\.value\.length === 0\) \{\s+noChangeNotice\.value = true;\s+return;/);
+    expect(table).toContain('<template v-else-if="noChangeNotice">바뀐 값 없음');
+    expect(table).toMatch(/:disabled="saving"\s+:aria-disabled="\(changed\.length === 0 && !hasInvalid\) \|\| undefined"\s+:aria-describedby="ERROR_ID"\s+@click="requestSave"/);
+    expect(table).not.toContain(':disabled="saving || (changed.length === 0 && !hasInvalid)"');
+  });
+  it('저장 확인 창 닫기 버튼은 "계속 수정" (저장 줄 "취소"와 구분)', () => {
+    expect(table).toContain('@click="confirmOpen = false">계속 수정</Button>');
+  });
+  it('정책 본문 : 시상 계수 부호색, 외부 용어 풀이, WHS 차이 부호 뜻, 개조식 문구', () => {
+    expect(policy).toContain('<td class="num" :class="signClass(a.weight)">{{ a.weight }}</td>');
+    expect(policy).toContain('PCC(당일 코스 상태 보정)');
+    expect(policy).toContain('Score Differential(라운드별 핸디 환산 점수)');
+    expect(policy).toContain('<strong>차이</strong> : Handicap Index − 기준핸디');
+    const tpl = policy.slice(policy.indexOf('<template>'), policy.indexOf('<style scoped>'));
+    expect(tpl).not.toMatch(/(임|함|됨|음)\.\s*$/m);
+    expect(tpl).not.toMatch(/(임|함|됨|음)\.\s+\S/);
+  });
+});
+
+describe('이성남 안내 문장(re10 P2)', () => {
+  it('산정 줄은 27로 산정까지 완결된 문장', () => {
+    expect(policy).toContain('만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족');
   });
 });
