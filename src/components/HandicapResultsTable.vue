@@ -349,23 +349,33 @@ const selfRow = computed(() => rows.value.find(isSelf) ?? null);
 // 움직임 줄이기 설정이면 펄스 없이 이동·포커스만 한다.
 const flashId = ref<number | null>(null);
 let flashTimer: ReturnType<typeof setTimeout> | undefined;
-function flashRow(id: number): void {
+// 이전 호출의 scrollend 리스너. 연달아 누르거나 펄스 전에 언마운트되면 이것으로 함께 거둔다.
+let flashAbort: AbortController | null = null;
+function stopFlash(): void {
   clearTimeout(flashTimer);
+  flashTimer = undefined;
+  flashAbort?.abort();
+  flashAbort = null;
+}
+function flashRow(id: number): void {
+  stopFlash();
   flashId.value = null;
-  let started = false;
+  const abort = new AbortController();
+  flashAbort = abort;
   const start = (): void => {
-    if (started) return;
-    started = true;
-    document.removeEventListener('scrollend', start, true);
+    if (abort.signal.aborted) return;
+    abort.abort();
+    if (flashAbort === abort) flashAbort = null;
+    clearTimeout(flashTimer);
     flashId.value = id;
     flashTimer = setTimeout(() => {
       flashId.value = null;
     }, 1000);
   };
-  document.addEventListener('scrollend', start, { capture: true, once: true });
+  document.addEventListener('scrollend', start, { capture: true, once: true, signal: abort.signal });
   flashTimer = setTimeout(start, 600);
 }
-onBeforeUnmount(() => clearTimeout(flashTimer));
+onBeforeUnmount(stopFlash);
 function goSelfRow(): void {
   const r = selfRow.value;
   if (!r) return;
@@ -543,22 +553,45 @@ async function saveEdit(): Promise<boolean> {
 }
 
 // 하단 저장 줄 높이를 재서 부모에 알린다. 문구가 두 줄이 되거나 글자를 키워도 실제 높이를 따른다.
+// 저장 줄은 결과 섹션 상자 안에서만 sticky 라서, 참조 버튼으로 다른 섹션에 가면 화면에서 사라진다.
+// 그때는 0 을 알려 "읽던 곳으로" 알약이 빈 간격 없이 바닥으로 내려오게 한다.
 const saveBarEl = ref<HTMLElement | null>(null);
 let saveBarObserver: ResizeObserver | null = null;
-watch(saveBarEl, (el) => {
+let saveBarVisibility: IntersectionObserver | null = null;
+let saveBarVisible = true;
+function emitSaveBarHeight(el: HTMLElement): void {
+  emit('save-bar-resize', saveBarVisible ? el.offsetHeight : 0);
+}
+function stopSaveBarObservers(): void {
   saveBarObserver?.disconnect();
   saveBarObserver = null;
+  saveBarVisibility?.disconnect();
+  saveBarVisibility = null;
+}
+watch(saveBarEl, (el) => {
+  stopSaveBarObservers();
+  saveBarVisible = true;
   if (!el) {
     emit('save-bar-resize', 0);
     return;
   }
-  emit('save-bar-resize', el.offsetHeight);
-  if (typeof ResizeObserver === 'undefined') return;
-  saveBarObserver = new ResizeObserver(() => emit('save-bar-resize', el.offsetHeight));
-  saveBarObserver.observe(el);
+  emitSaveBarHeight(el);
+  if (typeof ResizeObserver !== 'undefined') {
+    saveBarObserver = new ResizeObserver(() => emitSaveBarHeight(el));
+    saveBarObserver.observe(el);
+  }
+  if (typeof IntersectionObserver !== 'undefined') {
+    saveBarVisibility = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      saveBarVisible = entry.isIntersecting;
+      emitSaveBarHeight(el);
+    });
+    saveBarVisibility.observe(el);
+  }
 });
 onBeforeUnmount(() => {
-  saveBarObserver?.disconnect();
+  stopSaveBarObservers();
   emit('save-bar-resize', 0);
 });
 

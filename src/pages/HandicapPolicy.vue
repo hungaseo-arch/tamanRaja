@@ -325,7 +325,7 @@ async function loadCourseRatings(): Promise<void> {
   })) as CourseRating[];
 }
 
-// 결과 표 수정 중 하단 저장 줄의 실제 높이(px, 없으면 0). 표가 ResizeObserver 로 재서 알려 준다.
+// 결과 표 수정 중 하단 저장 줄의 실제 높이(px, 없거나 화면 밖이면 0). 표가 ResizeObserver·IntersectionObserver 로 재서 알려 준다.
 // "읽던 곳으로" 알약을 그 위에 띄워 저장 버튼을 가리지 않게 한다 (문구 줄바꿈·글자 확대에도 맞는다).
 const saveBarHeight = ref(0);
 
@@ -896,7 +896,7 @@ function goBack(): void {
   }
 
   /* "읽던 곳으로" 알약. 결과 표 수정 중에는 하단 저장 줄(sticky bottom 0) 위로 올려 저장 버튼을 가리지 않는다.
-     --save-bar-h 는 표가 잰 저장 줄 실제 높이(수정 중이 아니면 0px). */
+     --save-bar-h 는 표가 잰 저장 줄 실제 높이(수정 중이 아니거나 저장 줄이 화면 밖이면 0px). */
   .policy-return {
     bottom: calc(var(--save-bar-h, 0px) + 0.75rem);
   }
