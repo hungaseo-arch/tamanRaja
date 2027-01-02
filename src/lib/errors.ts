@@ -51,6 +51,16 @@ export const READ_ERROR_RULES: { pattern: RegExp; text: string }[] = [
   { pattern: /연도가 올바르지 않습니다/, text: '연도 값 오류 · 새로고침 후 다시 시도' },
 ];
 
+/** 실패 안내를 읽는 사람. 관리 화면은 관리자 본인이 읽으므로 "관리자에게 문의"가 막다른 길이다. */
+export interface DescribeOptions {
+  audience?: 'member' | 'admin';
+}
+
+/** 서버 오류 꼬리. 회원은 관리자에게 묻고, 관리자는 새로고침으로 앱·세션을 다시 받는다. */
+function serverErrorTail(opts?: DescribeOptions): string {
+  return opts?.audience === 'admin' ? '계속되면 화면 새로고침 후 재시도' : '계속되면 관리자에게 문의';
+}
+
 /**
  * 사용자에게 보여줄 실패 사유 한 줄.
  *
@@ -58,7 +68,7 @@ export const READ_ERROR_RULES: { pattern: RegExp; text: string }[] = [
  * 기다려야 할지 다시 눌러야 할지 알 수가 없다. 연결 문제로 보이면 우리말
  * 안내로 바꾸고, 그 외에는 서버가 준 메시지를 감추지 않고 그대로 전한다.
  */
-export function describeError(err: unknown, fallback = '오류 발생'): string {
+export function describeError(err: unknown, fallback = '오류 발생', opts?: DescribeOptions): string {
   const raw = messageOf(err);
   if (/failed to fetch|load failed|networkerror|network request failed/i.test(raw)) {
     return '서버 연결 실패 · 네트워크 상태 확인 후 다시 시도';
@@ -79,7 +89,7 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
   // (monthly/saveErrors.ts)이 이 원문을 규칙으로 다시 바꾸므로 여기서 손대면 안 된다.
   // 영문 DB·라이브러리 원문은 회원이 할 수 있는 일을 알려 주지 못하므로 내지 않는다.
   if (raw && /[가-힣]/.test(raw)) return raw;
-  return raw ? `${fallback} · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의` : fallback;
+  return raw ? `${fallback} · 서버 오류 · 잠시 후 다시 시도 · ${serverErrorTail(opts)}` : fallback;
 }
 
 /**
@@ -99,8 +109,8 @@ export function errorCause(text: string): string {
  * subject 는 명사형 주어만 넘긴다. "네트워크 상태 확인 후 다시 시도" 같은 행동 문구를
  * 넘기면 원인 분기(권한·시간 초과)와 겹쳐 안내가 둘로 갈린다.
  */
-export function describeFailure(err: unknown, subject: string): string {
-  const text = describeError(err, subject);
+export function describeFailure(err: unknown, subject: string, opts?: DescribeOptions): string {
+  const text = describeError(err, subject, opts);
   const prefix = `${subject} · `;
   const rest = text.startsWith(prefix) ? text.slice(prefix.length) : text === subject ? '' : text;
   return rest.trim() || '잠시 후 다시 시도';

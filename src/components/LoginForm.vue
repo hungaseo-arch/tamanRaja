@@ -126,7 +126,7 @@ async function handleLogin(e: Event): Promise<void> {
     <slot name="title" />
 
     <Alert v-if="notice">
-      <Info class="h-4 w-4" />
+      <Info class="h-4 w-4" aria-hidden="true" />
       <AlertDescription>{{ notice }}</AlertDescription>
     </Alert>
 
@@ -188,7 +188,7 @@ async function handleLogin(e: Event): Promise<void> {
 
     <div v-if="loginError" :id="ids.error">
       <Alert variant="destructive">
-        <AlertCircle class="h-4 w-4" />
+        <AlertCircle class="h-4 w-4" aria-hidden="true" />
         <AlertDescription>{{ loginError }}</AlertDescription>
       </Alert>
     </div>

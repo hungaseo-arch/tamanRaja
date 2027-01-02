@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { refDebounced } from '@vueuse/core';
-import { AlertCircle, Copy, RefreshCw, Share2, UserPlus } from 'lucide-vue-next';
+import { AlertCircle, Copy, RefreshCw, Share2, UserPlus, X } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useCompactTable } from '@/composables/useCompactTable';
 import { useToast } from '@/composables/useToast';
 import { ROUTE_PATHS } from '@/lib';
-import { describeError, describeFailure } from '@/lib/errors';
+import { describeError, describeFailure, type DescribeOptions } from '@/lib/errors';
 import { DASH, formatYearMonth } from '@/lib/format';
 import Alert from '@/components/ui/Alert.vue';
 import AlertDescription from '@/components/ui/AlertDescription.vue';
@@ -75,6 +75,16 @@ const busyId = ref<number | null>(null);
 // 요청 순번. 연속 새로고침에서 늦게 도착한 이전 응답이 최신 응답을 덮지 못하게 한다.
 let loadSeq = 0;
 
+// 이 화면을 읽는 사람은 관리자 본인이다. 서버 오류 꼬리에 "관리자에게 문의"를 붙이지 않는다.
+const ADMIN: DescribeOptions = { audience: 'admin' };
+
+/**
+ * 표를 갈아엎는 골격(스켈레톤)은 처음 불러올 때(표가 비어 있을 때)만 쓴다. 조치 뒤 다시
+ * 읽을 때는 표·검색칸을 그대로 두고 새로고침 버튼 회전과 aria-busy 로만 알린다 — 긴 명단
+ * 아래쪽을 연달아 처리할 때 스크롤·초점이 맨 위로 튀지 않게.
+ */
+const showSkeleton = computed(() => loading.value && rows.value.length === 0);
+
 async function load(): Promise<void> {
   // 비관리자는 곧 redirect 되므로 RPC 를 부르지 않는다.
   if (!isAdmin.value) return;
@@ -88,7 +98,7 @@ async function load(): Promise<void> {
   if (rpcError) {
     // 권한 없음(42501)도 그대로 보여준다. 빈 표로 두면 회원이 없는 것과
     // 구분되지 않는다.
-    error.value = describeError(rpcError, '회원 목록 불러오기 실패');
+    error.value = describeError(rpcError, '회원 목록 불러오기 실패', ADMIN);
     rows.value = [];
   } else {
     rows.value = (data ?? []) as AdminMemberRow[];
@@ -204,6 +214,8 @@ async function shareTempPin(): Promise<void> {
     await navigator.share({
       text: `따만라자 골프모임 임시 PIN ${tempPin.value.pin} · 첫 로그인에서 새 PIN 설정`,
     });
+    // 공유 창에서 보냈으면 복사와 같이 전달한 것으로 본다(닫기 버튼 문구).
+    tempPinCopied.value = true;
   } catch (e) {
     // 사용자가 공유 창을 닫은 경우(AbortError)는 실패가 아니다.
     if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -232,11 +244,25 @@ async function callRpc(
   };
 
   const { data, error: rpcError } = await supabase.rpc(fn, args);
-  if (rpcError) return fail(describeFailure(rpcError, fallback));
+  if (rpcError) return fail(describeFailure(rpcError, fallback, ADMIN));
 
   const res = (data ?? null) as RpcResult | null;
   if (!res) return fail('서버 응답 없음 · 다시 시도');
   return res;
+}
+
+/**
+ * 조치 뒤 초점 자리. 표는 그대로 남지만 누른 버튼이 다른 버튼으로 바뀌면(휴면 ↔ 복귀)
+ * 초점이 문서 맨 앞으로 빠진다. 그때만 같은 줄의 첫 관리 버튼(좁은 화면은 ⋯)으로,
+ * 줄이 사라졌으면(삭제) 검색칸으로 옮긴다. 초점이 살아 있으면 건드리지 않는다.
+ */
+async function keepFocusNear(memberId: number): Promise<void> {
+  await nextTick();
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) return;
+  const rowActions = document.getElementById(`member-actions-${memberId}`);
+  const target = rowActions?.querySelector<HTMLElement>('button:not([disabled])') ?? document.getElementById('member-search');
+  target?.focus();
 }
 
 // ── 회원 추가 ────────────────────────────────────────────────────────────────
@@ -448,12 +474,44 @@ async function submitDormant(): Promise<void> {
   dormantOpen.value = false;
   toast({ title: `${row.name} · ${formatYearMonth(from)}부터 휴면 처리 완료` });
   await load();
+  await keepFocusNear(row.id);
 }
 
 /**
  * 휴면 해제. 되돌리기 쉬운 조작이라 별도 확인 없이 바로 처리한다.
- * 잘못 누른 경우를 위해 완료 토스트에 [되돌리기]를 두어 같은 휴면 시작월로 되돌린다.
+ * 잘못 누른 경우를 위해 표 위 안내 줄에 [되돌리기]를 남긴다. 사라지는 토스트가 아니라
+ * 닫을 때까지 화면에 머물고, 누른 버튼이 사라지므로 초점도 그 [되돌리기]로 옮긴다 —
+ * 키보드·낭독기 사용자도 시간 제한 없이 바로 닿는다(WCAG 2.1.1·2.2.1).
  */
+interface RestoreNotice {
+  id: number;
+  name: string;
+  text: string;
+  /** 되돌릴 휴면 시작월. 되돌린 뒤·되돌릴 수 없으면 null. */
+  undoFrom: string | null;
+}
+const restoreNotice = ref<RestoreNotice | null>(null);
+const noticeEl = ref<HTMLElement | null>(null);
+
+/** 그사이 다른 경로로 다시 휴면이 됐으면 [되돌리기]를 감춘다. */
+const noticeUndoable = computed(() => {
+  const n = restoreNotice.value;
+  if (!n?.undoFrom) return false;
+  const row = rows.value.find((r) => r.id === n.id);
+  return !!row && !row.dormant_from;
+});
+
+async function focusNotice(): Promise<void> {
+  await nextTick();
+  noticeEl.value?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+}
+
+function closeNotice(): void {
+  const n = restoreNotice.value;
+  restoreNotice.value = null;
+  if (n) void keepFocusNear(n.id);
+}
+
 async function restore(row: AdminMemberRow): Promise<void> {
   const prevFrom = row.dormant_from;
   busyId.value = row.id;
@@ -474,20 +532,27 @@ async function restore(row: AdminMemberRow): Promise<void> {
     return;
   }
 
-  toast({
-    title: `${row.name} 회원 현역 복귀 완료`,
-    action: prevFrom ? { label: '되돌리기', onClick: () => void undoRestore(row, prevFrom) } : undefined,
-    // 확인 창 없는 휴면 해제의 유일한 복구 수단이라 손가락 사용자도 누를 시간을 넉넉히 둔다.
-    duration: prevFrom ? 15000 : undefined,
-  });
+  // 완료 알림은 안내 줄(role=status) 하나로 한다. 토스트까지 띄우면 같은 말을 두 번 읽는다.
+  restoreNotice.value = {
+    id: row.id,
+    name: row.name,
+    text: prevFrom
+      ? `${row.name} 회원 현역 복귀 완료 · 되돌리면 ${formatYearMonth(prevFrom)}부터 다시 휴면`
+      : `${row.name} 회원 현역 복귀 완료`,
+    undoFrom: prevFrom,
+  };
   await load();
+  await focusNotice();
 }
 
-async function undoRestore(row: AdminMemberRow, from: string): Promise<void> {
-  busyId.value = row.id;
+async function undoRestore(): Promise<void> {
+  const n = restoreNotice.value;
+  if (!n?.undoFrom || busyId.value !== null) return;
+  const from = n.undoFrom;
+  busyId.value = n.id;
   const res = await callRpc(
     'set_member_dormant',
-    { p_member_id: row.id, p_from: from },
+    { p_member_id: n.id, p_from: from },
     '되돌리기 실패'
   );
   busyId.value = null;
@@ -497,8 +562,14 @@ async function undoRestore(row: AdminMemberRow, from: string): Promise<void> {
     toast({ title: '되돌리기 실패', description: describeReason(res.reason, UNKNOWN_REASON), variant: 'destructive' });
     return;
   }
-  toast({ title: `${row.name} · ${formatYearMonth(from)}부터 휴면 상태로 되돌림` });
+  restoreNotice.value = {
+    id: n.id,
+    name: n.name,
+    text: `${n.name} · ${formatYearMonth(from)}부터 휴면 상태로 되돌림`,
+    undoFrom: null,
+  };
   await load();
+  await focusNotice();
 }
 
 // ── PIN 초기화 ───────────────────────────────────────────────────────────────
@@ -615,6 +686,7 @@ async function submitDelete(): Promise<void> {
   deleteOpen.value = false;
   toast({ title: `${row.name} 회원 삭제 완료` });
   await load();
+  await keepFocusNear(row.id);
 }
 
 // ── 표기 ─────────────────────────────────────────────────────────────────────
@@ -717,12 +789,37 @@ watch(compact, (isCompact) => {
         </Button>
       </div>
 
+      <!-- 휴면 해제 직후의 [되돌리기]. 닫을 때까지 남는다(시간 제한 없음).
+           알림 영역은 늘 DOM 에 두고 안의 줄만 바꾼다. 새로 생긴 status 는 무시되는 조합이 있다. -->
+      <!-- sticky: 긴 명단 아래쪽에서 복귀를 눌러도 안내 줄이 보이는 자리에 붙어, 초점을 옮겨도 스크롤이 튀지 않는다. -->
+      <div role="status" aria-live="polite" class="sticky top-0 z-40">
+        <div
+          v-if="restoreNotice"
+          ref="noticeEl"
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
+        >
+          <p class="mr-auto min-w-0">{{ restoreNotice.text }}</p>
+          <div class="flex items-center gap-2">
+            <Button
+              v-if="noticeUndoable"
+              variant="outline"
+              size="sm"
+              :disabled="busyId === restoreNotice.id"
+              @click="undoRestore()"
+            >{{ busyId === restoreNotice.id ? '되돌리는 중…' : '되돌리기' }}</Button>
+            <Button variant="ghost" size="icon" aria-label="안내 닫기" @click="closeNotice()">
+              <X class="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <!-- 넓은 화면: 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
            좁은 화면(compact): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
       <Card :class="compact ? 'w-full' : 'w-min min-w-full'">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
-            :loading="loading"
+            :loading="showSkeleton"
             :error="error"
             :empty="rows.length === 0"
             label="회원 목록"
@@ -735,7 +832,7 @@ watch(compact, (isCompact) => {
             <!-- 세로 스크롤 상자는 main 하나다(index.css 규약). 표는 스스로
                  스크롤하지 않고, 열 제목 sticky 는 main 을 기준으로 걸린다.
                  좁은 화면도 네 열뿐이라 옆으로 밀 일이 없다. -->
-            <div class="pt-4">
+            <div class="pt-4" :aria-busy="loading || undefined">
               <div class="px-2 sm:px-0 pb-3">
                 <Label for="member-search" class="sr-only">이름 검색</Label>
                 <Input
@@ -807,6 +904,8 @@ watch(compact, (isCompact) => {
                       {{ formatLastLogin(row.last_login_at) }}
                     </TableCell>
                     <TableCell class="text-right whitespace-nowrap">
+                      <!-- 조치 뒤 초점 복귀(keepFocusNear)가 이 줄의 관리 버튼을 찾는 표지. 배치에는 영향 없음(contents). -->
+                      <div :id="`member-actions-${row.id}`" class="contents">
                       <!-- 좁은 화면에서는 버튼 넷을 "⋯" 하나로 접는다. 늘어놓으면
                            이 열 하나가 화면 폭의 절반을 넘는다. (3-3) -->
                       <DropdownMenu
@@ -822,6 +921,7 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || roleBlock(row) !== null"
+                          :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="roleBlock(row) ?? (row.role === 'admin' ? '회원 등급으로 변경' : '관리자 권한 부여')"
                           @click="toggleRole(row)"
                         >
@@ -832,6 +932,7 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || isSelf(row)"
+                          :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '현역으로 되돌리기'"
                           @click="restore(row)"
                         >복귀</Button>
@@ -840,6 +941,7 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || isSelf(row)"
+                          :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '이 달부터 집계에서 제외'"
                           @click="openDormant(row)"
                         >휴면</Button>
@@ -847,6 +949,7 @@ watch(compact, (isCompact) => {
                           variant="outline"
                           size="xs"
                           :disabled="busyId === row.id || isSelf(row)"
+                          :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? '본인 PIN은 계정 창에서 변경' : '임시 PIN을 새로 발급'"
                           @click="openReset(row)"
                         >PIN 초기화</Button>
@@ -861,9 +964,10 @@ watch(compact, (isCompact) => {
                           @click="openDelete(row)"
                         >삭제</Button>
                       </div>
-                      <p v-if="!compact && blockNote(row)" class="mt-1 text-[13px] text-muted-foreground">
+                      <p v-if="!compact && blockNote(row)" :id="`block-note-${row.id}`" class="mt-1 text-[13px] text-muted-foreground">
                         {{ blockNote(row) }}
                       </p>
+                      </div>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -1119,7 +1223,10 @@ watch(compact, (isCompact) => {
           <p class="text-sm text-muted-foreground">
             본인에게 전달하면 첫 로그인에서 새 PIN 설정
           </p>
-          <Button class="w-full" @click="tempPinOpen = false">확인</Button>
+          <!-- 복사·공유 전에 닫으면 PIN 을 다시 볼 길이 없다. 버튼 이름으로 그 사실을 한 번 더 알린다. -->
+          <Button class="w-full" :variant="tempPinCopied ? 'default' : 'outline'" @click="tempPinOpen = false">
+            {{ tempPinCopied ? '확인' : '복사 안 하고 닫기' }}
+          </Button>
         </div>
       </Dialog>
 

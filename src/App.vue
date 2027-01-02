@@ -220,7 +220,7 @@ onMounted(async () => {
   <Dialog
     :open="mustChangePin"
     :dismissible="false"
-    label="새 PIN 정하기"
+    label="처음 쓰는 PIN 정하기"
     content-class="sm:max-w-sm"
   >
     <div class="w-full space-y-4">
@@ -242,5 +242,5 @@ onMounted(async () => {
       </div>
     </div>
   </Dialog>
-  <Toaster />
+  <Toaster :tab-bar="route.path !== ROUTE_PATHS.HOME" />
 </template>

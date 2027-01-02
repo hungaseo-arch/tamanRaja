@@ -144,7 +144,7 @@ describe('re7 셸·관리 UI 보강', () => {
 
   it('회원 관리 RPC 실패 문구에 행동 문구를 주어로 넘기지 않는다', () => {
     expect(members).not.toContain("describeError(rpcError, '네트워크 상태 확인 후 다시 시도')");
-    expect(members).toContain('describeFailure(rpcError, fallback)');
+    expect(members).toContain('describeFailure(rpcError, fallback, ADMIN)');
   });
 
   it('유휴 자동 로그아웃 전 예고 토스트와 [계속 사용] 버튼', () => {
@@ -155,5 +155,50 @@ describe('re7 셸·관리 UI 보강', () => {
 
   it('로그인 유지 안내에 역할별 한도 병기', () => {
     expect(loginForm).toContain("`회원 ${idleTimeoutLabel('member')}·관리자 ${idleTimeoutLabel('admin')}`");
+  });
+});
+
+describe('관리 화면 재조회 (re8 P2)', () => {
+  it('회원 관리·접속 기록은 표가 있으면 골격으로 갈아엎지 않는다', () => {
+    for (const src of [members, logs]) {
+      expect(src).toContain('const showSkeleton = computed(() => loading.value && rows.value.length === 0);');
+      expect(src).toContain(':loading="showSkeleton"');
+      expect(src).not.toMatch(/<AsyncState\s+:loading="loading"/);
+      expect(src).toContain(':aria-busy="loading || undefined"');
+    }
+  });
+
+  it('휴면 해제 되돌리기는 토스트가 아니라 닫을 때까지 남는 안내 줄에 있다', () => {
+    expect(members).not.toContain("label: '되돌리기'");
+    expect(members).not.toContain('duration: prevFrom');
+    expect(members).toContain('v-if="restoreNotice"');
+    expect(members).toContain('@click="undoRestore()"');
+    // 누른 버튼이 사라지므로 초점을 [되돌리기]로 옮긴다
+    expect(members).toMatch(/await load\(\);\s+await focusNotice\(\);/);
+  });
+
+  it('조치로 버튼이 바뀌거나 줄이 사라져도 초점을 그 줄 근처로 돌린다', () => {
+    expect(members).toContain(':id="`member-actions-${row.id}`"');
+    expect((members.match(/await keepFocusNear\(row\.id\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('관리 화면 오류 안내는 관리자에게 "관리자에게 문의"로 끝나지 않는다', () => {
+    expect(members).toContain("audience: 'admin'");
+    expect(logs).toContain("audience: 'admin'");
+  });
+
+  it('임시 PIN 창은 복사·공유 전이면 닫기 버튼 이름으로 경고한다', () => {
+    expect(members).toContain("tempPinCopied ? '확인' : '복사 안 하고 닫기'");
+  });
+
+  it('접속 기록 상세는 회원 이름(행 머리)에서 열고, 구분 필터 이름에 자동 로그아웃을 담는다', () => {
+    expect(logs).toMatch(/<TableCell row-header[^>]*>\s*<RowDetailButton/);
+    expect(logs).toContain("label: '접속 중·로그아웃·자동 로그아웃·만료'");
+  });
+});
+
+describe('토스트 위치', () => {
+  it('탭 바가 없는 로그인 화면에서는 탭 바 높이만큼 띄우지 않는다', () => {
+    expect(app).toContain('<Toaster :tab-bar="route.path !== ROUTE_PATHS.HOME" />');
   });
 });

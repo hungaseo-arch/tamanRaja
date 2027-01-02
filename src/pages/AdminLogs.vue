@@ -122,7 +122,7 @@ const memberOptions = computed(() => [
 // 배지(접속 중·로그아웃·자동 로그아웃·로그인 만료)와 같은 말로 적는다.
 const eventOptions = [
   { value: '', label: '전체 구분' },
-  { value: 'session', label: '접속 중·로그아웃·만료' },
+  { value: 'session', label: '접속 중·로그아웃·자동 로그아웃·만료' },
   ...(['login_failed', 'locked', 'pin_reset'] as const).map((k) => ({ value: k, label: EVENT_META[k].label })),
 ];
 
@@ -152,6 +152,13 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const ROW_LIMIT = 300;
 
+/**
+ * 골격(스켈레톤)은 보여 줄 줄이 없을 때만 쓴다. 필터를 바꿔 다시 읽는 동안은 기존 표를
+ * 흐리게 남겨 두고(aria-busy) 건수 줄에 "불러오는 중"을 붙인다 — 필터를 연달아 고를 때
+ * 표 높이가 튀거나 낭독 위치가 사라지지 않게.
+ */
+const showSkeleton = computed(() => loading.value && rows.value.length === 0);
+
 // 요청 순번. 필터를 연속 바꿀 때 늦게 온 이전 응답이 최신 화면을 덮지 못하게 한다.
 let loadSeq = 0;
 
@@ -174,7 +181,7 @@ async function load(): Promise<void> {
   if (rpcError) {
     // 권한 없음(42501)도 그대로 보여준다. 빈 표로 두면 기록이 없는 것과
     // 구분되지 않는다.
-    error.value = describeError(rpcError, '접속 기록 불러오기 실패');
+    error.value = describeError(rpcError, '접속 기록 불러오기 실패', { audience: 'admin' });
     rows.value = [];
   } else {
     rows.value = (data ?? []) as AuthEventRow[];
@@ -260,7 +267,7 @@ function formatDevice(ua: string | null): string {
 }
 
 // ── 줄 상세 ──────────────────────────────────────────────────────────────────
-// 좁은 화면에서는 로그아웃·접속 시간·기기 열이 숨는다. 시각을 누르면 그 줄을 통째로 본다.
+// 좁은 화면에서는 로그아웃·접속 시간·기기 열이 숨는다. 회원 이름을 누르면 그 줄을 통째로 본다.
 const compact = useCompactTable('sm');
 const detailRow = ref<AuthEventRow | null>(null);
 const detailOpen = ref(false);
@@ -327,7 +334,7 @@ watch(compact, (isCompact) => {
       <Card class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
-            :loading="loading"
+            :loading="showSkeleton"
             :error="error"
             :empty="rows.length === 0"
             label="접속 기록"
@@ -347,7 +354,11 @@ watch(compact, (isCompact) => {
                 @click="resetFilters()"
               >필터 초기화</Button>
             </template>
-            <div class="pt-4">
+            <div
+              class="pt-4 transition-opacity motion-reduce:transition-none"
+              :class="loading ? 'opacity-60' : ''"
+              :aria-busy="loading || undefined"
+            >
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
@@ -366,14 +377,15 @@ watch(compact, (isCompact) => {
                 </TableHeader>
                 <TableBody>
                   <TableRow v-for="row in rows" :key="`${row.kind}-${row.id}`" class="hover:bg-muted/50 transition-colors">
-                    <TableCell class="font-mono whitespace-nowrap">
+                    <TableCell class="font-mono whitespace-nowrap">{{ formatStart(row) }}</TableCell>
+                    <!-- 상세는 회원 관리와 같이 줄의 머리(회원 이름)에서 연다. -->
+                    <TableCell row-header class="font-medium whitespace-nowrap">
                       <RowDetailButton
                         :label="`${row.member_name} ${formatStart(row) === DASH ? '시작 시각 없음' : formatStart(row)}`"
                         :enabled="compact"
                         @click="openDetail(row)"
-                      >{{ formatStart(row) }}</RowDetailButton>
+                      >{{ row.member_name }}</RowDetailButton>
                     </TableCell>
-                    <TableCell row-header class="font-medium whitespace-nowrap">{{ row.member_name }}</TableCell>
                     <TableCell class="font-mono whitespace-nowrap hidden sm:table-cell">{{ formatEnd(row) }}</TableCell>
                     <TableCell class="text-center whitespace-nowrap">
                       <Badge :variant="rowMeta(row).variant" class="px-2 text-sm">{{ rowMeta(row).label }}</Badge>
@@ -389,11 +401,11 @@ watch(compact, (isCompact) => {
               </Table>
 
               <p class="text-sm text-muted-foreground mt-2 px-4">
-                {{ rows.length }}건
+                <template v-if="loading">불러오는 중 · </template>{{ rows.length }}건
                 <template v-if="rows.length >= ROW_LIMIT">
                   (최근 {{ ROW_LIMIT }}건까지만 표시 · 기간 축소 필요)
                 </template>
-                · 기록 180일 보관
+                · 기록 180일 보관<template v-if="compact"> · 이름을 누르면 로그아웃·기기 상세</template>
               </p>
             </div>
           </AsyncState>

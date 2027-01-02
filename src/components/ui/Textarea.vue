@@ -21,7 +21,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>();
   <textarea
     :value="props.modelValue"
     :class="cn(
-      'w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
+      'w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:bg-destructive/10',
       props.class
     )"
     @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"

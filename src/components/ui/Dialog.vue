@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onKeyStroke, useScrollLock } from '@vueuse/core';
-import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, provide, ref, useId, useTemplateRef, watch, watchEffect } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
-import { openDialogStack } from './dialogStack';
+import { DIALOG_TITLE_KEY, openDialogStack } from './dialogStack';
 
 /**
  * Dialog (Headless 모달)
@@ -16,7 +16,10 @@ import { openDialogStack } from './dialogStack';
 interface Props {
   open: boolean;
   contentClass?: string;
-  /** 모달의 이름. 화면 낭독기가 열릴 때 읽어준다. */
+  /**
+   * 모달의 대체 이름. 안에 DialogTitle 이 있으면 그 제목이 이름이 되고(aria-labelledby),
+   * 이 값은 제목 없는 창에서만 aria-label 로 쓰인다.
+   */
   label?: string;
   /**
    * false 면 닫기 버튼·Esc·바깥 클릭으로 닫히지 않는다. 사용자가 반드시
@@ -47,6 +50,15 @@ const isOpen = computed({
 });
 
 const bodyRef = useTemplateRef<HTMLElement>('bodyRef');
+
+// 보이는 제목(DialogTitle)과 낭독 이름을 한 출처로 묶는다. 제목 문구를 바꿔도 이름이 따라간다.
+const titleId = `dialog-title-${useId()}`;
+const titleCount = ref(0);
+provide(DIALOG_TITLE_KEY, {
+  id: titleId,
+  register: () => { titleCount.value += 1; },
+  unregister: () => { titleCount.value = Math.max(0, titleCount.value - 1); },
+});
 const isLocked = useScrollLock(typeof document !== 'undefined' ? document.body : null);
 
 watchEffect(() => {
@@ -166,7 +178,8 @@ function onTab(e: KeyboardEvent): void {
             ref="bodyRef"
             role="dialog"
             aria-modal="true"
-            :aria-label="label"
+            :aria-labelledby="titleCount > 0 ? titleId : undefined"
+            :aria-label="titleCount > 0 ? undefined : label"
             :aria-busy="busy || undefined"
             tabindex="-1"
             :class="cn(
@@ -184,7 +197,7 @@ function onTab(e: KeyboardEvent): void {
               class="absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-30"
               @click="close"
             >
-              <X class="h-4 w-4" />
+              <X class="h-4 w-4" aria-hidden="true" />
             </button>
             <slot />
           </div>

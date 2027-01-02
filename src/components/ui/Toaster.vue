@@ -4,6 +4,9 @@ import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 
 const { toasts, dismiss, pause, resume } = useToast();
+
+// 하단 탭 바(lg 미만)가 있는 화면이면 그 높이만큼 띄운다. 탭 바가 없는 로그인 화면은 바닥 가까이.
+const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true });
 </script>
 
 <template>
@@ -15,7 +18,10 @@ const { toasts, dismiss, pause, resume } = useToast();
          오류 토스트에 role=alert 를 따로 달지 않는다. 이 라이브 영역 안에
          또 라이브 영역을 두면 같은 글을 두 번 읽는 낭독기가 있다. -->
     <div
-      class="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] left-4 right-4 sm:left-auto lg:bottom-4 z-60 flex sm:w-full sm:max-w-sm flex-col gap-2"
+      :class="cn(
+        'fixed left-4 right-4 sm:left-auto z-60 flex sm:w-full sm:max-w-sm flex-col gap-2',
+        props.tabBar ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] lg:bottom-4' : 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]'
+      )"
       role="status"
       aria-live="polite"
       aria-atomic="false"

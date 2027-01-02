@@ -103,3 +103,32 @@ describe('떠 있는 요소', () => {
     expect(dropdown).not.toContain('disabled:opacity-50');
   });
 });
+
+const app = read('App.vue');
+const textarea = read('components/ui/Textarea.vue');
+
+describe('모달 이름 (re8 P2)', () => {
+  it('DialogTitle 이 있으면 보이는 제목이 곧 낭독 이름(aria-labelledby)이다', () => {
+    expect(dialog).toContain(':aria-labelledby="titleCount > 0 ? titleId : undefined"');
+    expect(dialog).toContain(':aria-label="titleCount > 0 ? undefined : label"');
+    expect(title).toContain(':id="link?.id"');
+    expect(title).toContain('link?.register()');
+  });
+
+  it('강제 PIN 창의 label 대체값도 보이는 제목과 같다', () => {
+    expect(app).toContain('label="처음 쓰는 PIN 정하기"');
+    expect(app).toContain('<DialogTitle class="mb-0">처음 쓰는 PIN 정하기</DialogTitle>');
+  });
+
+  it('닫기 X 아이콘은 장식이다', () => {
+    expect(dialog).toContain('<X class="h-4 w-4" aria-hidden="true" />');
+  });
+});
+
+describe('오류 입력 표기 (DESIGN.md Inputs · Error)', () => {
+  it('Input·Select·Textarea 모두 빨간 테두리 + bg-destructive/10', () => {
+    expect(input).toContain("ariaInvalid && 'border-destructive bg-destructive/10'");
+    expect(select).toContain('border-destructive bg-destructive/10');
+    expect(textarea).toContain('aria-invalid:bg-destructive/10');
+  });
+});

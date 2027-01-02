@@ -190,6 +190,7 @@ components:
 ### Tables
 - **Style:** 글자 text-sm(14px), 보조 부제 13px, 열 제목 sticky, 숫자 칸 font-mono, 첫 두 열 sticky
 - **정렬:** 열 제목 버튼으로 정렬. `aria-sort` 표시
+- **재조회:** 표가 이미 있으면 골격(스켈레톤)으로 갈아엎지 않음. 기존 표 유지 + `aria-busy` + 새로고침 버튼 회전, 골격은 첫 로드(빈 표)만. 확인 없는 조치의 되돌리기는 토스트가 아니라 닫을 때까지 남는 화면 안 안내 줄에 둠
 
 ### Alerts
 - `ui/Alert.vue`. 기본 `role="status"`, 즉시 알려야 할 오류만 `role="alert"`
