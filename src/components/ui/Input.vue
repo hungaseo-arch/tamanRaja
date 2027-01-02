@@ -21,8 +21,11 @@ interface Props {
   readonly?: boolean;
   disabled?: boolean;
   required?: boolean;
-  /** 툴바에 놓일 때는 'xs'. Select·Button 의 size="xs" 와 높이·글자 크기가 같다. */
-  size?: 'default' | 'xs';
+  /**
+   * 툴바에 놓일 때는 'xs'. Select·Button 의 size="xs" 와 높이·글자 크기가 같다.
+   * 표 안 편집 칸은 'cell' : 모바일 44px·16px, sm 이상 28px·14px. 폭은 쓰는 쪽이 정한다.
+   */
+  size?: 'default' | 'xs' | 'cell';
   class?: string;
 }
 
@@ -35,6 +38,7 @@ const props = withDefaults(defineProps<Props>(), {
 const SIZE_CLASS = {
   default: 'h-11 px-3 py-2 text-base sm:text-sm sm:h-10',
   xs: 'h-8 px-2.5 py-0 text-base sm:text-[13px] sm:h-7',
+  cell: 'h-11 px-1 py-0 text-base sm:text-sm sm:h-7',
 } as const;
 
 const emit = defineEmits<{

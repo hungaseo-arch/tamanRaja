@@ -27,11 +27,16 @@ const { toasts, dismiss, pause, resume } = useToast();
         leave-from-class="opacity-100"
         leave-to-class="opacity-0"
       >
+        <!-- 마우스는 올려둔 동안, 터치는 누르고 있는 동안 멈춘다. 손을 떼면 시간이
+             처음부터 다시 흐르므로 되돌리기 토스트를 읽을 시간을 벌 수 있다. -->
         <div
           v-for="t in toasts"
           :key="t.id"
           @pointerenter="(e: PointerEvent) => e.pointerType === 'mouse' && pause(t.id)"
           @pointerleave="(e: PointerEvent) => e.pointerType === 'mouse' && resume(t.id)"
+          @pointerdown="(e: PointerEvent) => e.pointerType !== 'mouse' && pause(t.id)"
+          @pointerup="(e: PointerEvent) => e.pointerType !== 'mouse' && resume(t.id)"
+          @pointercancel="(e: PointerEvent) => e.pointerType !== 'mouse' && resume(t.id)"
           @focusin="pause(t.id)"
           @focusout="resume(t.id)"
           :class="cn(
@@ -54,7 +59,7 @@ const { toasts, dismiss, pause, resume } = useToast();
             </div>
             <button
               type="button"
-              class="-m-2 flex h-11 w-11 shrink-0 items-center justify-center text-lg opacity-70 hover:opacity-100"
+              class="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-lg hover:bg-foreground/10"
               aria-label="닫기"
               @click="dismiss(t.id)"
             >

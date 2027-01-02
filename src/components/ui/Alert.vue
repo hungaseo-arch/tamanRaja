@@ -10,6 +10,8 @@ const alertVariants = cva(
       variant: {
         default: 'bg-background text-foreground',
         destructive: 'border-destructive/50 text-destructive [&>svg]:text-destructive',
+        // 주의 : 저장은 됐지만 확인이 필요한 상태. 오류와 같은 자리에 쓰지 않는다.
+        warning: 'border-warning-border bg-warning-surface text-foreground [&>svg]:text-warning',
       },
     },
     defaultVariants: { variant: 'default' },
@@ -20,7 +22,7 @@ type AlertVariant = VariantProps<typeof alertVariants>['variant'];
 
 interface Props {
   variant?: AlertVariant;
-  /** 기본: 오류(destructive)는 alert(즉시 읽음), 그 밖의 안내는 status(차례에 읽음). */
+  /** 기본: 오류(destructive)는 alert(즉시 읽음), 주의(warning)와 그 밖의 안내는 status(차례에 읽음). */
   role?: 'alert' | 'status' | 'none';
   class?: string;
 }

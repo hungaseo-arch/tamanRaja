@@ -21,6 +21,8 @@ const buttonVariants = cva(
         // 화면 위쪽 툴바(엑셀·수정·저장 등)에 놓이는 규격. Select 의 size="xs" 와 짝이다.
         // 모바일(<sm)은 32px, sm 이상은 조밀한 28px. 글자는 어디서나 13px.
         xs: 'h-8 rounded-md px-2 text-[13px] sm:h-7 sm:px-2',
+        // 화면 아래 고정 저장 줄의 버튼. 손가락이 닿는 자리라 모바일 44px, sm 이상은 xs 와 같다.
+        bar: 'h-11 rounded-md px-3 text-[13px] sm:h-7 sm:px-2',
         lg: 'h-11 rounded-md px-6',
         icon: 'h-11 w-11 sm:h-10 sm:w-10',
       },

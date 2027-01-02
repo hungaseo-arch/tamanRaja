@@ -21,7 +21,7 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
-  /** 고를 수 없는 이유. 이름 뒤 괄호에 붙는다. 없으면 '예정' */
+  /** 고를 수 없는 이유. 이름 뒤 괄호에 붙는다. 없으면 '선택 불가' */
   disabledReason?: string;
 }
 
@@ -33,8 +33,11 @@ interface Props extends /* @vue-ignore */ Omit<SelectHTMLAttributes, 'size'> {
   placeholder?: string;
   id?: string;
   disabled?: boolean;
-  /** 툴바에 놓일 때는 'xs'. Button 의 size="xs" 와 높이·글자 크기가 같다. */
-  size?: 'default' | 'xs';
+  /**
+   * 툴바에 놓일 때는 'xs'. Button 의 size="xs" 와 높이·글자 크기가 같다.
+   * 표 안 편집 칸은 'cell' : 모바일 44px·16px, sm 이상 28px·14px, 가운데 정렬.
+   */
+  size?: 'default' | 'xs' | 'cell';
   class?: string;
   selectClass?: string;
 }
@@ -48,6 +51,7 @@ const props = withDefaults(defineProps<Props>(), {
 const SIZE_CLASS = {
   default: 'h-11 py-2 text-base sm:text-sm sm:h-10',
   xs: 'h-8 py-0 pl-2.5 pr-7 text-base sm:pl-3 sm:pr-9 sm:text-[13px] sm:h-7',
+  cell: 'h-11 py-0 pl-1 pr-7 text-center text-base sm:text-sm sm:h-7 cursor-pointer',
 } as const;
 
 const emit = defineEmits<{
