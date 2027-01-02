@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { useToast } from '@/composables/useToast';
+import { openDialogStack } from '@/components/ui/dialogStack';
 
 // 모바일(375px) 가독성 규칙을 소스 문자열로 지킨다. 실제 렌더 폭은 실기기에서 확인한다.
 const read = (p: string): string => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -537,5 +539,77 @@ describe('re13 셸·관리 UI 정리', () => {
     expect(members).toContain("'이 달부터 월간 표에 표시'");
     expect(members).toContain('임시 PIN은 추가 직후 한 번만 표시');
     expect(members).toContain("formatLastLogin(detailRow.last_login_at, { full: true })");
+  });
+});
+
+describe('re14 셸·관리 UI 정리', () => {
+  const toaster = read('components/ui/Toaster.vue');
+  const dialog = read('components/ui/Dialog.vue');
+  const footer = read('components/ui/DialogFooter.vue');
+  const toastSrc = read('composables/useToast.ts');
+  const loginForm = read('components/LoginForm.vue');
+  const css = read('index.css');
+  const design = readFileSync(new URL('../../DESIGN.md', import.meta.url), 'utf8');
+
+  it('창이 열린 채 띄운 토스트는 그 창(aria-modal) 안에 그린다 (audit P2)', () => {
+    expect(toastSrc).toContain('host: openDialogStack[openDialogStack.length - 1],');
+    // 화면 Toaster 는 창 없이 띄운 것·띄운 창이 닫힌 것만, 창 안 Toaster 는 자기 창 것만
+    expect(toaster).toContain('props.host ? t.host === props.host : !t.host || !openDialogStack.includes(t.host)');
+    expect(toaster).toContain('<Teleport to="body" :disabled="!!props.host">');
+    expect(toaster).toContain('<IdleWarningNotice :active="idleHere" v-if="!props.host"');
+    // 창 본문(bodyRef) 안, 슬롯 뒤 → Tab 가두기 대상에 토스트 닫기·동작 버튼이 들어간다
+    const body = dialog.slice(dialog.indexOf('ref="bodyRef"'));
+    expect(body).toContain('<Toaster :host="selfKey" />');
+    expect(body.indexOf('<slot />')).toBeLessThan(body.indexOf('<Toaster :host="selfKey" />'));
+  });
+
+  it('토스트 host 는 띄우는 순간 맨 위 창이다', () => {
+    const { toast, toasts, dismiss } = useToast();
+    const a = Symbol('a');
+    const b = Symbol('b');
+    openDialogStack.push(a, b);
+    const id = toast({ title: '저장 실패', variant: 'destructive', duration: 0 });
+    expect(toasts.value.find((t) => t.id === id)?.host).toBe(b);
+    openDialogStack.splice(0);
+    const id2 = toast({ title: '저장 완료', duration: 0 });
+    expect(toasts.value.find((t) => t.id === id2)?.host).toBeUndefined();
+    dismiss();
+  });
+
+  it('임시 PIN 복사·공유 실패는 창 안 alert 문단으로 알린다 (토스트 아님)', () => {
+    expect(members).toContain('<p role="alert" class="text-sm font-medium text-destructive empty:my-0">{{ tempPinError }}</p>');
+    expect(members).toContain("tempPinError.value = '복사 실패 · 숫자를 직접 옮겨 적기 필요';");
+    expect(members).toContain("tempPinError.value = '공유 실패 · 복사 후 직접 전달 필요';");
+    expect(members).not.toContain("toast({ title: '복사 실패'");
+    expect(members).not.toContain("toast({ title: '공유 실패'");
+    // PIN 값은 안내 문구에 넣지 않는다
+    expect(members).not.toMatch(/tempPinError\.value = `[^`]*pin/);
+  });
+
+  it('입력칸 없는 확인창은 첫 초점을 [취소]에 둔다 (critique P3-1)', () => {
+    expect(dialog).toContain("props.initialFocus === 'cancel' ? '.dialog-footer > button:first-child'");
+    expect(footer).toContain("'dialog-footer grid grid-cols-2");
+    expect(members.match(/initial-focus="cancel"/g)?.length).toBe(3);
+  });
+
+  it('처리 중 닫기 시도는 sr 상태 문구로 알린다 (critique P3-2)', () => {
+    expect(dialog).toContain("busyHint.value = '처리 중 · 끝난 뒤 닫기 가능';");
+    expect(dialog).toContain('<p class="sr-only" role="status">{{ busyHint }}</p>');
+  });
+
+  it('실패 경로에서도 초점을 되돌린다 (audit P3)', () => {
+    expect(loginForm).toContain('if (refocusPin) void nextTick(() => pinInput.value?.focus());');
+    const restore = members.slice(members.indexOf('async function restore('), members.indexOf('// 완료 알림은 안내 줄'));
+    expect(restore.match(/void keepFocusNear\(row\.id\);/g)?.length).toBe(2);
+  });
+
+  it('iPadOS Safari 는 맥과 구분되지 않아 \'맥·아이패드\'로 표기한다', () => {
+    expect(logs).toContain("/Macintosh|Mac OS/.test(ua) ? '맥·아이패드'");
+  });
+
+  it('표 줄 주의 글자 토큰(--warning-text)이 index.css 와 DESIGN.md 에 있다', () => {
+    expect(css).toContain('--warning-text: color-mix(in oklch, var(--warning) 88%, var(--foreground));');
+    expect(css).toContain('--color-warning-text: var(--warning-text);');
+    expect(design).toContain('`--warning-text`');
   });
 });

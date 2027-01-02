@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue';
+import { openDialogStack } from '@/components/ui/dialogStack';
 
 /**
  * useToast (Vue 3 Composable)
@@ -21,6 +22,11 @@ export interface ToastItem {
   description?: string;
   variant?: ToastVariant;
   action?: ToastAction;
+  /**
+   * 띄울 때 맨 위에 열려 있던 창(Dialog). 그 창이 열려 있는 동안은 창 안에 그린다 —
+   * aria-modal 창 밖의 토스트는 낭독·Tab 이 닿지 않는다. 창이 닫히면 화면 토스트 자리로 돌아간다.
+   */
+  host?: symbol;
 }
 
 export interface ToastInput {
@@ -73,6 +79,7 @@ export function useToast() {
       description: input.description,
       variant: input.variant ?? 'default',
       action: input.action,
+      host: openDialogStack[openDialogStack.length - 1],
     };
 
     const next = [item, ...toasts.value];

@@ -105,6 +105,9 @@ async function handleLogin(e: Event): Promise<void> {
   }
 
   submitting.value = true;
+  // 통신·서버 오류로 끝나면 눌렀던 [로그인]이 잠겼다 풀리는 사이 초점이 문서 맨 앞으로 빠진다.
+  // 값이 남아 있는 PIN 칸으로 돌려 Enter 한 번으로 다시 시도하게 한다.
+  let refocusPin = false;
   try {
     const result = await login(selectedMember.value, pin.value, remember.value);
     if (result.ok) {
@@ -115,13 +118,17 @@ async function handleLogin(e: Event): Promise<void> {
     loginError.value = describeLoginError(result);
     // 서버에 닿지 못했거나 서버 오류면 PIN 잘못이 아니다. PIN 칸을 오류로 표시하지도,
     // 지우지도 않아 그대로 다시 누르면 된다.
-    if (result.reason === 'network' || result.reason === 'error') return;
+    if (result.reason === 'network' || result.reason === 'error') {
+      refocusPin = true;
+      return;
+    }
     errorField.value = 'pin';
     pin.value = '';
     await nextTick();
     pinInput.value?.focus();
   } finally {
     submitting.value = false;
+    if (refocusPin) void nextTick(() => pinInput.value?.focus());
   }
 }
 </script>

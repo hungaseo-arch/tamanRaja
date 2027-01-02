@@ -5,6 +5,7 @@ import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { DIALOG_TITLE_KEY, openDialogStack } from './dialogStack';
 import IdleWarningNotice from './IdleWarningNotice.vue';
+import Toaster from './Toaster.vue';
 
 /**
  * Dialog (Headless 모달)
@@ -37,9 +38,16 @@ interface Props {
    * 저장 도중 창이 닫혀 결과를 못 보거나 입력이 사라지는 것을 막는다.
    */
   busy?: boolean;
+  /**
+   * 열 때 처음 초점을 줄 요소. 'cancel' 은 DialogFooter 왼쪽 버튼([취소]), 그 밖은 창 안 CSS 선택자.
+   * 입력칸 없는 확인창은 'cancel' 을 준다 —
+   * 지정이 없으면 첫 입력칸, 그다음 첫 조작 요소(닫기 ×)라 본문보다 '닫기'를 먼저 듣고
+   * 주 동작까지 Tab 을 여러 번 눌러야 한다. 파괴 동작 버튼은 지정하지 않는다(Enter 한 번에 실행됨).
+   */
+  initialFocus?: string;
 }
 
-const props = withDefaults(defineProps<Props>(), { dismissible: true, closeOnOutside: true, busy: false });
+const props = withDefaults(defineProps<Props>(), { dismissible: true, closeOnOutside: true, busy: false, initialFocus: undefined });
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void;
@@ -89,8 +97,16 @@ onKeyStroke('Escape', () => {
   if (isTop.value) close();
 });
 
+// 처리 중(busy) Esc·바깥 클릭은 막되 말없이 무시하지 않는다. 키보드 사용자에게는 반응 없음으로 들린다.
+const busyHint = ref('');
+watch(() => props.busy, (busy) => { if (!busy) busyHint.value = ''; });
+
 function close(): void {
-  if (!props.dismissible || props.busy) return;
+  if (!props.dismissible) return;
+  if (props.busy) {
+    busyHint.value = '처리 중 · 끝난 뒤 닫기 가능';
+    return;
+  }
   isOpen.value = false;
 }
 
@@ -120,9 +136,12 @@ watch(isOpen, async (open) => {
     lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     openedAt = location.hash;
     await nextTick();
-    // 첫 입력칸이 있으면 거기로, 없으면 모달 자신에게.
-    const first = focusables().find((el) => el.tagName === 'INPUT' || el.tagName === 'SELECT');
-    (first ?? focusables()[0] ?? bodyRef.value)?.focus();
+    // 지정 요소(initialFocus) → 첫 입력칸 → 첫 조작 요소 → 모달 자신.
+    const items = focusables();
+    const selector = props.initialFocus === 'cancel' ? '.dialog-footer > button:first-child' : props.initialFocus;
+    const chosen = selector ? bodyRef.value?.querySelector<HTMLElement>(selector) : null;
+    const first = chosen ?? items.find((el) => el.tagName === 'INPUT' || el.tagName === 'SELECT');
+    (first ?? items[0] ?? bodyRef.value)?.focus();
   } else {
     // 창을 연 버튼이 그사이 사라졌으면(목록 갱신·화면 이동) 초점을 옮기지 않는다.
     // 문서에서 떨어진 요소에 focus() 를 부르면 초점이 body 로 빠진다.
@@ -207,6 +226,10 @@ function onTab(e: KeyboardEvent): void {
                  창을 스크롤해 둔 채여도 보이도록 위에 붙인다. 오른쪽은 닫기(×) 자리를 비운다. -->
             <IdleWarningNotice :active="isTop" class="sticky top-0 z-10 mb-4 mr-10 sm:mr-8" />
             <slot />
+            <!-- 이 창이 열린 채 띄운 토스트(저장 실패·복사 실패 등). 창 밖에 그리면 aria-modal 때문에
+                 낭독·Tab 이 닿지 않아 창 안 끝에 붙인다. 낭독 영역은 창이 열려 있는 동안 늘 있다. -->
+            <Toaster :host="selfKey" />
+            <p class="sr-only" role="status">{{ busyHint }}</p>
           </div>
         </Transition>
       </div>

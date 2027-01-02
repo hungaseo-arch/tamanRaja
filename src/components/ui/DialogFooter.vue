@@ -11,9 +11,10 @@ const props = defineProps<Props>();
 </script>
 
 <template>
+  <!-- dialog-footer: 스타일 없는 표지 클래스. Dialog initial-focus="cancel" 이 왼쪽 버튼([취소])을 찾는다 -->
   <div
     :class="cn(
-      'grid grid-cols-2 gap-2 pt-2 sm:flex sm:justify-end sm:gap-3 [&>button]:h-11 sm:[&>button]:min-w-24',
+      'dialog-footer grid grid-cols-2 gap-2 pt-2 sm:flex sm:justify-end sm:gap-3 [&>button]:h-11 sm:[&>button]:min-w-24',
       props.class
     )"
   >

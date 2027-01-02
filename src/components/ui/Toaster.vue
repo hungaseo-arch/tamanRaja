@@ -8,17 +8,25 @@ import { openDialogStack } from './dialogStack';
 
 const { toasts, dismiss, pause, resume } = useToast();
 
+// tabBar: 하단 탭 바(lg 미만)가 있는 화면이면 그 높이만큼 띄운다. 탭 바가 없는 로그인 화면은 바닥 가까이.
+// host: 주면 그 창(Dialog) 안에 붙는 창 안 토스트 자리가 된다(Teleport·고정 위치 없음).
+const props = withDefaults(defineProps<{ tabBar?: boolean; host?: symbol }>(), { tabBar: true, host: undefined });
+
 // 오류(destructive) 토스트는 읽던 문장을 끊고 바로 알리도록 alert 영역에, 나머지는 polite 영역에
 // 나눠 담는다. 두 영역은 형제라 라이브 영역이 겹치지 않는다(겹치면 두 번 읽는 낭독기가 있다).
-const politeToasts = computed(() => toasts.value.filter((t) => t.variant !== 'destructive'));
-const alertToasts = computed(() => toasts.value.filter((t) => t.variant === 'destructive'));
+// 창이 열린 채 띄운 토스트(host)는 그 창이 열려 있는 동안 창 안의 Toaster(host 지정)가 그린다.
+// 화면 Toaster 는 창 없이 띄운 것과, 띄운 창이 이미 닫힌 것만 그린다. 한 토스트는 한 곳에만 있다.
+const mine = computed(() =>
+  toasts.value.filter((t) =>
+    props.host ? t.host === props.host : !t.host || !openDialogStack.includes(t.host),
+  ),
+);
+const politeToasts = computed(() => mine.value.filter((t) => t.variant !== 'destructive'));
+const alertToasts = computed(() => mine.value.filter((t) => t.variant === 'destructive'));
 const regions = computed(() => [
   { key: 'polite', role: 'status', live: 'polite', items: politeToasts.value },
   { key: 'alert', role: 'alert', live: 'assertive', items: alertToasts.value },
 ] as const);
-
-// 하단 탭 바(lg 미만)가 있는 화면이면 그 높이만큼 띄운다. 탭 바가 없는 로그인 화면은 바닥 가까이.
-const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true });
 
 // 토스트 안 버튼의 초점 표시는 토스트 글자색(currentColor)으로 그린다. 전역 :focus-visible 의
 // 초록(--ring)은 빨간(destructive) 토스트 바탕 위에서 대비가 1.5:1 안팎이라 보이지 않는다(WCAG 1.4.11).
@@ -34,19 +42,22 @@ const idleHere = computed(() => openDialogStack.length === 0);
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport to="body" :disabled="!!props.host">
     <!-- 토스트는 화면 낭독기에 자동으로 읽히지 않는다. 라이브 영역을 늘 떠 있게 두고(v-if 금지 —
          나중에 생긴 라이브 영역은 브라우저가 무시한다) 안에 새 토스트가 들어오면 읽힌다. (P2-1)
          영역은 둘: 일반 알림 status(polite), 오류 alert(assertive). 서로 감싸지 않는 형제라
          같은 글을 두 번 읽지 않는다. 토스트 하나하나에는 role 을 달지 않는다. -->
     <div
-      :class="cn(
-        'pointer-events-none fixed left-4 right-4 sm:left-auto z-60 flex sm:w-full sm:max-w-sm flex-col',
-        props.tabBar ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] lg:bottom-4' : 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]'
-      )"
+      :class="props.host
+        ? cn('sticky bottom-0 z-10 flex flex-col', mine.length > 0 && 'mt-4')
+        : cn(
+          'pointer-events-none fixed left-4 right-4 sm:left-auto z-60 flex sm:w-full sm:max-w-sm flex-col',
+          props.tabBar ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] lg:bottom-4' : 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]'
+        )"
     >
-      <!-- 예고는 일반 토스트보다 위에 고정한다. 다른 토스트가 쌓여도 묻히지 않게. -->
-      <IdleWarningNotice :active="idleHere" class="mb-2" />
+      <!-- 예고는 일반 토스트보다 위에 고정한다. 다른 토스트가 쌓여도 묻히지 않게.
+           창 안 토스트 자리(host)에는 그리지 않는다 — 창은 예고를 자기 맨 위에 따로 그린다. -->
+      <IdleWarningNotice :active="idleHere" v-if="!props.host" class="mb-2" />
       <div
         v-for="region in regions"
         :key="region.key"

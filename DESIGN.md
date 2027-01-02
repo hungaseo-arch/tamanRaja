@@ -113,6 +113,7 @@ components:
 - **본인 행 바탕** (oklch(0.97 0.025 145)): 로그인 회원 본인 행. 의미색 글자 모두 4.5:1 이상 유지. `--row-self`
 - **인간미 청록** (oklch(0.48 0.1 195)): 핸디 인간미 보정값. 인상 빨강·인하 파랑과 구분, 흰 바탕 4.5:1 이상. `--humanity`
 - **주의 호박색** (oklch(0.554 0.135 66.442)): 주의 글자. 바탕 `--warning-surface`, 테두리 `--warning-border`와 한 묶음. `--warning`
+- **표 줄 주의 글자** (color-mix(--warning 88%, --foreground)): 표 줄 안 '미정' 등 주의 글자. 흰 바탕·Winner 줄 위 4.5:1 이상. `--warning-text`(`text-warning-text`)
 - **평균 스코어 잉크** (oklch(0.32 0.02 145)): 연간 랭킹 평균 스코어 숫자. Host 보라와 겹치지 않게 무채색. `--avg-score`
 - **1등조 먹색** (oklch(0.32 0.02 145)): 1등조 배지 바탕, 글자는 `--group-first-foreground`(12:1 이상). 2등조는 secondary. 조는 부호·방향이 아니라 무채색. `--group-first`
 - **모달 배경막** (oklch(0 0 0 / 0.5)): 뒤 화면을 가리되 맥락은 보이게. `--overlay`

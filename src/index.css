@@ -103,6 +103,8 @@
   --warning: oklch(0.554 0.135 66.442);
   --warning-surface: oklch(0.987 0.026 102.212);
   --warning-border: oklch(0.795 0.184 86.047);
+  /* 표 줄 안 주의 글자. 먹색 쪽으로 12% 당긴 호박색. 흰 바탕·Winner 줄(primary 5%) 위 모두 5:1 이상 */
+  --warning-text: color-mix(in oklch, var(--warning) 88%, var(--foreground));
   --group-first: oklch(0.32 0.02 145);
   --avg-score: oklch(0.32 0.02 145);
   /* 1등조 배지 글자 (group-first 위 12:1 이상) */
@@ -157,6 +159,7 @@
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-warning-border: var(--warning-border);
+  --color-warning-text: var(--warning-text);
   /* 연간 랭킹 상위 4명 카드 (rank.ts PODIUM_CARD). 값은 기존 Tailwind 팔레트 그대로, 이름만 의미로 붙였다. */
   --color-podium-1: var(--color-yellow-400);
   --color-podium-1-bg: var(--color-yellow-50);

@@ -98,6 +98,7 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
 
   if (!result.ok) {
     savingAttendance.value = false;
+    // 참석 창이 열려 있어 이 토스트는 그 창 안에 그려진다(useToast host · aria-modal 밖은 낭독·Tab 불가).
     toast({
       title: '저장 실패',
       // 화면 값은 setAttendance 안에서 이미 원래대로 돌아갔다.

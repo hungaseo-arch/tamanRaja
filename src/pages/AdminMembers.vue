@@ -205,6 +205,8 @@ const tempPinOpen = computed({
   set: (open: boolean) => { if (!open) tempPin.value = null; },
 });
 const tempPinCopied = ref(false);
+// 복사·공유 실패 사유. 창 밖 토스트는 aria-modal 때문에 낭독·Tab 이 닿지 않아 창 안 문단(role=alert)에 둔다.
+const tempPinError = ref('');
 
 function showTempPin(name: string, pin: string | undefined): void {
   if (!pin) {
@@ -216,6 +218,7 @@ function showTempPin(name: string, pin: string | undefined): void {
     return;
   }
   tempPinCopied.value = false;
+  tempPinError.value = '';
   tempPin.value = { name, pin };
 }
 
@@ -224,8 +227,9 @@ async function copyTempPin(): Promise<void> {
   try {
     await navigator.clipboard.writeText(tempPin.value.pin);
     tempPinCopied.value = true;
+    tempPinError.value = '';
   } catch {
-    toast({ title: '복사 실패', description: '숫자를 직접 옮겨 적기 필요', variant: 'destructive' });
+    tempPinError.value = '복사 실패 · 숫자를 직접 옮겨 적기 필요';
   }
 }
 
@@ -241,10 +245,11 @@ async function shareTempPin(): Promise<void> {
     });
     // 공유 창에서 보냈으면 복사와 같이 전달한 것으로 본다(닫기 버튼 문구).
     tempPinCopied.value = true;
+    tempPinError.value = '';
   } catch (e) {
     // 사용자가 공유 창을 닫은 경우(AbortError)는 실패가 아니다.
     if (e instanceof DOMException && e.name === 'AbortError') return;
-    toast({ title: '공유 실패', description: '복사 후 직접 전달 필요', variant: 'destructive' });
+    tempPinError.value = '공유 실패 · 복사 후 직접 전달 필요';
   }
 }
 
@@ -558,13 +563,18 @@ async function restore(row: AdminMemberRow): Promise<void> {
   );
   busyId.value = null;
 
-  if (!res) return;
+  // 실패하면 잠겼던 [복귀]가 풀리는 사이 빠진 초점을 그 줄로 돌린다(성공은 안내 줄이 받는다).
+  if (!res) {
+    void keepFocusNear(row.id);
+    return;
+  }
   if (!res.ok) {
     toast({
       title: '복귀 처리 실패',
       description: describeReason(res.reason, UNKNOWN_REASON),
       variant: 'destructive',
     });
+    void keepFocusNear(row.id);
     return;
   }
 
@@ -1154,8 +1164,8 @@ watch(compact, (isCompact) => {
         </form>
       </Dialog>
 
-      <!-- 등급 변경 확인 -->
-      <Dialog v-model:open="roleOpen" label="등급 변경" content-class="sm:max-w-sm" :close-on-outside="false" :busy="roleSaving">
+      <!-- 등급 변경 확인. 입력칸 없는 확인창은 첫 초점을 [취소]에(닫기 × 대신) · 등급·초기화·삭제 공통 -->
+      <Dialog v-model:open="roleOpen" label="등급 변경" content-class="sm:max-w-sm" :close-on-outside="false" :busy="roleSaving" initial-focus="cancel">
         <div class="space-y-3">
           <DialogTitle class="mb-0">등급 변경</DialogTitle>
           <p class="text-sm">
@@ -1227,7 +1237,7 @@ watch(compact, (isCompact) => {
       </Dialog>
 
       <!-- PIN 초기화 -->
-      <Dialog v-model:open="resetOpen" label="PIN 초기화" content-class="sm:max-w-sm" :close-on-outside="false" :busy="resetSaving">
+      <Dialog v-model:open="resetOpen" label="PIN 초기화" content-class="sm:max-w-sm" :close-on-outside="false" :busy="resetSaving" initial-focus="cancel">
         <div class="space-y-3">
           <DialogTitle class="mb-0">PIN 초기화</DialogTitle>
           <p class="text-sm">
@@ -1252,7 +1262,7 @@ watch(compact, (isCompact) => {
       </Dialog>
 
       <!-- 삭제. 다른 확인 창과 같이 바깥을 눌러도 닫히지 않는다 (취소·Esc·닫기로만). -->
-      <Dialog v-model:open="deleteOpen" label="회원 삭제" content-class="sm:max-w-sm" :close-on-outside="false" :busy="deleteSaving">
+      <Dialog v-model:open="deleteOpen" label="회원 삭제" content-class="sm:max-w-sm" :close-on-outside="false" :busy="deleteSaving" initial-focus="cancel">
         <div class="space-y-3">
           <DialogTitle class="mb-0 text-destructive">회원 삭제</DialogTitle>
           <p class="text-sm">
@@ -1291,6 +1301,8 @@ watch(compact, (isCompact) => {
               공유
             </Button>
           </div>
+          <!-- 낭독 영역은 늘 DOM 에 둔다(나중에 생긴 alert 는 읽히지 않는 낭독기가 있다). 빈 동안은 높이·간격 없음. -->
+          <p role="alert" class="text-sm font-medium text-destructive empty:my-0">{{ tempPinError }}</p>
           <p class="text-sm text-destructive font-medium">
             이 창을 닫으면 다시 볼 수 없음
           </p>

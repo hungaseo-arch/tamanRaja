@@ -302,7 +302,8 @@ function formatDevice(ua: string | null): string {
     /iPhone/.test(ua)     ? '아이폰'
     : /iPad/.test(ua)     ? '아이패드'
     : /Android/.test(ua)  ? '안드로이드'
-    : /Macintosh|Mac OS/.test(ua) ? '맥'
+    // iPadOS 13 이후 Safari 는 UA 에 'Macintosh' 를 보내 맥과 구분되지 않는다(상세 창 기기 원문으로 확인).
+    : /Macintosh|Mac OS/.test(ua) ? '맥·아이패드'
     : /Windows/.test(ua)  ? '윈도우'
     : '기타';
   const browser =
