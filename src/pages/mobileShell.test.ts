@@ -280,3 +280,63 @@ describe('re9 셸·관리 UI 보강', () => {
     expect(checkbox).toContain('<Check v-if="checked" class="h-3.5 w-3.5" aria-hidden="true" />');
   });
 });
+
+describe('re10 셸·관리 UI 정리', () => {
+  const button = read('components/ui/Button.vue');
+  const dialog = read('components/ui/Dialog.vue');
+  const select = read('components/ui/Select.vue');
+  const css = read('index.css');
+
+  it('헤더 safe-area 좌우 여백이 sm 이상에서도 max() 로 유지된다', () => {
+    expect(layout).not.toContain('px-3 sm:px-4 pl-[max(');
+    expect(layout).toContain('sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]');
+  });
+
+  it('대화상자 닫기·선택 상자 화살표는 opacity 대신 muted-foreground 색(3:1 이상)', () => {
+    expect(dialog).not.toMatch(/aria-label="닫기"[\s\S]{0,200}opacity-70/);
+    expect(dialog).toContain('text-muted-foreground ring-offset-background transition-colors hover:text-foreground');
+    expect(select).not.toMatch(/<ChevronDown[^>]*opacity-50/);
+    expect(select).toMatch(/<ChevronDown[^>]*text-muted-foreground/);
+  });
+
+  it('기본·위험 버튼 hover 는 투명도가 아니라 더 어두운 토큰', () => {
+    expect(button).not.toContain('hover:bg-primary/90');
+    expect(button).not.toContain('hover:bg-destructive/90');
+    expect(button).toContain('hover:bg-primary-strong');
+    expect(button).toContain('hover:bg-destructive-strong');
+    expect(css).toContain('--color-destructive-strong: var(--destructive-strong);');
+  });
+
+  it('복귀 안내가 떠 있으면 회원 표 열 제목이 안내 높이만큼 내려간다', () => {
+    expect(members).toContain('<div ref="noticeBarEl" role="status" aria-live="polite" class="sticky top-0 z-40">');
+    expect(members).toContain('[&_thead_th]:top-[var(--notice-h,0px)]');
+    expect(members).toContain(":style=\"{ '--notice-h': `${noticeBarHeight}px` }\"");
+  });
+
+  it('넓은 화면 회원 관리 잠금 버튼은 aria-disabled + 사유 연결, native disabled 는 처리 중만', () => {
+    expect(members).not.toContain(':disabled="busyId === row.id || isSelf(row)"');
+    expect(members).not.toContain(':disabled="busyId === row.id || roleBlock(row) !== null"');
+    expect((members.match(/:aria-disabled="isSelf\(row\) \? 'true' : undefined"/g) ?? []).length).toBe(3);
+    expect(members).toContain(":aria-disabled=\"roleBlock(row) !== null ? 'true' : undefined\"");
+    expect(members).toContain('@click="roleBlock(row) === null && toggleRole(row)"');
+    for (const fn of ['restore(row)', 'openDormant(row)', 'openReset(row)']) {
+      expect(members).toContain(`@click="!isSelf(row) && ${fn}"`);
+    }
+  });
+
+  it('상세 창 동작 버튼은 처리 중에도 흐림·문구로 알린다', () => {
+    expect(members).toContain(":class=\"item.disabled || busyId === detailRow.id ? LOCKED_CLASS : ''\"");
+    expect(members).toContain('<p v-if="busyId === detailRow.id" class="text-[13px] text-muted-foreground">처리 중…');
+  });
+
+  it('모바일 관리자 탭은 넘친 항목이 관리 메뉴뿐이면 이름이 "관리"', () => {
+    expect(layout).toContain("every((item) => ADMIN_PATHS.includes(item.path)) ? '관리' : '더보기'");
+    expect(layout).toContain('{{ moreLabel }}');
+    expect(layout).toContain(':label="`${moreLabel} 메뉴`"');
+  });
+
+  it('받침이 정해진 자리에 (으)로 를 쓰지 않는다', () => {
+    expect(app).not.toContain('(으)로');
+    expect(members).not.toContain('(으)로');
+  });
+});

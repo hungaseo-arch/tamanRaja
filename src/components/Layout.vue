@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, type Component } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { User, CalendarDays, Trophy, UserRound, History, Users, Scale, Ellipsis } from 'lucide-vue-next';
+import { User, CalendarDays, Trophy, UserRound, History, Users, Scale, Ellipsis, ShieldCheck } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import DialogTitle from '@/components/ui/DialogTitle.vue';
@@ -74,6 +74,13 @@ const tabItems = computed(() => (navItems.value.length > TAB_LIMIT ? navItems.va
 const moreItems = computed(() => (navItems.value.length > TAB_LIMIT ? navItems.value.slice(TAB_LIMIT - 1) : []));
 const moreOpen = ref(false);
 const moreActive = computed(() => moreItems.value.some((item) => item.path === route.path));
+// 넘친 항목이 모두 관리자 메뉴(접속 기록·회원 관리)면 탭 이름을 '관리'로 둔다.
+// '더보기'는 안에 무엇이 있는지 알려주지 않아 관리 화면을 찾으려면 한 번 열어봐야 했다.
+// 회원 메뉴는 5칸 이하라 이 탭이 생기지 않는다(회원 탭 구성은 그대로).
+const ADMIN_PATHS: string[] = [ROUTE_PATHS.ADMIN_LOGS, ROUTE_PATHS.ADMIN_MEMBERS];
+const moreLabel = computed(() =>
+  moreItems.value.length > 0 && moreItems.value.every((item) => ADMIN_PATHS.includes(item.path)) ? '관리' : '더보기',
+);
 // 상단 nav 는 lg(1024px) 이상에서만 쓴다. 그보다 좁으면 하단 탭 바가 대신한다.
 watch(() => route.path, () => { moreOpen.value = false; });
 
@@ -111,7 +118,7 @@ function isActive(path: string): boolean {
       @click.prevent="focusMain"
     >본문 바로가기</a>
     <header class="shrink-0 relative z-20 bg-card border-b border-border">
-      <div class="w-full px-3 sm:px-4 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+      <div class="w-full pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))]">
         <div class="flex items-center h-14 sm:h-16 gap-x-1.5 sm:gap-x-2">
 
           <!-- 로고. 좁은 폭에서는 메뉴가 하단 탭 바로 내려가 자리가 남으므로
@@ -168,6 +175,7 @@ function isActive(path: string): boolean {
                  대상 달은 "이번 달 모임이 끝나면 다음 달"로 바뀌므로 보이는 글자에도 달을 적는다
                  ('1월 참석 · ● 미응답'). 둘째 줄 폭 max-w-32(128px)는 '12월 참석 · ● 미응답'
                  (13px, 약 115px)이 잘리지 않는 값이고, 버튼 max-w-44 안쪽 폭(약 132px) 이하다. -->
+            <!-- sm:h-11 은 중복이 아니다. size="sm" 의 sm:h-9 를 덮어 두 줄 글자가 들어갈 44px 를 지킨다. -->
             <Button
               v-if="isLoggedIn && currentMember"
               variant="outline"
@@ -245,14 +253,14 @@ function isActive(path: string): boolean {
           @click="moreOpen = true"
         >
           <span v-if="moreActive" class="absolute inset-x-3 top-0 h-1 rounded-b-full bg-primary" aria-hidden="true" />
-          <Ellipsis class="w-5 h-5 shrink-0" aria-hidden="true" />
-          더보기
+          <component :is="moreLabel === '관리' ? ShieldCheck : Ellipsis" class="w-5 h-5 shrink-0" aria-hidden="true" />
+          {{ moreLabel }}
         </button>
       </div>
     </nav>
 
-    <Dialog v-model:open="moreOpen" label="더보기 메뉴" content-class="max-w-sm">
-      <DialogTitle class="mb-2">더보기</DialogTitle>
+    <Dialog v-model:open="moreOpen" :label="`${moreLabel} 메뉴`" content-class="max-w-sm">
+      <DialogTitle class="mb-2">{{ moreLabel }}</DialogTitle>
       <ul class="flex flex-col gap-1">
         <li v-for="item in moreItems" :key="item.path">
           <RouterLink

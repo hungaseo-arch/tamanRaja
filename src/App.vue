@@ -109,7 +109,7 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
 
   toast({
     title: '저장 완료',
-    description: `${formatYearMonth(attendanceYM.value)} ${ATTENDANCE_LABEL[String(attended)]}(으)로 저장`,
+    description: `${formatYearMonth(attendanceYM.value)} ${ATTENDANCE_LABEL[String(attended)]}으로 저장`,
   });
 
   // 전체 페이지 리로드 대신 데이터만 다시 읽는다 (번들 재다운로드·세션 재검증 회피).

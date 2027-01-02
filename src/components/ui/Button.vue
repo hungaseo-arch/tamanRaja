@@ -8,8 +8,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
+        // hover 는 투명도(/90)가 아니라 더 어두운 토큰으로 바꾼다. 흐리면 흰 글자 대비가
+        // 4.5:1 아래로 떨어진다(primary 3.5:1). 어둡게 하면 대비가 오른다.
+        default: 'bg-primary text-primary-foreground hover:bg-primary-strong',
+        destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive-strong',
         outline: 'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground',

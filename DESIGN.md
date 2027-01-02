@@ -165,7 +165,7 @@ components:
 
 ### Buttons
 - **Shape:** 6px 모서리, `inline-flex`, 글자 text-sm font-medium
-- **Primary:** 잔디 초록 면 + 밝은 글자, 높이 40px, 패딩 8px 16px. 호버 시 90% 투명도
+- **Primary:** 잔디 초록 면 + 밝은 글자, 높이 40px, 패딩 8px 16px. 호버 시 투명도가 아니라 더 어두운 토큰(`--primary-strong`, 위험 버튼은 `--destructive-strong`)으로 바꿔 글자 대비를 올림. 아이콘만 있는 조작(닫기·펼침 화살표)도 opacity 대신 `text-muted-foreground`(3:1 이상)
 - **Variants:** destructive, outline(테두리+배경), secondary, ghost, link
 - **툴바 규격:** `size="xs"`(모바일 32px, sm 이상 28px, 글자 13px). 화면마다 h-7/h-8을 덮어쓰지 않음
 - **저장 줄 규격:** `size="bar"`(모바일 44px, sm 이상 28px, 글자 13px). 화면 아래 고정 저장 줄 버튼

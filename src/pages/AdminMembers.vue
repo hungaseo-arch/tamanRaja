@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { refDebounced } from '@vueuse/core';
+import { refDebounced, useElementSize } from '@vueuse/core';
 import { AlertCircle, Copy, RefreshCw, Share2, UserPlus, X } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
@@ -517,6 +517,10 @@ interface RestoreNotice {
 }
 const restoreNotice = ref<RestoreNotice | null>(null);
 const noticeEl = ref<HTMLElement | null>(null);
+// 안내 줄(sticky top-0)과 표 열 제목(sticky top-0)이 같은 main 에 붙는다. 안내가 떠 있으면
+// 열 제목이 그 뒤로 숨으므로 열 제목을 안내 높이만큼 내린다. 안내가 없으면 높이 0.
+const noticeBarEl = ref<HTMLElement | null>(null);
+const { height: noticeBarHeight } = useElementSize(noticeBarEl, undefined, { box: 'border-box' });
 
 /** 그사이 다른 경로로 다시 휴면이 됐으면 [되돌리기]를 감춘다. */
 const noticeUndoable = computed(() => {
@@ -613,6 +617,9 @@ function isSelf(row: AdminMemberRow): boolean {
 // 서버가 어차피 거절하는 조작은 미리 잠근다. 눌러 보고 나서야 안 된다는 걸
 // 알게 하지 않는다. 최종 판정은 여전히 서버(self_demote·self·last_admin)다.
 const SELF_LOCKED = '본인 계정 변경 불가';
+// 잠긴 버튼은 native disabled 대신 aria-disabled 로 둔다. 초점을 받아 aria-describedby 사유가
+// 낭독된다(⋯ 메뉴·상세 창과 같은 규칙). 처리 중(busy) 잠금만 native disabled.
+const LOCKED_CLASS = 'opacity-50 cursor-not-allowed';
 
 /** 등급 버튼을 막는 이유. 막히지 않으면 null. */
 function roleBlock(row: AdminMemberRow): string | null {
@@ -829,7 +836,7 @@ watch(compact, (isCompact) => {
       <!-- 휴면 해제 직후의 [되돌리기]. 닫을 때까지 남는다(시간 제한 없음).
            알림 영역은 늘 DOM 에 두고 안의 줄만 바꾼다. 새로 생긴 status 는 무시되는 조합이 있다. -->
       <!-- sticky: 긴 명단 아래쪽에서 복귀를 눌러도 안내 줄이 보이는 자리에 붙어, 초점을 옮겨도 스크롤이 튀지 않는다. -->
-      <div role="status" aria-live="polite" class="sticky top-0 z-40">
+      <div ref="noticeBarEl" role="status" aria-live="polite" class="sticky top-0 z-40">
         <div
           v-if="restoreNotice"
           ref="noticeEl"
@@ -900,12 +907,13 @@ watch(compact, (isCompact) => {
               <Table
                 v-show="!query || visibleRows.length > 0"
                 :scroll="false"
-                class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
+                class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground [&_thead_th]:top-[var(--notice-h,0px)]"
+                :style="{ '--notice-h': `${noticeBarHeight}px` }"
                 caption="회원 명단과 등급"
               >
                 <TableHeader>
                   <TableRow>
-                    <TableHead class="font-bold text-foreground whitespace-nowrap sticky left-0 z-30 bg-card">이름</TableHead>
+                    <TableHead class="font-bold text-foreground whitespace-nowrap">이름</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">등급</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">상태</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">가입</TableHead>
@@ -916,10 +924,10 @@ watch(compact, (isCompact) => {
                 </TableHeader>
                 <TableBody>
                   <TableRow v-for="row in visibleRows" :key="row.id" class="group hover:bg-muted/50 transition-colors">
-                    <!-- 고정 열: 불투명 bg-card 위에 hover 틴트를 ::before 로 다시 얹는다 -->
+                    <!-- 가로 스크롤이 없는 표라(좁은 화면도 네 열) 이름 열을 옆으로 고정하지 않는다. -->
                     <TableCell
                       row-header
-                      class="font-medium whitespace-nowrap sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
+                      class="font-medium whitespace-nowrap"
                     >
                       <!-- 375px 에서 이름·등급·상태·관리 네 칸이 한 화면에 들어가야 한다.
                            긴 이름(6자 이상)은 6em 에서 말줄임으로 자르고, 전체 이름은
@@ -969,10 +977,12 @@ watch(compact, (isCompact) => {
                           v-if="showRoleButton(row)"
                           variant="outline"
                           size="xs"
-                          :disabled="busyId === row.id || roleBlock(row) !== null"
+                          :disabled="busyId === row.id"
+                          :aria-disabled="roleBlock(row) !== null ? 'true' : undefined"
+                          :class="roleBlock(row) !== null ? LOCKED_CLASS : ''"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="roleBlock(row) ?? (row.role === 'admin' ? '회원 등급으로 변경' : '관리자 권한 부여')"
-                          @click="toggleRole(row)"
+                          @click="roleBlock(row) === null && toggleRole(row)"
                         >
                           {{ roleActionLabel(row) }}
                         </Button>
@@ -980,27 +990,33 @@ watch(compact, (isCompact) => {
                           v-if="row.dormant_from"
                           variant="outline"
                           size="xs"
-                          :disabled="busyId === row.id || isSelf(row)"
+                          :disabled="busyId === row.id"
+                          :aria-disabled="isSelf(row) ? 'true' : undefined"
+                          :class="isSelf(row) ? LOCKED_CLASS : ''"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '현역으로 되돌리기'"
-                          @click="restore(row)"
+                          @click="!isSelf(row) && restore(row)"
                         >복귀</Button>
                         <Button
                           v-else
                           variant="outline"
                           size="xs"
-                          :disabled="busyId === row.id || isSelf(row)"
+                          :disabled="busyId === row.id"
+                          :aria-disabled="isSelf(row) ? 'true' : undefined"
+                          :class="isSelf(row) ? LOCKED_CLASS : ''"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? SELF_LOCKED : '이 달부터 집계에서 제외'"
-                          @click="openDormant(row)"
+                          @click="!isSelf(row) && openDormant(row)"
                         >휴면</Button>
                         <Button
                           variant="outline"
                           size="xs"
-                          :disabled="busyId === row.id || isSelf(row)"
+                          :disabled="busyId === row.id"
+                          :aria-disabled="isSelf(row) ? 'true' : undefined"
+                          :class="isSelf(row) ? LOCKED_CLASS : ''"
                           :aria-describedby="blockNote(row) ? `block-note-${row.id}` : undefined"
                           :title="isSelf(row) ? '본인 PIN은 계정 창에서 변경' : '임시 PIN을 새로 발급'"
-                          @click="openReset(row)"
+                          @click="!isSelf(row) && openReset(row)"
                         >PIN 초기화</Button>
                         <!-- 지울 수 없는 회원에게는 버튼을 아예 두지 않는다 (5-3).
                              이유는 표 아래 안내문에 있다. -->
@@ -1132,7 +1148,7 @@ watch(compact, (isCompact) => {
           <DialogTitle class="mb-0">등급 변경</DialogTitle>
           <p class="text-sm">
             <span class="font-medium">{{ roleRow?.name }}</span> 회원을
-            <span class="font-medium">{{ roleNext === 'admin' ? '관리자' : '회원' }}</span>(으)로 변경
+            <span class="font-medium">{{ roleNext === 'admin' ? '관리자' : '회원' }}</span>{{ roleNext === 'admin' ? '로' : '으로' }} 변경
           </p>
           <p class="text-sm text-muted-foreground">
             {{ roleNext === 'admin' ? '관리자는 기록 입력과 회원 관리 권한 보유' : '관리 권한 즉시 회수' }}
@@ -1304,12 +1320,13 @@ watch(compact, (isCompact) => {
         </template>
         <!-- 좁은 화면 상세 창의 조작. ⋯ 메뉴와 같은 항목·같은 막힘 사유. 막힌 항목도 초점을 받아 사유를 읽는다. -->
         <template v-if="detailRow" #actions>
-          <div role="group" :aria-label="`${detailRow.name} 관리`" class="flex flex-col gap-2">
+          <div role="group" :aria-label="`${detailRow.name} 관리`" :aria-busy="busyId === detailRow.id || undefined" class="flex flex-col gap-2">
+            <p v-if="busyId === detailRow.id" class="text-[13px] text-muted-foreground">처리 중… · 끝나면 다시 선택 가능</p>
             <div v-for="(item, i) in menuItems(detailRow)" :key="item.label">
               <Button
                 class="w-full"
                 :variant="item.destructive ? 'destructive' : 'outline'"
-                :class="item.disabled ? 'opacity-50 cursor-not-allowed' : ''"
+                :class="item.disabled || busyId === detailRow.id ? LOCKED_CLASS : ''"
                 :aria-disabled="item.disabled || busyId === detailRow.id ? 'true' : undefined"
                 :aria-describedby="item.disabled && item.hint ? `detail-action-hint-${i}` : undefined"
                 @click="runDetailAction(item)"
