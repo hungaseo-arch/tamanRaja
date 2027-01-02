@@ -229,7 +229,9 @@ function onTab(e: KeyboardEvent): void {
             <!-- 이 창이 열린 채 띄운 토스트(저장 실패·복사 실패 등). 창 밖에 그리면 aria-modal 때문에
                  낭독·Tab 이 닿지 않아 창 안 끝에 붙인다. 낭독 영역은 창이 열려 있는 동안 늘 있다. -->
             <Toaster :host="selfKey" />
-            <p class="sr-only" role="status">{{ busyHint }}</p>
+            <!-- 처리 중 닫기 시도 안내. 낭독만 하면 눈으로 쓰는 사람은 Esc·바깥 누름이 먹히지 않은 줄 안다.
+                 문구가 있을 때만 버튼 줄 아래에 보인다(같은 요소라 두 번 읽히지 않음). -->
+            <p role="status" :class="busyHint ? 'mt-3 text-right text-sm text-muted-foreground' : 'sr-only'">{{ busyHint }}</p>
           </div>
         </Transition>
       </div>

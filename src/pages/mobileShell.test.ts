@@ -594,7 +594,7 @@ describe('re14 셸·관리 UI 정리', () => {
 
   it('처리 중 닫기 시도는 sr 상태 문구로 알린다 (critique P3-2)', () => {
     expect(dialog).toContain("busyHint.value = '처리 중 · 끝난 뒤 닫기 가능';");
-    expect(dialog).toContain('<p class="sr-only" role="status">{{ busyHint }}</p>');
+    expect(dialog).toContain(`<p role="status" :class="busyHint ? 'mt-3 text-right text-sm text-muted-foreground' : 'sr-only'">{{ busyHint }}</p>`);
   });
 
   it('실패 경로에서도 초점을 되돌린다 (audit P3)', () => {

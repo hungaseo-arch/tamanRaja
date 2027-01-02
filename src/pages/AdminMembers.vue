@@ -408,7 +408,7 @@ async function submitAdd(): Promise<void> {
   if (!res) return;
   if (!res.ok) {
     // 모달 안에 남긴다. 토스트는 몇 초 뒤 사라져 무엇을 고쳐야 할지 잊힌다.
-    addError.value = describeReason(res.reason, '회원 추가 실패');
+    addError.value = describeReason(res.reason, `회원 추가 실패 · ${UNKNOWN_REASON}`);
     return;
   }
 
@@ -452,7 +452,7 @@ async function submitRole(): Promise<void> {
   // 실패하면 창을 그대로 두고 사유를 창 안에 보인다 (다른 입력 창과 같은 방식).
   if (!res) return;
   if (!res.ok) {
-    roleError.value = describeReason(res.reason, '등급 변경 실패');
+    roleError.value = describeReason(res.reason, `등급 변경 실패 · ${UNKNOWN_REASON}`);
     return;
   }
 
@@ -504,7 +504,7 @@ async function submitDormant(): Promise<void> {
 
   if (!res) return;
   if (!res.ok) {
-    dormantError.value = describeReason(res.reason, '휴면 처리 실패');
+    dormantError.value = describeReason(res.reason, `휴면 처리 실패 · ${UNKNOWN_REASON}`);
     return;
   }
 
@@ -684,7 +684,7 @@ async function submitReset(): Promise<void> {
 
   if (!res) return;
   if (!res.ok) {
-    resetError.value = describeReason(res.reason, 'PIN 초기화 실패');
+    resetError.value = describeReason(res.reason, `PIN 초기화 실패 · ${UNKNOWN_REASON}`);
     return;
   }
 
@@ -734,7 +734,7 @@ async function submitDelete(): Promise<void> {
     deleteError.value =
       res.reason === 'has_records'
         ? `모임 기록 ${res.result_count ?? 0}건 있음 · 삭제 불가 (휴면 처리 사용)`
-        : describeReason(res.reason, '회원 삭제 실패');
+        : describeReason(res.reason, `회원 삭제 실패 · ${UNKNOWN_REASON}`);
     return;
   }
 

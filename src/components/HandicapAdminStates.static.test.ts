@@ -601,3 +601,12 @@ describe('핸디 정책 re14 P2·P3', () => {
     for (const m of list) expect(policy).toContain(`{ name: '${m.name}', before: '${m.before}', after: '${m.after}', rule: '${m.rule}' }`);
   });
 });
+
+describe('15차 P2 : 경고 글자 토큰·관리 실패 안내', () => {
+  it('산정 표 낮음 표시 글자는 --warning-text, 테두리는 --warning', () => {
+    expect(table).toMatch(/\.pp-flag-low[^}]*color: var\(--warning-text\)/);
+  });
+  it('회원 관리 실패 5종 모두 다음 행동 안내(UNKNOWN_REASON)로 끝난다', () => {
+    expect(admin.match(/실패 · \$\{UNKNOWN_REASON\}/g)?.length).toBe(5);
+  });
+});
