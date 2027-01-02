@@ -496,7 +496,26 @@ function setManualGroup(memberId: string, value: string): void {
   manualGroups[memberId] = true;
 }
 
+// Winner·Medalist 는 한 달에 1명(2027-01-02 결정). 다른 회원이 이미 가진 시상을 고르면
+// 그 회원의 시상을 비우고 옮긴다. 중복이 표에 남아 저장 때에야 막히는 일을 없앤다.
+const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist'];
+
 function setManualRank(memberId: string, value: string): void {
+  if (SINGLE_RANKS.includes(value)) {
+    const moved: string[] = [];
+    for (const row of props.monthlyData) {
+      const id = row.member_id;
+      if (id === memberId || localRanks[id] !== value) continue;
+      delete localRanks[id];
+      // 비운 회원은 직접 지정(빈 값)으로 둔다. 자동 계산이 같은 시상을 되돌려 주지 않게 한다.
+      manualRanks[id] = true;
+      moved.push(row.member_name);
+    }
+    if (moved.length) {
+      const to = props.monthlyData.find((row) => row.member_id === memberId)?.member_name ?? '';
+      announce(`${value} 이동 : ${moved.join(', ')} → ${to} · 월 1명`);
+    }
+  }
   localRanks[memberId] = value;
   manualRanks[memberId] = true;
   // 관리자가 시상을 직접 다시 골랐으면 미복원 안내는 끝난 일이다.
@@ -596,6 +615,15 @@ const missingHcNames = computed(() =>
     .map((row) => row.member_name),
 );
 
+// Winner·Medalist 는 월 1명. 예전 저장값이 겹쳐 들어온 경우처럼 편집 중 중복이 남아 있으면 저장을 막는다.
+const duplicateRankText = computed(() => {
+  if (!isEditing.value) return '';
+  return SINGLE_RANKS.map((rank) => {
+    const names = rankHolderNames(rank);
+    return names.length > 1 ? `${rank} ${names.length}명 지정(${names.join(', ')})` : '';
+  }).filter(Boolean).join(' · ');
+});
+
 watch(
   localScores,
   () => {
@@ -619,6 +647,10 @@ function handleSave(): void {
   if (invalidScoreNames.value.length > 0) {
     validationError.value = true;
     focusFirstInvalid();
+    return;
+  }
+  if (duplicateRankText.value) {
+    announce(`${duplicateRankText.value} · 1명만 남기고 저장`);
     return;
   }
   validationError.value = false;
@@ -648,8 +680,8 @@ function saveSummaryLines(): ConfirmLine[] {
   const attended = props.monthlyData.filter(
     (row) => localAttendance[row.member_id] === true || !!localScores[row.member_id]?.trim(),
   ).length;
-  // 같은 시상이 둘 이상에게 가 있으면(직접 지정끼리 겹침) 모두 적고 인원을 붙인다. find 로 첫 한 명만
-  // 적으면 중복이 확인 창에서 가려진다. 중복 지정 허용 여부는 결정 대기라 막지는 않는다.
+  // 같은 시상이 둘 이상에게 가 있으면 모두 적고 인원을 붙인다. Winner·Medalist 중복은
+  // handleSave 가 먼저 막으므로 여기까지 오는 중복은 예전 저장값의 Host 뿐이다.
   const nameOf = (rank: string): string => {
     const names = rankHolderNames(rank);
     if (names.length === 0) return '미정';
@@ -1694,7 +1726,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <p
           v-show="props.saveState !== 'error'"
           class="m-0"
-          :class="invalidScoreNames.length || missingHcNames.length ? 'text-destructive' : 'text-muted-foreground'"
+          :class="invalidScoreNames.length || missingHcNames.length || duplicateRankText ? 'text-destructive' : 'text-muted-foreground'"
           aria-live="polite"
         >
           <template v-if="props.saveState === 'saving'">저장 중…</template>
@@ -1702,6 +1734,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                상태(막힘·오류 있음)가 바뀔 때만 읽힌다. 이름 전체는 표 위 문단(aria-describedby 대상)에 있다. -->
           <template v-else-if="missingHcNames.length">당월 핸디 없어 저장 불가<span aria-hidden="true">: {{ namesBrief(missingHcNames) }}</span></template>
           <template v-else-if="invalidScoreNames.length">스코어 범위 오류<span aria-hidden="true">: {{ namesBrief(invalidScoreNames) }}</span></template>
+          <template v-else-if="duplicateRankText">시상 중복 · 월 1명<span aria-hidden="true">: {{ duplicateRankText }}</span></template>
           <template v-else-if="isDirty">저장하지 않은 입력 있음</template>
           <template v-else>변경 없음</template>
         </p>
@@ -1786,7 +1819,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           v-if="detailRow.yearly_rank !== null && detailRow.score !== null"
           label="연간 순위"
         >
-          <span class="font-mono">{{ detailRow.yearly_rank }}</span>위
+          <span class="font-mono">{{ detailRow.yearly_rank }}</span>위<span class="text-muted-foreground text-[13px]"> · 그달까지 평균 스코어 순</span>
         </DetailItem>
       </template>
     </RowDetailDialog>
@@ -1866,7 +1899,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             <dd class="m-0">Net 최고 1명(Winner·Medalist 와 같은 회원이면 없음). 다음 달 기록 입력·수정 담당(경기일+{{ EDIT_GRACE_DAYS }}일까지)</dd>
           </dl>
           <ul class="list-disc pl-5 space-y-1 m-0 text-muted-foreground">
-            <li>동점: 자동 계산은 한 명만 지정 · 관리자가 표의 시상 칸에서 직접 지정</li>
+            <li>Winner·Medalist: 월 1명 · 공동 수상 없음</li>
+            <li>동점: 자동 계산은 한 명만 지정 · 관리자가 표의 시상 칸에서 직접 지정(다른 회원의 같은 시상은 비워짐)</li>
           </ul>
         </section>
       </div>
