@@ -1,6 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- 배경을 깔아야 밝은 탭 배경에서도 실루엣이 묻히지 않는다. 색은
-       src/index.css 의 --primary 와 같은 초록. -->
   <rect width="100" height="100" rx="22" fill="#1b7e2a"/>
-  <text x="50" y="52" font-size="62" text-anchor="middle" dominant-baseline="central">🏌️</text>
+  <g transform="translate(8 6) scale(0.84)">
+  <g stroke="#173d22" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="50" cy="62" r="30" fill="#ffffff"/>
+  </g>
+  <g fill="#cfd8d1">
+    <circle cx="33" cy="52" r="2.2"/><circle cx="67" cy="52" r="2.2"/>
+    <circle cx="28" cy="63" r="2.2"/><circle cx="72" cy="63" r="2.2"/>
+    <circle cx="33" cy="75" r="2.2"/><circle cx="67" cy="75" r="2.2"/>
+    <circle cx="42" cy="84" r="2.2"/><circle cx="58" cy="84" r="2.2"/>
+    <circle cx="50" cy="47" r="2.2"/>
+  </g>
+  <g fill="#173d22">
+    <ellipse cx="41.5" cy="60" rx="3" ry="3.8"/>
+    <ellipse cx="58.5" cy="60" rx="3" ry="3.8"/>
+  </g>
+  <path d="M39 69 Q50 80 61 69" fill="none" stroke="#173d22" stroke-width="3.8" stroke-linecap="round"/>
+  <g stroke="#173d22" stroke-width="3" stroke-linejoin="round">
+    <path d="M22 40 L26 16 L38 28 L50 10 L62 28 L74 16 L78 40 Q50 46 22 40 Z" fill="#f2b632"/>
+    <circle cx="26" cy="15" r="3.6" fill="#f2b632"/>
+    <circle cx="50" cy="9" r="3.6" fill="#f2b632"/>
+    <circle cx="74" cy="15" r="3.6" fill="#f2b632"/>
+  </g>
+  <path d="M50 27 L55 33 L50 39 L45 33 Z" fill="#1b7e2a"/>
+  </g>
 </svg>
