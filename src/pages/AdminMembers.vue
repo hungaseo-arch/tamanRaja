@@ -111,6 +111,14 @@ const sortedRows = computed(() =>
   })
 );
 
+// 이름 검색. 명단이 길어져도 한 사람을 바로 찾게 한다. 공백·대소문자는 무시한다.
+const query = ref('');
+const visibleRows = computed(() => {
+  const q = query.value.replace(/\s+/g, '').toLowerCase();
+  if (!q) return sortedRows.value;
+  return sortedRows.value.filter((r) => r.name.replace(/\s+/g, '').toLowerCase().includes(q));
+});
+
 // ── 실패 사유 문구 ───────────────────────────────────────────────────────────
 // 서버가 돌려주는 reason 을 사람 말로 옮긴다. 사유를 감추고 "실패했습니다" 만
 // 띄우면 왜 막혔는지 알 수 없어 같은 시도를 반복하게 된다.
@@ -501,6 +509,15 @@ function roleBlock(row: AdminMemberRow): string | null {
   return null;
 }
 
+/**
+ * 넓은 화면에서 버튼 아래에 보이는 막힘 이유. title 은 마우스를 올려야만 보여
+ * 버튼이 왜 흐린지 알 수 없었다. 좁은 화면은 메뉴 hint 가 같은 일을 한다.
+ */
+function blockNote(row: AdminMemberRow): string | null {
+  if (isSelf(row)) return '본인 계정 · PIN은 계정 창에서 변경';
+  return showRoleButton(row) ? roleBlock(row) : null;
+}
+
 /** 휴면 회원을 관리자로 올리는 버튼은 보이지 않는다 — 쉬는 회원이 관리할 일은 없다. */
 function showRoleButton(row: AdminMemberRow): boolean {
   return row.role === 'admin' || !row.dormant_from;
@@ -703,7 +720,23 @@ watch(compact, (isCompact) => {
                  스크롤하지 않고, 열 제목 sticky 는 main 을 기준으로 걸린다.
                  좁은 화면도 네 열뿐이라 옆으로 밀 일이 없다. -->
             <div class="pt-4">
+              <div class="px-2 sm:px-0 pb-3">
+                <Label for="member-search" class="sr-only">이름 검색</Label>
+                <Input
+                  id="member-search"
+                  v-model="query"
+                  type="search"
+                  size="xs"
+                  class="w-full sm:w-56"
+                  placeholder="이름 검색"
+                  autocomplete="off"
+                />
+              </div>
+              <p v-if="query && visibleRows.length === 0" class="px-4 py-6 text-center text-sm text-muted-foreground" role="status">
+                "{{ query }}" 이름의 회원 없음 · 검색어 확인
+              </p>
               <Table
+                v-show="!query || visibleRows.length > 0"
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
                 caption="회원 명단과 등급"
@@ -720,7 +753,7 @@ watch(compact, (isCompact) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in sortedRows" :key="row.id" class="group hover:bg-muted/50 transition-colors">
+                  <TableRow v-for="row in visibleRows" :key="row.id" class="group hover:bg-muted/50 transition-colors">
                     <!-- 고정 열: 불투명 bg-card 위에 hover 틴트를 ::before 로 다시 얹는다 -->
                     <TableCell
                       row-header
@@ -737,10 +770,13 @@ watch(compact, (isCompact) => {
                         {{ row.role === 'admin' ? '관리자' : '회원' }}
                       </Badge>
                     </TableCell>
-                    <TableCell class="text-center whitespace-nowrap">
-                      <span :class="row.dormant_from ? 'text-muted-foreground' : ''">
-                        {{ statusLabel(row) }}
+                    <!-- 휴면 줄은 "휴면"과 "연월~" 사이에서만 접힌다 (좁은 폭 넘침 방지) -->
+                    <TableCell class="text-center">
+                      <span v-if="row.dormant_from" class="text-muted-foreground">
+                        <span class="whitespace-nowrap">휴면</span>
+                        {{ ' ' }}<span class="whitespace-nowrap">{{ formatYearMonth(row.dormant_from) }}~</span>
                       </span>
+                      <span v-else class="whitespace-nowrap">{{ statusLabel(row) }}</span>
                     </TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ row.enrollment_year ?? DASH }}
@@ -805,13 +841,16 @@ watch(compact, (isCompact) => {
                           @click="openDelete(row)"
                         >삭제</Button>
                       </div>
+                      <p v-if="!compact && blockNote(row)" class="mt-1 text-[13px] text-muted-foreground">
+                        {{ blockNote(row) }}
+                      </p>
                     </TableCell>
                   </TableRow>
                 </TableBody>
               </Table>
 
               <p class="text-sm text-muted-foreground mt-2 px-4">
-                {{ rows.length }}명 · 관리자 {{ adminCount }}명 ·
+                <template v-if="query">검색 {{ visibleRows.length }}명 / </template>{{ rows.length }}명 · 관리자 {{ adminCount }}명 ·
                 기록이 있는 회원은 삭제 불가 · 명단에서 빼려면 휴면 사용
               </p>
             </div>
