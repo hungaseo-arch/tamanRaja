@@ -79,6 +79,22 @@ export function droppedScores(
     }));
 }
 
+// 서버 스코어가 있던 회원 중 이번 저장으로 값이 바뀌는 회원(이전→새 값).
+// 저장 확인 창에서 '무엇이 바뀌는지'를 회원 단위로 보여 준다. 지워지는 회원은 droppedScores 가 맡는다.
+// 숫자로 읽히지 않는 입력은 저장 전에 막히므로 여기서는 건너뛴다.
+export function changedScores(
+  rows: readonly { member_id: string; member_name: string; score: number | null }[],
+  localScores: Readonly<Record<string, string | undefined>>,
+): string[] {
+  return rows.flatMap((row) => {
+    const next = localScores[row.member_id]?.trim();
+    if (row.score === null || !next) return [];
+    const n = Number(next);
+    if (!Number.isFinite(n) || n === row.score) return [];
+    return [`${row.member_name} ${row.score}→${n}`];
+  });
+}
+
 // 다른 회원이 이 시상을 직접 지정으로 갖고 있는지. 복원 판정(restoreCleared)과 미복원 안내가
 // 이 한 함수를 같이 쓴다. 자동 계산 시상은 세지 않는다 — 직접 지정은 자동값을 밀어내므로
 // 자동 계산으로 다른 회원에게 간 시상은 복원을 막지 않는다.

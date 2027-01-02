@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attendedNoScore, droppedScores, hasDangerLine, missingHcText, prevMonthLabel, rankHeldByOther, SAVE_RECOVERY_TEXT, scoreRangeText, summarizeNotices } from './saveErrors';
+import { attendedNoScore, changedScores, droppedScores, hasDangerLine, missingHcText, prevMonthLabel, rankHeldByOther, SAVE_RECOVERY_TEXT, scoreRangeText, summarizeNotices } from './saveErrors';
 
 const row = (member_id: string, score: number | null) => ({ member_id, member_name: member_id.toUpperCase(), score });
 
@@ -122,5 +122,15 @@ describe('복구 안내는 위치가 아니라 버튼 이름으로 가리킨다'
   it("'아래 버튼' 표현 없음, 재로그인은 로그인 위치 명시", () => {
     expect(Object.values(SAVE_RECOVERY_TEXT).join(' ')).not.toContain('아래 버튼');
     expect(SAVE_RECOVERY_TEXT.relogin).toContain('화면 위 계정(로그인) 버튼');
+  });
+});
+
+describe('changedScores: 서버 스코어가 바뀌는 회원(이전→새 값)', () => {
+  it('값이 바뀐 회원만 이름·이전→새 값으로 적는다', () => {
+    expect(changedScores([row('a', 80), row('b', 90), row('c', null)], { a: '82', b: '90', c: '85' })).toEqual(['A 80→82']);
+  });
+
+  it('비운 칸·숫자가 아닌 입력은 적지 않는다(삭제는 droppedScores 가 맡음)', () => {
+    expect(changedScores([row('a', 80), row('b', 90)], { a: ' ', b: 'x' })).toEqual([]);
   });
 });

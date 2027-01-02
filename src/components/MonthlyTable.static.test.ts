@@ -607,7 +607,7 @@ describe('월간 기록 re11 P2·P3 정리', () => {
 
   it("'기록 입력' 진입 전에 저장 가능 여부를 버튼 설명으로 알린다", () => {
     expect(table).toMatch(/const entryHcNote = computed\(\(\) =>\s*canManage\.value && !isEditing\.value && props\.isFutureMonth \? missingHc\.value\.text : ''/);
-    expect(table).toContain('<p v-if="entryHcNote" id="monthly-entry-hc"');
+    expect(table).toContain('<span v-if="entryHcNote" id="monthly-entry-hc">');
     expect(table).toContain(":aria-describedby=\"entryHcNote ? 'monthly-entry-hc' : undefined\"");
   });
 
@@ -819,5 +819,18 @@ describe('14차 월간 정리', () => {
     expect(table).toContain("netSortActive && 'bg-primary/10 text-primary-strong'");
     expect(table).not.toContain("netSortActive && 'bg-muted");
     expect(table).toContain('<span class="font-mono">{{ stats.attendedCount }}</span>명');
+  });
+});
+
+describe('15차 P2 : 참석 버튼 터치·참고 안내 한 줄·저장 변경 목록', () => {
+  it('넓은 화면 거친 포인터에서도 참석 버튼 44px', () => {
+    expect(table).toContain('md:pointer-coarse:min-h-11');
+  });
+  it('참고 안내 셋을 한 문단 조각으로 묶는다', () => {
+    expect(table).toContain('v-if="editRuleNote || awaitingNote || entryHcNote"');
+    expect(table).toContain('<span v-if="editRuleNote" id="monthly-edit-rule">');
+  });
+  it('저장 확인 창에 회원별 스코어 변경(이전→새 값)을 적는다', () => {
+    expect(table).toContain('const changed = changedScores(props.monthlyData, localScores);');
   });
 });

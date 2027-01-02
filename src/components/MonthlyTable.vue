@@ -7,6 +7,7 @@ import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format'
 import { cn } from '@/lib/utils';
 import {
   attendedNoScore,
+  changedScores,
   droppedScores,
   hasDangerLine,
   missingHcText,
@@ -894,6 +895,13 @@ function saveSummaryLines(): ConfirmLine[] {
   if (deleted.length) {
     lines.splice(2, 0, { text: `저장 시 스코어 삭제 ${deleted.length}명: ${deleted.join(', ')}`, danger: true });
   }
+  // 회원 단위 변경 목록(저장값 이전→새 값). 8명을 넘으면 앞 8명 + '외 N명'.
+  const changed = changedScores(props.monthlyData, localScores);
+  if (changed.length) {
+    const shown = changed.slice(0, 8).join(', ');
+    const rest = changed.length > 8 ? ` 외 ${changed.length - 8}명` : '';
+    lines.push(`스코어 변경 ${changed.length}명: ${shown}${rest}`);
+  }
   const manualNames = props.monthlyData
     .filter((row) => manualGroups[row.member_id] || manualRanks[row.member_id])
     .map((row) => row.member_name);
@@ -1133,7 +1141,7 @@ const detailOpen = ref(false);
 // 포커스 링 offset 0: 밑줄 텍스트 버튼은 표 칸·문단 안에 붙어 있어 offset 2px 링이 옆 칸·글자를 덮는다.
 // DESIGN.md "Focus: offset 2px" 의 예외("자동 계산으로 되돌리기" 버튼도 같다).
 const ATTENDANCE_BUTTON_CLASS =
-  '-mx-1 -my-2 md:my-0 inline-flex min-h-11 md:min-h-8 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  '-mx-1 -my-2 md:my-0 md:pointer-coarse:-my-2 inline-flex min-h-11 md:min-h-8 md:pointer-coarse:min-h-11 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 // 표 위 안내 문단 속 글자 버튼('자동 계산으로 되돌리기'·'외 N건 보기'). 모바일과 sm 이상 터치 태블릿은 44px,
 // sm 이상 마우스는 글자 높이. 포커스 링 offset 0 은 위 예외와 같은 이유다.
@@ -1633,12 +1641,19 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         </div>
       </div>
 
-      <!-- 편집 기한 규칙. 기한이 지나 '수정' 버튼이 사라지거나 잠금 해제로 바뀌는 이유를 버튼 가까이 적는다. -->
-      <p v-if="editRuleNote" id="monthly-edit-rule" class="m-0 text-sm text-muted-foreground">{{ editRuleNote }}</p>
-      <!-- 모임일이 지났는데 결과가 아직 없는 달. 치르기 전 달과 모양이 같아 기록이 빠진 것으로 읽히던 문제. -->
-      <p v-if="awaitingNote" id="monthly-awaiting" class="m-0 text-sm text-muted-foreground">{{ awaitingNote }}</p>
-      <!-- 치르기 전 달의 저장 가능 여부(진입 전). '기록 입력' 버튼이 aria-describedby 로 잇는다. -->
-      <p v-if="entryHcNote" id="monthly-entry-hc" class="m-0 text-sm text-muted-foreground">{{ entryHcNote }}</p>
+      <!-- 참고 안내(보조 글자) 한 줄 묶음. 층이 쌓여 표가 밀리던 문제로 문단 셋을 한 문단 안 조각으로 합친다.
+           - 편집 기한 규칙 : '수정' 버튼이 사라지거나 잠금 해제로 바뀌는 이유
+           - 결과 대기 : 모임일이 지났는데 결과가 아직 없는 달
+           - 진입 전 저장 가능 여부 : '기록 입력' 버튼이 aria-describedby 로 잇는다
+           각 조각 id 는 그대로 두어 버튼의 aria-describedby 가 계속 가리킨다. -->
+      <p
+        v-if="editRuleNote || awaitingNote || entryHcNote"
+        class="m-0 flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground"
+      >
+        <span v-if="editRuleNote" id="monthly-edit-rule">{{ editRuleNote }}</span>
+        <span v-if="awaitingNote" id="monthly-awaiting">{{ awaitingNote }}</span>
+        <span v-if="entryHcNote" id="monthly-entry-hc">{{ entryHcNote }}</span>
+      </p>
 
       <!-- 저장을 막은 이유는 저장 버튼 가까이 둔다. 표 아래에 있으면 화면이 긴
            달에서는 눌러 놓고 아무 반응이 없는 것처럼 보인다.
