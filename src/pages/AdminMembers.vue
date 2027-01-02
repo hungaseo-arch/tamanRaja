@@ -196,6 +196,31 @@ interface RpcResult {
   temp_pin?: string;
 }
 
+// ── 조치 실패 안내(표 위, 닫을 때까지 유지) ─────────────────────────────────────
+// 창이 닫힌 뒤 생기는 실패(임시 PIN 수신 실패·복귀·되돌리기)는 복구 지시를 담고 있다.
+// 8초 토스트는 읽는 도중 사라지므로, 표 위 sticky 안내 줄 묶음의 상시 alert 틀에 남긴다.
+interface ActionError {
+  /** 대상 · 무엇이 실패 · 원인 */
+  text: string;
+  /** 다음 행동(개조식). 없으면 생략. */
+  next?: string[];
+}
+const actionError = ref<ActionError | null>(null);
+
+function showActionError(text: string, next?: string[]): void {
+  actionError.value = { text, next };
+}
+
+async function closeActionError(): Promise<void> {
+  actionError.value = null;
+  // 닫기 버튼이 사라지며 빠진 초점은 검색칸으로 돌린다.
+  await nextTick();
+  const active = document.activeElement;
+  if (!active || active === document.body || !active.isConnected) {
+    document.getElementById('member-search')?.focus();
+  }
+}
+
 // ── 임시 PIN 1회 표시 ────────────────────────────────────────────────────────
 // 서버는 해시만 남기므로 이 창을 닫으면 누구도 다시 볼 수 없다. 값은 이 ref
 // 에만 있다가 창을 닫는 순간 지운다 — 콘솔·토스트·저장소 어디에도 싣지 않는다.
@@ -208,13 +233,14 @@ const tempPinCopied = ref(false);
 // 복사·공유 실패 사유. 창 밖 토스트는 aria-modal 때문에 낭독·Tab 이 닿지 않아 창 안 문단(role=alert)에 둔다.
 const tempPinError = ref('');
 
-function showTempPin(name: string, pin: string | undefined): void {
+function showTempPin(name: string, pin: string | undefined, via: 'add' | 'reset'): void {
   if (!pin) {
-    toast({
-      title: '임시 PIN 수신 실패',
-      description: '서버가 아직 이전 버전 · PIN 초기화로 다시 발급 필요',
-      variant: 'destructive',
-    });
+    // 회원은 이미 추가(또는 PIN 초기화)됐는데 PIN 값만 못 받은 상황. 다음 행동이 이 안내뿐이라
+    // 사라지는 토스트가 아니라 닫을 때까지 남는 표 위 알림에 둔다.
+    showActionError(`${name} · 임시 PIN 수신 실패 · 서버 응답에 PIN 없음(이전 버전 서버)`, [
+      via === 'add' ? '명단에는 추가됨' : 'PIN 초기화는 완료 · 기존 로그인 해제됨',
+      via === 'add' ? 'PIN 초기화로 새 임시 PIN 발급' : 'PIN 초기화 다시 실행으로 새 임시 PIN 발급',
+    ]);
     return;
   }
   tempPinCopied.value = false;
@@ -414,7 +440,7 @@ async function submitAdd(): Promise<void> {
   }
 
   addOpen.value = false;
-  showTempPin(name, res.temp_pin);
+  showTempPin(name, res.temp_pin, 'add');
   await load();
 }
 
@@ -565,7 +591,8 @@ async function restore(row: AdminMemberRow): Promise<void> {
   const res = await callRpc(
     'set_member_dormant',
     { p_member_id: row.id, p_from: null },
-    '복귀 처리 실패'
+    '복귀 처리 실패',
+    (m) => showActionError(`${row.name} · ${m}`)
   );
   busyId.value = null;
 
@@ -575,11 +602,7 @@ async function restore(row: AdminMemberRow): Promise<void> {
     return;
   }
   if (!res.ok) {
-    toast({
-      title: '복귀 처리 실패',
-      description: describeReason(res.reason, UNKNOWN_REASON),
-      variant: 'destructive',
-    });
+    showActionError(`${row.name} · 복귀 처리 실패 · ${describeReason(res.reason, UNKNOWN_REASON)}`);
     void keepFocusNear(row.id);
     return;
   }
@@ -605,13 +628,14 @@ async function undoRestore(): Promise<void> {
   const res = await callRpc(
     'set_member_dormant',
     { p_member_id: n.id, p_from: from },
-    '되돌리기 실패'
+    '되돌리기 실패',
+    (m) => showActionError(`${n.name} · ${m}`, ['현역 상태 유지'])
   );
   busyId.value = null;
 
   if (!res) return;
   if (!res.ok) {
-    toast({ title: '되돌리기 실패', description: describeReason(res.reason, UNKNOWN_REASON), variant: 'destructive' });
+    showActionError(`${n.name} · 되돌리기 실패 · ${describeReason(res.reason, UNKNOWN_REASON)}`, ['현역 상태 유지']);
     return;
   }
   restoreNotice.value = {
@@ -695,7 +719,7 @@ async function submitReset(): Promise<void> {
   }
 
   resetOpen.value = false;
-  showTempPin(row.name, res.temp_pin);
+  showTempPin(row.name, res.temp_pin, 'reset');
 }
 
 // ── 삭제 ─────────────────────────────────────────────────────────────────────
@@ -857,24 +881,43 @@ watch(compact, (isCompact) => {
       <!-- 휴면 해제 직후의 [되돌리기]. 닫을 때까지 남는다(시간 제한 없음).
            알림 영역은 늘 DOM 에 두고 안의 줄만 바꾼다. 새로 생긴 status 는 무시되는 조합이 있다. -->
       <!-- sticky: 긴 명단 아래쪽에서 복귀를 눌러도 안내 줄이 보이는 자리에 붙어, 초점을 옮겨도 스크롤이 튀지 않는다. -->
-      <div ref="noticeBarEl" role="status" aria-live="polite" class="sticky top-0 z-40">
-        <div
-          v-if="restoreNotice"
-          ref="noticeEl"
-          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
-        >
-          <p class="mr-auto min-w-0">{{ restoreNotice.text }}</p>
-          <div class="flex items-center gap-2">
-            <Button
-              v-if="noticeUndoable"
-              variant="outline"
-              size="sm"
-              :disabled="busyId === restoreNotice.id"
-              @click="undoRestore()"
-            >{{ busyId === restoreNotice.id ? '되돌리는 중…' : '되돌리기' }}</Button>
-            <Button variant="ghost" size="icon" aria-label="안내 닫기" @click="closeNotice()">
-              <X class="h-4 w-4" aria-hidden="true" />
-            </Button>
+      <div ref="noticeBarEl" class="sticky top-0 z-40 flex flex-col gap-2">
+        <!-- 조치 실패(임시 PIN 수신·복귀·되돌리기). 복구 지시라 닫을 때까지 남긴다. 늘 있는 알림 틀. -->
+        <div role="alert" aria-atomic="true" class="empty:sr-only">
+          <Alert v-if="actionError" variant="destructive" role="none" class="bg-card">
+            <AlertCircle class="h-4 w-4" aria-hidden="true" />
+            <AlertDescription class="flex items-start gap-3">
+              <div class="mr-auto min-w-0 space-y-1">
+                <p>{{ actionError.text }}</p>
+                <ul v-if="actionError.next?.length" class="list-disc pl-5 text-foreground">
+                  <li v-for="line in actionError.next" :key="line">{{ line }}</li>
+                </ul>
+              </div>
+              <Button variant="ghost" size="icon" class="-my-2 shrink-0" aria-label="실패 안내 닫기" @click="closeActionError()">
+                <X class="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+        <div role="status" aria-live="polite" class="empty:sr-only">
+          <div
+            v-if="restoreNotice"
+            ref="noticeEl"
+            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
+          >
+            <p class="mr-auto min-w-0">{{ restoreNotice.text }}</p>
+            <div class="flex items-center gap-2">
+              <Button
+                v-if="noticeUndoable"
+                variant="outline"
+                size="sm"
+                :disabled="busyId === restoreNotice.id"
+                @click="undoRestore()"
+              >{{ busyId === restoreNotice.id ? '되돌리는 중…' : '되돌리기' }}</Button>
+              <Button variant="ghost" size="icon" aria-label="안내 닫기" @click="closeNotice()">
+                <X class="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { RefreshCw } from 'lucide-vue-next';
 import Button from '@/components/ui/Button.vue';
 import { errorCause } from '@/lib/errors';
@@ -40,6 +40,11 @@ const loadingEl = ref<HTMLElement | null>(null);
 const retryWrap = ref<HTMLElement | null>(null);
 let retryPending = false;
 
+const loadingText = computed(() => (props.label ? `${props.label} 불러오는 중` : '불러오는 중'));
+const errorTitle = computed(() => (props.label ? `${props.label} 불러오기 실패` : '불러오기 실패'));
+/** 로딩이 오류를 덮으므로 낭독도 로딩 중에는 오류를 말하지 않는다. */
+const showError = computed(() => !props.loading && !!props.error);
+
 function onRetry() {
   retryPending = true;
   emit('retry');
@@ -61,46 +66,55 @@ watch(
 </script>
 
 <template>
+  <!-- 늘 있는 라이브 틀 : 일부 낭독기(iOS VoiceOver·구형 NVDA)는 나중에 삽입된 role=status·alert 를
+       읽지 않는다. 틀은 상태와 상관없이 늘 두고 안의 내용만 바꾼다. 비어 있으면 sr-only 로 자리 차지 없음. -->
   <!-- 로딩이 오류를 덮는다. 다시 시도를 누른 직후에는 이전 오류가 아니라
        "다시 불러오는 중"이 보여야 누른 게 먹혔는지 알 수 있다. -->
-  <div
-    v-if="props.loading"
-    ref="loadingEl"
-    tabindex="-1"
-    :class="['py-6 focus:outline-none', props.containerClass]"
-    role="status"
-    aria-live="polite"
-  >
-    <span class="sr-only">{{ props.label ? `${props.label} 불러오는 중` : '불러오는 중' }}</span>
-    <template v-if="props.skeletonRows">
-      <!-- 표 골격. 화면 전체를 문구로 덮으면 내용이 도착할 때 레이아웃이 튄다. -->
-      <div class="space-y-2" aria-hidden="true">
-        <div class="h-9 rounded bg-muted animate-pulse" />
-        <div
-          v-for="i in props.skeletonRows"
-          :key="i"
-          class="h-8 rounded bg-muted/60 animate-pulse"
-          :style="{ animationDelay: `${i * 60}ms` }"
-        />
-      </div>
-    </template>
-    <p v-else class="text-center text-muted-foreground animate-pulse py-8">
-      {{ props.label ? `${props.label} 불러오는 중…` : '불러오는 중…' }}
-    </p>
+  <div role="status" aria-live="polite" aria-atomic="true" class="empty:sr-only">
+    <div
+      v-if="props.loading"
+      ref="loadingEl"
+      tabindex="-1"
+      :class="['py-6 focus:outline-none', props.containerClass]"
+    >
+      <span class="sr-only">{{ loadingText }}</span>
+      <template v-if="props.skeletonRows">
+        <!-- 표 골격. 화면 전체를 문구로 덮으면 내용이 도착할 때 레이아웃이 튄다. -->
+        <div class="space-y-2" aria-hidden="true">
+          <div class="h-9 rounded bg-muted animate-pulse" />
+          <div
+            v-for="i in props.skeletonRows"
+            :key="i"
+            class="h-8 rounded bg-muted/60 animate-pulse"
+            :style="{ animationDelay: `${i * 60}ms` }"
+          />
+        </div>
+      </template>
+      <!-- 낭독은 위 sr-only 한 번으로. 보이는 문구까지 읽으면 같은 말을 두 번 듣는다. -->
+      <p v-else class="text-center text-muted-foreground animate-pulse py-8" aria-hidden="true">
+        {{ loadingText }}…
+      </p>
+    </div>
   </div>
+
+  <!-- 오류 낭독 전용 틀. 다시 시도 버튼은 이 틀 밖(아래 보이는 블록)에 두어 버튼 이름까지
+       알림으로 읽히지 않게 한다. 보이는 제목·원인은 같은 말이 두 번 읽히지 않도록 aria-hidden. -->
+  <div role="alert" aria-atomic="true" class="sr-only">
+    <template v-if="showError">{{ errorTitle }} · {{ errorCause(props.error!) }}</template>
+  </div>
+
+  <!-- 로딩 블록은 위 status 틀 안에 있다. 로딩 중에는 오류·빈 상태·내용 모두 내지 않는다. -->
+  <template v-if="props.loading" />
 
   <div
     v-else-if="props.error"
     :class="['flex flex-col items-center justify-center gap-3 py-10 px-4 text-center', props.containerClass]"
-    role="alert"
   >
-    <p class="font-medium text-foreground">
-      {{ props.label ? `${props.label} 불러오기 실패` : '불러오기 실패' }}
-    </p>
+    <p class="font-medium text-foreground" aria-hidden="true">{{ errorTitle }}</p>
     <!-- 원인을 감추지 않는다. "오류가 발생했습니다"만 보면 기다려야 할지
          새로고침해야 할지 판단할 수가 없다. 제목이 이미 "불러오기 실패"라고 말하므로
          오류 문구 앞의 같은 접두는 떼고 원인·조치만 남긴다(errorCause). -->
-    <p class="text-sm text-destructive wrap-break-word max-w-md">{{ errorCause(props.error) }}</p>
+    <p class="text-sm text-destructive wrap-break-word max-w-md" aria-hidden="true">{{ errorCause(props.error) }}</p>
     <div ref="retryWrap">
       <Button variant="outline" size="sm" class="gap-1.5" @click="onRetry">
         <RefreshCw class="w-4 h-4" aria-hidden="true" />

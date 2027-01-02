@@ -313,7 +313,9 @@ describe('re10 셸·관리 UI 정리', () => {
   });
 
   it('복귀 안내가 떠 있으면 회원 표 열 제목이 안내 높이만큼 내려간다', () => {
-    expect(members).toContain('<div ref="noticeBarEl" role="status" aria-live="polite" class="sticky top-0 z-40">');
+    // 20차 : sticky 묶음 안에 조치 실패(alert)·복귀 안내(status) 두 상시 틀
+    expect(members).toContain('<div ref="noticeBarEl" class="sticky top-0 z-40 flex flex-col gap-2">');
+    expect(members).toContain('<div role="status" aria-live="polite" class="empty:sr-only">');
     expect(members).toContain('[&_thead_th]:top-[var(--notice-h,0px)]');
     expect(members).toContain(":style=\"{ '--notice-h': `${noticeBarHeight}px` }\"");
   });
@@ -647,7 +649,8 @@ describe('18차 셸 정리 (2027-01-02)', () => {
   const detail = read('components/ui/RowDetailButton.vue');
   it('관리 화면 오류 알림은 늘 있는 role=alert 틀 안에서 나타난다', () => {
     const wrap = '<div role="alert" aria-atomic="true" class="empty:sr-only">';
-    expect(members.split(wrap).length - 1).toBe(6);
+    // 20차 : 표 위 조치 실패 안내 틀 추가로 7
+    expect(members.split(wrap).length - 1).toBe(7);
     expect(logs.split(wrap).length - 1).toBe(1);
     expect(members).not.toMatch(/<Alert v-if="[^"]+" variant="destructive">/);
   });
@@ -670,3 +673,29 @@ describe('19차 셸 정리 (2027-01-02)', () => {
   });
 });
 
+describe('20차 셸 정리 (2027-01-02)', () => {
+  const asyncState = read('components/ui/AsyncState.vue');
+  it('AsyncState 로딩·오류 라이브 틀은 늘 있고 내용만 바뀐다', () => {
+    expect(asyncState).toContain('<div role="status" aria-live="polite" aria-atomic="true" class="empty:sr-only">');
+    expect(asyncState).toContain('<div role="alert" aria-atomic="true" class="sr-only">');
+    expect(asyncState).toContain('<template v-if="showError">{{ errorTitle }} · {{ errorCause(props.error!) }}</template>');
+    // 틀 자체에 v-if 가 붙지 않는다
+    expect(asyncState).not.toMatch(/v-(?:else-)?if="[^"]*"[^>]*role="(?:status|alert)"/);
+    expect(asyncState).not.toMatch(/role="(?:status|alert)"[^>]*v-(?:else-)?if=/);
+  });
+  it('AsyncState 다시 시도 버튼은 알림 틀 밖, 보이는 오류 문구는 중복 낭독 방지', () => {
+    const alertFrame = asyncState.indexOf('<div role="alert"');
+    const alertEnd = asyncState.indexOf('</div>', alertFrame);
+    expect(asyncState.indexOf('다시 시도', alertEnd)).toBeGreaterThan(alertEnd);
+    expect(asyncState.slice(alertFrame, alertEnd)).not.toContain('다시 시도');
+    expect(asyncState).toContain('<p class="font-medium text-foreground" aria-hidden="true">{{ errorTitle }}</p>');
+  });
+  it('복구 지시가 담긴 회원 관리 실패는 토스트가 아니라 닫을 때까지 남는 표 위 알림', () => {
+    expect(members).not.toMatch(/title: '임시 PIN 수신 실패'|title: '복귀 처리 실패'|title: '되돌리기 실패'/);
+    expect(members).toContain('<Alert v-if="actionError" variant="destructive" role="none" class="bg-card">');
+    expect(members).toContain('aria-label="실패 안내 닫기"');
+    expect(members).toContain("via === 'add' ? '명단에는 추가됨'");
+    expect(members).toContain("via === 'add' ? 'PIN 초기화로 새 임시 PIN 발급'");
+    expect(members).toContain("(m) => showActionError(`${row.name} · ${m}`)");
+  });
+});
