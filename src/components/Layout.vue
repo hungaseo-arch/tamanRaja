@@ -14,6 +14,8 @@ interface Props {
   onLoginClick: () => void;
   /** 본인의 대상 달 참석 응답 (참석·불참·미정·미응답). 모르면 비운다. */
   attendanceStatus?: string;
+  /** 참석 응답 대상 달(예: '1월'). 읽는 이름에만 붙인다. */
+  attendanceMonthLabel?: string;
 }
 
 defineProps<Props>();
@@ -154,19 +156,22 @@ function isActive(path: string): boolean {
             <!-- 참석 응답은 메뉴가 아니라 이 버튼 안(계정 창 첫 탭)에 있다. 이름만
                  두면 참석을 찾는 회원에게 단서가 없어 두 번째 줄에 '참석 응답'을
                  적는다. 44px 높이 안에 14px·13px 두 줄이 들어간다.
-                 응답 상태(참석·불참·미정·미응답)를 뒤에 붙여 창을 열지 않고도 확인하게 한다. -->
+                 응답 상태(참석·불참·미정·미응답)를 뒤에 붙여 창을 열지 않고도 확인하게 한다.
+                 미정·미응답은 월간 표와 같은 주의색으로 알리되, 글자는 본문색으로 두고 앞 점만 주의색이다.
+                 주의색 글자는 버튼 호버 바탕 위에서 대비 4.5:1 에 못 미친다(점은 비글자 3:1 기준 통과).
+                 대상 달은 "이번 달 모임이 끝나면 다음 달"로 바뀌므로 읽는 이름에 달을 넣는다. -->
             <Button
               v-if="isLoggedIn && currentMember"
               variant="outline"
               size="sm"
               class="h-11 sm:h-11 gap-2 max-w-44 px-2.5"
-              :aria-label="`${currentMember.name} 참석 응답${attendanceStatus ? ` ${attendanceStatus}` : ''} · 계정 창 열기(PIN 변경·로그아웃)`"
+              :aria-label="`${currentMember.name} 참석 응답${attendanceMonthLabel ? ` ${attendanceMonthLabel}` : ''}${attendanceStatus ? ` ${attendanceStatus}` : ''} · 계정 창 열기(PIN 변경·로그아웃)`"
               @click="onLoginClick"
             >
               <User class="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
               <span class="flex min-w-0 flex-col items-start leading-tight">
                 <span class="max-w-24 truncate font-medium sm:max-w-32">{{ currentMember.name }}</span>
-                <span class="max-w-28 truncate text-[13px] font-normal text-muted-foreground">참석 응답<template v-if="attendanceStatus"> · <span :class="attendanceStatus === '미응답' ? 'text-warning font-medium' : 'text-foreground'">{{ attendanceStatus }}</span></template></span>
+                <span class="max-w-28 truncate text-[13px] font-normal text-muted-foreground">참석 응답<template v-if="attendanceStatus"> · <span v-if="attendanceStatus === '미응답' || attendanceStatus === '미정'" class="text-warning" aria-hidden="true">● </span><span :class="attendanceStatus === '미응답' ? 'font-medium text-foreground' : 'text-foreground'">{{ attendanceStatus }}</span></template></span>
               </span>
             </Button>
             <Button v-else variant="default" size="sm" class="gap-1.5" @click="onLoginClick">

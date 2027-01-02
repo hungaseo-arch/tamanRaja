@@ -84,6 +84,11 @@ const attendanceStatus = computed(() =>
     : undefined
 );
 
+// 헤더 계정 버튼의 읽는 이름에 붙일 대상 달('1월'). 상태와 같이 데이터를 받은 뒤에만 정한다.
+const attendanceMonthLabel = computed(() =>
+  attendanceStatus.value ? `${Number(attendanceYM.value.slice(5, 7))}월` : undefined
+);
+
 // 저장이 끝나기 전에는 창을 닫지 않는다. 실패하면 창이 그대로 열려 있어
 // 사유를 보고 바로 다시 누를 수 있다.
 async function handleSaveAttendance(attended: boolean | null): Promise<void> {
@@ -190,7 +195,7 @@ onMounted(async () => {
   <!-- 홈(로그인) 페이지는 Layout 없이 렌더링 -->
   <RouterView v-if="route.path === ROUTE_PATHS.HOME" />
 
-  <Layout v-else :on-login-click="openLoginModal" :attendance-status="attendanceStatus">
+  <Layout v-else :on-login-click="openLoginModal" :attendance-status="attendanceStatus" :attendance-month-label="attendanceMonthLabel">
     <!-- 초기화 전에만 로딩·오류를 그린다. 저장 후 백그라운드 리로드 때는
          이미 화면에 표가 있으므로 갈아엎지 않는다. -->
     <AsyncState

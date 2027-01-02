@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { refDebounced } from '@vueuse/core';
 import { AlertCircle, Copy, RefreshCw, Share2, UserPlus } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
@@ -118,6 +119,16 @@ const visibleRows = computed(() => {
   if (!q) return sortedRows.value;
   return sortedRows.value.filter((r) => r.name.replace(/\s+/g, '').toLowerCase().includes(q));
 });
+// 검색 결과를 낭독기에 알린다. 칸에 글자를 칠 때마다 읽으면 시끄러워 입력이 멈춘 뒤 한 번만 바꾼다.
+// 알림 영역은 늘 DOM 에 두고 글자만 바꾼다 — v-if 로 새로 생기는 status 는 무시되는 조합이 있다.
+const searchAnnounce = refDebounced(
+  computed(() => {
+    if (!query.value.trim()) return '';
+    const n = visibleRows.value.length;
+    return n > 0 ? `검색 결과 ${n}명` : `"${query.value.trim()}" 이름의 회원 없음`;
+  }),
+  600
+);
 
 // ── 실패 사유 문구 ───────────────────────────────────────────────────────────
 // 서버가 돌려주는 reason 을 사람 말로 옮긴다. 사유를 감추고 "실패했습니다" 만
@@ -726,13 +737,13 @@ watch(compact, (isCompact) => {
                   id="member-search"
                   v-model="query"
                   type="search"
-                  size="xs"
                   class="w-full sm:w-56"
                   placeholder="이름 검색"
                   autocomplete="off"
                 />
               </div>
-              <p v-if="query && visibleRows.length === 0" class="px-4 py-6 text-center text-sm text-muted-foreground" role="status">
+              <p class="sr-only" role="status">{{ searchAnnounce }}</p>
+              <p v-if="query && visibleRows.length === 0" class="px-4 py-6 text-center text-sm text-muted-foreground">
                 "{{ query }}" 이름의 회원 없음 · 검색어 확인
               </p>
               <Table
