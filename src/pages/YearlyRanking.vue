@@ -225,7 +225,7 @@ const tableCaption = computed(() => {
   if (noGamesYet.value) return `${selectedYear.value}년 연간 성적 · 아직 치른 경기 없음`;
   return rankable.value
     ? `${selectedYear.value}년 연간 랭킹 · 순위는 ${rankBasisLabel.value} 낮은 순, 치른 ${yearMeetingCount.value}회 모임 중 50% 이상(${minRoundsNum.value}회) 참석자 대상 · 열 정렬은 보기 순서만 바꿈`
-    : `${selectedYear.value}년 연간 성적 · 최근 2년 밖 연도라 순위 미산정`;
+    : `${selectedYear.value}년 연간 성적 · ${recordsFromYear()}년 이전 연도라 순위 미산정`;
 });
 
 // 기준 지표를 카드 위쪽에 놓아 "무엇으로 매긴 순위인지"가 먼저 읽히게 한다.
@@ -268,7 +268,8 @@ function setSort(key: SortKey): void {
   if (sortKey.value === key) sortAsc.value = !sortAsc.value;
   else {
     sortKey.value = key;
-    sortAsc.value = true; // 새 열은 항상 오름차순부터 (모든 지표가 낮을수록 좋다)
+    // 새 열은 좋은 쪽부터. 스코어·Net·기준핸디는 낮을수록, 참석 횟수는 많을수록 좋다.
+    sortAsc.value = key !== 'attended_count';
   }
   // 정렬은 보기 순서만 바꾼다. 순위 기준(rankBasis)은 건드리지 않는다.
 }
@@ -556,15 +557,18 @@ watch(rankable, (ok) => {
         <span v-else-if="selectedYear" class="text-sm font-semibold text-foreground shrink-0">
           {{ selectedYear }}년
         </span>
-        <!-- 좁은 화면에서는 글자가 숨겨져 아이콘만 남으므로 이름을 따로 준다. -->
+        <!-- 좁은 화면에서는 글자가 숨겨져 아이콘만 남으므로 이름을 따로 준다.
+             막혀도 disabled 로 두지 않는다. disabled 는 Tab 순서에서 빠져 막힌 이유(describedby)를
+             키보드·낭독기 사용자가 만나지 못한다. 같은 화면 다시 시도 버튼처럼 aria-disabled 로 알리고
+             누름은 handleExport 첫 줄에서 막는다. -->
         <Button
           variant="outline"
           size="xs"
-          class="shrink-0 gap-1"
+          class="shrink-0 gap-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
           :title="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
           :aria-label="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
           :aria-describedby="csvBlockedReason ? 'ranking-csv-reason' : undefined"
-          :disabled="!!csvBlockedReason"
+          :aria-disabled="csvBlockedReason ? 'true' : undefined"
           @click="handleExport"
         >
           <Download class="w-3.5 h-3.5" aria-hidden="true" />
@@ -696,6 +700,7 @@ watch(rankable, (ok) => {
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
+            <li>스코어: 파 대비 오버 타수</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
           </ul>
         </div>
@@ -770,7 +775,7 @@ watch(rankable, (ok) => {
         <Info class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <p class="m-0 leading-relaxed">
           <strong>{{ selectedYear }}년은 순위 미산정</strong><br />
-          순위 계산은 최근 2년({{ recordsFromYear() }}년~) 경기 기록으로만 · 그 전 해는 치른 경기 수를 셀 수 없어
+          순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만 · 그 전 해는 치른 경기 수를 셀 수 없어
           참석 기준·기준핸디 미산정 · 회원별 성적 요약만 표시
         </p>
       </div>
@@ -782,6 +787,8 @@ watch(rankable, (ok) => {
            min-w-full 이 이겨서 예전과 똑같이 폭을 가득 채운다. -->
       <Card v-if="!hideEmptyTable" class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
+          <!-- 제목 이동(H 키)으로 표 구역에 닿게 한다. 화면에는 위 머리줄이 같은 말을 한다. -->
+          <h2 id="ranking-table-title" class="sr-only">{{ selectedYear }}년 연간 랭킹 표</h2>
           <!-- 기록이 하나도 없으면 연도 목록 자체가 비어 selectedYear 도 빈 값이다.
                그대로 끼우면 "년 기록이 없습니다" 가 된다. -->
           <AsyncState
@@ -840,7 +847,7 @@ watch(rankable, (ok) => {
                   >
                     <button
                       type="button"
-                      class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary"
+                      class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong"
                       :aria-label="`${col.label} 순으로 정렬(순위는 그대로)`"
                       :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"
@@ -943,14 +950,14 @@ watch(rankable, (ok) => {
       <RowDetailDialog
         v-model:open="detailOpen"
         :title="detailEntry?.row?.member_name ?? ''"
-        :subtitle="`${selectedYear}년`"
+        :subtitle="`${selectedYear}년${detailEntry?.row && isSelf(detailEntry.row) ? ' · 나' : ''}`"
       >
         <template v-if="detailEntry?.row">
           <DetailItem label="순위">
             <span v-if="detailEntry.rank !== null">{{ rankAria(detailEntry.row.member_id, detailEntry.rank) }}</span>
             <span v-else-if="ranksOn" class="text-muted-foreground text-sm">순위 제외(참석 기준 미달) · 기준 {{ minRoundsNum }}회</span>
             <span v-else-if="noGamesYet" class="text-muted-foreground text-sm">순위 미산정 · 아직 치른 경기 없음</span>
-            <span v-else class="text-muted-foreground text-sm">순위 미산정(최근 2년 밖 연도)</span>
+            <span v-else class="text-muted-foreground text-sm">순위 미산정({{ recordsFromYear() }}년 이전 연도)</span>
           </DetailItem>
           <DetailItem label="참석 횟수">{{ detailEntry.row.attended_count }}회</DetailItem>
           <DetailItem v-if="rankable" label="기준핸디">

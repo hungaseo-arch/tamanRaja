@@ -404,7 +404,7 @@ const awardCards = computed(() => [
 // 생기면 낭독기가 첫 안내를 놓칠 수 있다. 다시 받는 중은 오류 묶음 안 영역이 맡는다.
 const rankLoadingShown = computed(() => myRank.value.kind === 'loading' && !showRankError.value);
 
-// 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이다.
+// 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이라 그해 요약 밖 카드에 둔다.
 const currentHandicap = computed(() => {
   const memberId = currentMember.value?.id;
   if (memberId == null) return null;
@@ -495,15 +495,17 @@ function handleExport(): void {
               class="w-28 sm:w-24 shrink-0"
             />
           </template>
-          <!-- 좁은 화면에서는 글자가 숨겨져 아이콘만 남으므로 이름을 따로 준다. -->
+          <!-- 좁은 화면에서는 글자가 숨겨져 아이콘만 남으므로 이름을 따로 준다.
+               막혀도 disabled 로 두지 않는다 (Tab 에서 빠져 막힌 이유를 못 듣는다).
+               아래 다시 시도 버튼처럼 aria-disabled 로 알리고 누름은 handleExport 첫 줄에서 막는다. -->
           <Button
             variant="outline"
             size="xs"
-            class="shrink-0 gap-1"
+            class="shrink-0 gap-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
             :title="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             :aria-label="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             :aria-describedby="csvBlockedReason ? 'profile-csv-reason' : undefined"
-            :disabled="!!csvBlockedReason"
+            :aria-disabled="csvBlockedReason ? 'true' : undefined"
             @click="handleExport"
           >
             <Download class="w-3.5 h-3.5" aria-hidden="true" />
@@ -512,7 +514,24 @@ function handleExport(): void {
           <span v-if="csvBlockedReason" id="profile-csv-reason" class="sr-only">{{ csvBlockedReason }}</span>
         </div>
 
-        <!-- 그해 요약 : 순위 한 줄 → 성적 카드. 카드가 어느 해 것인지 머리에 적는다. -->
+        <!-- 현재 핸디 : 오늘 기준 값이라 고른 연도의 요약과 따로 둔다. 요약 안에 섞이면
+             "2026년 요약" 아래 "2027년 1월 핸디"가 그해 성적처럼 읽힌다. -->
+        <section aria-labelledby="profile-now-title">
+          <Card>
+            <CardContent class="flex items-center justify-between gap-3 py-2.5 px-3 sm:px-4">
+              <div class="min-w-0">
+                <h2 id="profile-now-title" class="m-0 text-sm font-bold">현재 당월 핸디</h2>
+                <p class="m-0 text-[13px] text-muted-foreground">{{ nowMonthLabel }} 기준 · 연도 선택과 무관</p>
+              </div>
+              <p class="m-0 shrink-0 text-xl font-bold font-mono">
+                <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
+                <span v-else class="text-base font-sans text-muted-foreground">미정</span>
+              </p>
+            </CardContent>
+          </Card>
+        </section>
+
+        <!-- 그해 요약 : 순위 한 줄 → 성적 카드. 고른 해의 값만 담는다. -->
         <section aria-labelledby="profile-summary-title" class="space-y-2">
           <h2 id="profile-summary-title" class="text-sm font-bold m-0">{{ historyYear }}년 요약</h2>
 
@@ -575,7 +594,7 @@ function handleExport(): void {
                     <span v-else-if="archiveError" class="text-sm text-muted-foreground">참석 횟수 불러오기 실패 · 아래 표에서 다시 시도</span>
                     <span v-else class="text-sm">참석 <span class="font-mono font-semibold">{{ derived.attendedCount }}</span>회</span>
                   </p>
-                  <p class="m-0 text-[13px] text-muted-foreground">순위 계산은 최근 2년({{ recordsFromYear() }}년~) 경기 기록으로만</p>
+                  <p class="m-0 text-[13px] text-muted-foreground">순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만</p>
                 </template>
                 <p role="status" :class="rankLoadingShown ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankLoadingShown ? '순위 불러오는 중' : '' }}</p>
               </div>
@@ -590,18 +609,10 @@ function handleExport(): void {
             </CardContent>
           </Card>
 
-          <!-- 성적 카드. 모바일 3+3, sm 이상 한 줄 6칸. 참석 횟수는 위 순위 줄에 있어 당월 핸디를 둔다. -->
-          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-4">
-            <Card>
-              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4 text-center">
-                <p class="text-sm text-muted-foreground mb-1">당월 핸디 <span class="block text-[13px] whitespace-nowrap">{{ nowMonthLabel }}</span></p>
-                <p class="text-xl font-bold font-mono">
-                  <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
-                  <span v-else class="text-base text-muted-foreground">미정</span>
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
+          <!-- 성적 카드. 모바일 평균 2칸 + 수상 3칸(6열 격자에 3·2칸씩), sm 이상 한 줄 5칸.
+               참석 횟수는 위 순위 줄에, 현재 핸디는 요약 밖 카드에 있다. -->
+          <div class="grid grid-cols-6 sm:grid-cols-5 gap-2 sm:gap-4">
+            <Card class="col-span-3 sm:col-span-1">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 스코어</p>
                 <p class="text-xl font-bold font-mono">
@@ -614,7 +625,7 @@ function handleExport(): void {
                 </p>
               </CardContent>
             </Card>
-            <Card>
+            <Card class="col-span-3 sm:col-span-1">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 Net</p>
                 <p class="text-xl font-bold font-mono">
@@ -632,7 +643,7 @@ function handleExport(): void {
               </CardContent>
             </Card>
             <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
-            <Card v-for="award in awardCards" :key="award.label">
+            <Card v-for="award in awardCards" :key="award.label" class="col-span-2 sm:col-span-1">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">{{ award.label }}</p>
                 <p v-if="archiveLoading" class="text-xl font-bold">
@@ -652,6 +663,8 @@ function handleExport(): void {
              페이지가 해서 열 제목이 페이지 기준으로 붙고 탭 정지도 하나 줄어든다. -->
         <Card class="w-min min-w-full">
           <CardContent class="px-2 sm:px-6">
+            <!-- 제목 이동(H 키)으로 표 구역에 닿게 한다. 화면에는 표 첫 열 머리의 연도 배지가 같은 말을 한다. -->
+            <h2 class="sr-only">{{ historyYear }}년 월별 기록</h2>
             <AsyncState
               :loading="archiveLoading"
               :error="archiveError"
@@ -667,7 +680,7 @@ function handleExport(): void {
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
-                caption="월별 참석·핸디·스코어 기록"
+                caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수"
               >
                 <TableHeader>
                   <TableRow>
@@ -735,6 +748,7 @@ function handleExport(): void {
                     <TableCell class="text-center whitespace-nowrap">
                       <RankBadge v-if="isRankName(row.result_rank)" :rank="row.result_rank" />
                       <GroupBadge v-else-if="row.result_group" :group="row.result_group" />
+                      <span v-else class="text-muted-foreground text-sm"><span aria-hidden="true">-</span><span class="sr-only">결과 없음</span></span>
                     </TableCell>
                   </TableRow>
 
@@ -784,6 +798,7 @@ function handleExport(): void {
             <DetailItem label="결과">
               <RankBadge v-if="isRankName(detailRow.result_rank)" :rank="detailRow.result_rank" />
               <GroupBadge v-else-if="detailRow.result_group" :group="detailRow.result_group" />
+              <span v-else class="text-muted-foreground font-normal">-</span>
             </DetailItem>
           </template>
         </RowDetailDialog>

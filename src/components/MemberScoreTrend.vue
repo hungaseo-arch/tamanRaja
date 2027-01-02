@@ -12,6 +12,8 @@ import Button from '@/components/ui/Button.vue';
 // 나의 기록 : 최근 5년 스코어 타임라인. 본인 전 기간 성적(v_meeting_scores, 읽기 전용)을 쓴다.
 //   막대 : 참석 라운드마다 스코어(파 대비 오버 타수). 0 에서 시작한다.
 //   계단선 : 그해 참석 라운드 평균. 그해 막대 구간 위에 수평으로 긋는다.
+//     집계 기준은 "스코어 있는 참석 라운드 전체"다. 요약 카드·연간 랭킹 평균(서버 집계)은
+//     당월 핸디도 있는 라운드만 세어 숫자가 다를 수 있다. 계산은 그대로 두고 기준을 글로 밝힌다.
 // 세로축은 하나다 (둘 다 같은 단위). 선택한 연도와 무관하게 올해 이하 스코어가 있는 최근 5개 해.
 const props = defineProps<{ memberId: string | number }>();
 
@@ -181,20 +183,39 @@ const chart = computed(() => {
 });
 
 // 옆으로 밀리는 그래프는 처음에 가장 최근 해(오른쪽 끝)를 보인다.
+// 폭이 바뀔 때(회전·창 크기)는 맨 오른쪽으로 되돌리지 않는다. 고른 막대가 있으면 그 막대를
+// 화면 안으로, 없으면 오른쪽 끝에서 떨어진 거리를 지켜 보던 자리를 잇는다.
+// 회원이 바뀌면 거리를 0 으로 두어 다시 최근 해부터 보인다.
+let fromRight = 0;
+function onScroll(): void {
+  const el = scroller.value;
+  if (el) fromRight = Math.max(0, el.scrollWidth - el.clientWidth - el.scrollLeft);
+}
+watch(memberKey, () => (fromRight = 0));
 watch(
   () => [memberKey.value, chart.value?.width, chart.value?.overflow] as const,
   async ([, , overflow]) => {
     if (!overflow) return;
     await nextTick();
     const el = scroller.value;
-    if (el) el.scrollLeft = el.scrollWidth;
+    if (!el) return;
+    const bar = selectedYm.value ? barEls[selectedYm.value] : undefined;
+    if (bar) bar.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+    else el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth - fromRight);
   },
   { flush: 'post' },
 );
 
+// 범례 견본 색은 그래프에 실제로 있는 해에서 고른다 (없는 해 색이 범례에 나오지 않게).
+const legendYears = computed(() => {
+  const ys = groups.value.map((g) => g.year);
+  if (ys.length === 0) return [0, 2];
+  return ys.length === 1 ? [ys[0], ys[0]] : ys.slice(-2);
+});
+
 const ariaLabel = computed(
   () =>
-    '최근 5년 스코어, 낮을수록 좋음. 연간 평균: ' +
+    '최근 5년 스코어, 낮을수록 좋음. 연간 평균(스코어 있는 참석 라운드 전체): ' +
     groups.value.map((g) => `${g.year}년 ${fmt(g.avg)} (${g.rounds.length}라운드)`).join(', ') +
     '. 좌우 화살표로 막대 이동, Enter 로 선택',
 );
@@ -212,8 +233,8 @@ const ariaLabel = computed(
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <span class="inline-flex items-center gap-1.5">
             <span class="inline-flex items-end gap-px" aria-hidden="true">
-              <span class="inline-block w-1.5 h-3 rounded-t-sm" :style="{ backgroundColor: yearColor(0) }" />
-              <span class="inline-block w-1.5 h-2 rounded-t-sm" :style="{ backgroundColor: yearColor(2) }" />
+              <span class="inline-block w-1.5 h-3 rounded-t-sm" :style="{ backgroundColor: yearColor(legendYears[0]) }" />
+              <span class="inline-block w-1.5 h-2 rounded-t-sm" :style="{ backgroundColor: yearColor(legendYears[1]) }" />
             </span>
             월 스코어(색 = 연도)
           </span>
@@ -285,7 +306,7 @@ const ariaLabel = computed(
                 class="fill-muted-foreground text-[13px] font-mono"
               >{{ t.v }}</text>
             </svg>
-            <div ref="scroller" class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain">
+            <div ref="scroller" class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain" @scroll.passive="onScroll">
               <svg
                 :width="chart.width"
                 :height="H"
@@ -375,6 +396,10 @@ const ariaLabel = computed(
             </div>
           </div>
           <p v-if="chart.overflow" class="m-0 mt-1 text-sm text-muted-foreground text-center">옆으로 밀어 지난 해 보기</p>
+          <!-- 평균선 기준을 밝힌다. 위 요약 카드 평균과 숫자가 달라도 모순이 아니라 집계 범위 차이임을 알린다. -->
+          <p class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
+            연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균은 당월 핸디도 있는 라운드만이라 다를 수 있음
+          </p>
         </template>
       </AsyncState>
     </CardContent>

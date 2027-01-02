@@ -224,7 +224,7 @@ describe('마감 P3 (re5)', () => {
     expect(ranking).toMatch(/const csvBlockedReason = computed/);
     expect(ranking).toMatch(/if \(summary\.value\.length > 0\) return '';/);
     expect(ranking).toMatch(/if \(csvBlockedReason\.value\) return;/);
-    expect(ranking).toMatch(/:disabled="!!csvBlockedReason"/);
+    expect(ranking).toMatch(/:aria-disabled="csvBlockedReason \? 'true' : undefined"/);
     expect(ranking).toMatch(/:aria-describedby="csvBlockedReason \? 'ranking-csv-reason' : undefined"/);
     expect(ranking).toMatch(/id="ranking-csv-reason"/);
   });
@@ -309,7 +309,7 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
     expect(vue).toContain("'지난 해 기록 받는 중 · 받은 뒤 CSV 가능'");
     expect(vue).toContain("'지난 해 기록 불러오기 실패 · CSV 불가'");
     expect(vue).toMatch(/if \(!currentMember\.value \|\| csvBlockedReason\.value\) return;/);
-    expect(vue).toMatch(/:disabled="!!csvBlockedReason"/);
+    expect(vue).toMatch(/:aria-disabled="csvBlockedReason \? 'true' : undefined"/);
     expect(vue).toMatch(/:aria-describedby="csvBlockedReason \? 'profile-csv-reason' : undefined"/);
     expect(vue).toContain('<span v-if="csvBlockedReason" id="profile-csv-reason" class="sr-only">');
   });
@@ -328,5 +328,71 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
     expect(ranking).toMatch(/border-primary-strong px-1 text-\[13px\] font-bold leading-5 text-primary-strong"\s*>나<\/span>/);
     expect(ranking).toContain("v >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus'");
     expect(ranking).toContain('<li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>');
+  });
+});
+
+describe('8차 P2·P3 정리 (re8)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('CSV 막힘은 disabled 가 아니라 aria-disabled (Tab 으로 버튼·사유에 닿는다), 누름은 핸들러에서 막는다', () => {
+    for (const src of [vue, ranking]) {
+      expect(src).not.toMatch(/:disabled="!!csvBlockedReason"/);
+      expect(src).toMatch(/:aria-disabled="csvBlockedReason \? 'true' : undefined"/);
+      expect(src).toContain('aria-disabled:cursor-not-allowed aria-disabled:opacity-50');
+    }
+    expect(ranking).toMatch(/function handleExport\(\): void \{\s*if \(csvBlockedReason\.value\) return;/);
+    expect(vue).toMatch(/function handleExport\(\): void \{\s*if \(!currentMember\.value \|\| csvBlockedReason\.value\) return;/);
+  });
+
+  it('현재 당월 핸디는 그해 요약 밖 별도 구역 ("현재" 표기)', () => {
+    const now = vue.indexOf('id="profile-now-title"');
+    const summary = vue.indexOf('<section aria-labelledby="profile-summary-title"');
+    expect(now).toBeGreaterThan(-1);
+    expect(now).toBeLessThan(summary);
+    expect(vue).toContain('현재 당월 핸디</h2>');
+    expect(vue).toContain('{{ nowMonthLabel }} 기준 · 연도 선택과 무관');
+    const summaryBlock = vue.slice(summary, vue.indexOf('</section>', summary));
+    expect(summaryBlock).not.toContain('currentHandicap');
+    expect(summaryBlock).not.toContain('nowMonthLabel');
+    // 남은 5장: 모바일 평균 2 + 수상 3, sm 이상 한 줄 5칸
+    expect(summaryBlock).toContain('grid grid-cols-6 sm:grid-cols-5');
+  });
+
+  it('그래프 평균선의 집계 기준을 라벨로 밝힌다 (계산은 그대로)', () => {
+    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균은 당월 핸디도 있는 라운드만이라 다를 수 있음');
+    expect(trend).toContain('연간 평균(스코어 있는 참석 라운드 전체)');
+    expect(trend).toMatch(/avg: rounds\.reduce\(\(s, r\) => s \+ r\.score, 0\) \/ rounds\.length/);
+  });
+
+  it('"최근 2년" 대신 기준 연도만 적는다 (실제 창은 3개 연도)', () => {
+    for (const src of [vue, ranking]) expect(src).not.toContain('최근 2년(');
+    expect(ranking).not.toContain('최근 2년 밖');
+    expect(vue).toContain('순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만');
+    expect(ranking).toContain('순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만');
+  });
+
+  it('그래프 폭이 바뀌어도 보던 자리를 지킨다 (고른 막대 → 화면 안, 아니면 오른쪽 끝 거리 유지)', () => {
+    expect(trend).toMatch(/@scroll\.passive="onScroll"/);
+    expect(trend).toMatch(/el\.scrollLeft = Math\.max\(0, el\.scrollWidth - el\.clientWidth - fromRight\)/);
+    expect(trend).not.toMatch(/el\.scrollLeft = el\.scrollWidth;/);
+    expect(trend).toMatch(/watch\(memberKey, \(\) => \(fromRight = 0\)\)/);
+  });
+
+  it('범례 견본 색은 그래프에 있는 해에서 고른다', () => {
+    expect(trend).not.toMatch(/yearColor\(0\)|yearColor\(2\)/);
+    expect(trend).toContain('yearColor(legendYears[0])');
+  });
+
+  it('정렬 머리글 호버는 primary-strong, 참석 횟수는 많은 순부터', () => {
+    expect(ranking).toContain('select-none hover:text-primary-strong"');
+    expect(ranking).toMatch(/sortAsc\.value = key !== 'attended_count';/);
+  });
+
+  it('본 표 구역에 낭독용 제목, 결과 빈칸은 "-" + 낭독용 사유', () => {
+    expect(ranking).toMatch(/<h2 id="ranking-table-title" class="sr-only">/);
+    expect(vue).toContain('<h2 class="sr-only">{{ historyYear }}년 월별 기록</h2>');
+    expect(vue).toContain('<span aria-hidden="true">-</span><span class="sr-only">결과 없음</span>');
+    expect(ranking).toContain('<li>스코어: 파 대비 오버 타수</li>');
   });
 });
