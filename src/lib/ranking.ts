@@ -74,6 +74,24 @@ export function countPlayedMeetings(
   return meetings.filter((m) => m.year_month.startsWith(year) && played.has(m.id)).length;
 }
 
+/**
+ * 그해 마지막으로 "치른" 경기의 월(1~12). 없으면 null.
+ * 판정은 countPlayedMeetings 를 경기 하나씩 넣어 그대로 쓴다 (연간 랭킹·나의 기록 공용).
+ */
+export function lastPlayedMonthOf(
+  year: string,
+  meetings: readonly MeetingLike[],
+  results: readonly ResultLike[],
+): number | null {
+  if (!year) return null;
+  let last = '';
+  for (const m of meetings) {
+    if (!m.year_month.startsWith(year) || m.year_month <= last) continue;
+    if (countPlayedMeetings(year, [m], results) > 0) last = m.year_month;
+  }
+  return last ? parseInt(last.slice(5), 10) : null;
+}
+
 export interface RankResult {
   /** 순위 대상자, 순위 순 */
   ordered: YearlySummary[];

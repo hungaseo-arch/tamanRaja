@@ -40,7 +40,7 @@ import { cn } from '@/lib/utils';
 import { errorCause } from '@/lib/errors';
 import { RANK_STYLE, isRankName } from '@/lib/rank';
 import type { ResultRank } from '@/lib';
-import { DEFAULT_RANK_BASIS, RANK_BASIS_LABEL, assignRanks, countPlayedMeetings, minRoundsFor } from '@/lib/ranking';
+import { DEFAULT_RANK_BASIS, RANK_BASIS_LABEL, assignRanks, countPlayedMeetings, lastPlayedMonthOf, minRoundsFor } from '@/lib/ranking';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import RowDetailDialog from '@/components/ui/RowDetailDialog.vue';
 import RowDetailButton from '@/components/ui/RowDetailButton.vue';
@@ -441,16 +441,7 @@ const currentStdLabel = computed(() => `${nowYM.value.slice(2, 4)}년 기준핸�
 
 // 그해 순위가 몇 월 경기까지 반영됐는지 (연간 랭킹 제목 아래 문구와 같은 규칙).
 // "치렀다"의 판정은 countPlayedMeetings 를 경기 하나씩 넣어 그대로 쓴다.
-const lastPlayedMonth = computed<number | null>(() => {
-  const y = historyYear.value;
-  if (!y) return null;
-  let last = '';
-  for (const m of MEETINGS) {
-    if (!m.year_month.startsWith(y) || m.year_month <= last) continue;
-    if (countPlayedMeetings(y, [m], MEETING_RESULTS) > 0) last = m.year_month;
-  }
-  return last ? parseInt(last.slice(5), 10) : null;
-});
+const lastPlayedMonth = computed<number | null>(() => lastPlayedMonthOf(historyYear.value, MEETINGS, MEETING_RESULTS));
 const nowMonthLabel = computed(() => `${nowYM.value.slice(0, 4)}년 ${parseInt(nowYM.value.slice(5), 10)}월`);
 
 function formatMonth(ym: string): string {

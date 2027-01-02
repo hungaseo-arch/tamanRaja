@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { YearlySummary } from '@/lib';
-import { assignRanks, compareByRankingRule, countPlayedMeetings, minRoundsFor, ranksFromRounds } from './ranking';
+import { assignRanks, compareByRankingRule, countPlayedMeetings, lastPlayedMonthOf, minRoundsFor, ranksFromRounds } from './ranking';
 
 const row = (id: string, avg_score: number | null, avg_net_score: number, attended_count = 8): YearlySummary => ({
   member_id: id,
@@ -88,5 +88,28 @@ describe('ranksFromRounds (월간 표·CSV 연간 순위, 2027-01-02 규칙 통�
   });
   it('치른 경기 0회면 순위를 매기지 않는다', () => {
     expect(ranksFromRounds([r('a', 20)], 0).ranks.size).toBe(0);
+  });
+});
+
+describe('lastPlayedMonthOf', () => {
+  const meetings = [
+    { id: 'a', year_month: '2026-03' },
+    { id: 'b', year_month: '2026-05' },
+    { id: 'c', year_month: '2026-06' },
+    { id: 'd', year_month: '2027-01' },
+  ];
+  it('스코어 있는 마지막 경기의 월, 일정만 잡힌 달·다른 해는 제외', () => {
+    const results = [
+      { meeting_id: 'a', attended: true, score: 20 },
+      { meeting_id: 'b', attended: true, score: 18 },
+      { meeting_id: 'c', attended: true, score: null },
+      { meeting_id: 'd', attended: true, score: 15 },
+    ];
+    expect(lastPlayedMonthOf('2026', meetings, results)).toBe(5);
+    expect(lastPlayedMonthOf('2027', meetings, results)).toBe(1);
+  });
+  it('치른 경기 없음·연도 없음은 null', () => {
+    expect(lastPlayedMonthOf('2026', meetings, [])).toBeNull();
+    expect(lastPlayedMonthOf('', meetings, [{ meeting_id: 'a', attended: true, score: 20 }])).toBeNull();
   });
 });

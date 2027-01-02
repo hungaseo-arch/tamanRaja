@@ -744,3 +744,19 @@ describe('15차 P2 : 랭킹 상세 지표 순서·반올림 안내', () => {
     expect(ranking).toContain('평균 비교 : 반올림 전 값 기준 · 화면 표시(평균 스코어 소수 1자리, 평균 Net 소수 2자리)가 같아도 순위가 다를 수 있음');
   });
 });
+
+describe('17차 랭킹 정리', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  it('마지막 치른 달은 두 화면이 lib 함수 하나를 쓴다', () => {
+    expect(vue).toContain('lastPlayedMonthOf(historyYear.value, MEETINGS, MEETING_RESULTS)');
+    expect(ranking).toContain('lastPlayedMonthOf(selectedYear.value, MEETINGS, MEETING_RESULTS)');
+  });
+  it('기준핸디 열은 선택 연도 기록만, 제목에 연도 약식 표기', () => {
+    expect(ranking).toContain("if (!h.year_month.startsWith(selectedYear.value) || h.year_month > latestMonth) continue;");
+    expect(ranking).toContain('label: `${selectedYear.value.slice(2)}년 기준핸디`');
+  });
+  it('그해 참석 0회 회원에게 순위 제외 한 줄', () => {
+    expect(ranking).toContain('v-else-if="currentMember && !rankingPending && !rankingError"');
+    expect(ranking).toContain('{{ selectedYear }}년 참석 0회');
+  });
+});

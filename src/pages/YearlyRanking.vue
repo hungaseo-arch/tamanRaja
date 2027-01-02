@@ -28,6 +28,7 @@ import {
   RANK_BASIS_LABEL,
   assignRanks,
   countPlayedMeetings,
+  lastPlayedMonthOf,
   finiteOrNull,
   minRoundsFor,
   type RankBasis,
@@ -182,16 +183,7 @@ const yearMeetingCount = computed(() => countPlayedMeetings(selectedYear.value, 
 const minRoundsNum = computed(() => minRoundsFor(yearMeetingCount.value));
 // 순위가 몇 월 경기까지 반영됐는지. 라운드 직후 접속한 회원이 입력 전 순위를 최신으로 오인하지 않게.
 // "치렀다"의 판정은 위 countPlayedMeetings 를 그대로 쓴다 (경기 하나씩 넣어 센다).
-const lastPlayedMonth = computed<number | null>(() => {
-  const y = selectedYear.value;
-  if (!y) return null;
-  let last = '';
-  for (const m of MEETINGS) {
-    if (!m.year_month.startsWith(y) || m.year_month <= last) continue;
-    if (countPlayedMeetings(y, [m], MEETING_RESULTS) > 0) last = m.year_month;
-  }
-  return last ? parseInt(last.slice(5), 10) : null;
-});
+const lastPlayedMonth = computed<number | null>(() => lastPlayedMonthOf(selectedYear.value, MEETINGS, MEETING_RESULTS));
 
 // 새해 첫 경기 전처럼 치른 경기가 0회인 해. 분모가 0 이라 기준도 0회가 되어
 // 누구나 순위를 받게 되므로 순위를 매기지 않는다 (분모 0 연도 순위 차단).
@@ -376,7 +368,8 @@ const stdHcMap = computed(() => {
   // 회원별로 latestMonth 이하의 가장 최근 std_hc 레코드 선택
   const latestByMember = new Map<string, { year_month: string; std_hc: number }>();
   for (const h of MONTHLY_HANDICAPS) {
-    if (h.year_month > latestMonth) continue;
+    // 그해 기록만 본다. 그해 기록이 없는 회원은 전년 값이 그해 값처럼 보이지 않게 빈칸.
+    if (!h.year_month.startsWith(selectedYear.value) || h.year_month > latestMonth) continue;
     const cur = latestByMember.get(h.member_id);
     if (!cur || h.year_month > cur.year_month) {
       latestByMember.set(h.member_id, { year_month: h.year_month, std_hc: h.std_hc });
@@ -590,7 +583,7 @@ const METRIC_COLUMN: Record<RankBasis, SortColumn> = {
 const sortColumns = computed<SortColumn[]>(() => [
   ...metricOrder.value.map((k) => METRIC_COLUMN[k]),
   { key: 'attended_count', label: '참석 횟수', short: '참석 횟수', cls: 'hidden sm:table-cell' },
-  ...(rankable.value ? [{ key: 'std_hc' as const, label: '기준핸디', short: '기준핸디', cls: 'hidden sm:table-cell' }] : []),
+  ...(rankable.value ? [{ key: 'std_hc' as const, label: `${selectedYear.value.slice(2)}년 기준핸디`, short: `${selectedYear.value.slice(2)}년 기준핸디`, cls: 'hidden sm:table-cell' }] : []),
 ]);
 // 순위 기준 열인지. 순위를 매기는 해에만 '기준'이 뜻이 있다.
 function isBasisColumn(key: SortKey): boolean {
@@ -884,6 +877,13 @@ watch(rankable, (ok) => {
             현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ roundsShort(myRow.attended_count) }}</span>회 부족 · 치른 경기 늘면 기준도 상승
           </p>
         </div>
+        <!-- 그해 참석 0회 : 표에 내 줄이 없으므로 이유를 한 줄로 알린다 (나의 기록과 같은 문구). -->
+        <p
+          v-else-if="currentMember && !rankingPending && !rankingError"
+          class="m-0 rounded-lg border border-border bg-row-self px-3 py-2 text-sm text-foreground"
+        >
+          <strong>순위 제외</strong><span class="text-muted-foreground"> · {{ selectedYear }}년 참석 0회</span>
+        </p>
       </section>
       <!-- 치른 경기가 아직 없는 해 : 기준이 0회가 되므로 순위를 매기지 않는다 -->
       <div
