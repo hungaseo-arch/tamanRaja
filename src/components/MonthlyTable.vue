@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { useResizeObserver } from '@vueuse/core';
+import { computed, nextTick, onUpdated, reactive, ref, watch } from 'vue';
+import { useEventListener, useResizeObserver } from '@vueuse/core';
 import { ArrowUp, CalendarCheck, Check, ChevronDown, ChevronsUpDown, CircleHelp, Copy, Download, LockOpen, PenLine } from 'lucide-vue-next';
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
@@ -24,6 +24,7 @@ import { useAuth } from '@/composables/useAuth';
 import { useAttendance } from '@/composables/useAttendance';
 import { useRecordExport } from '@/composables/useRecordExport';
 import { useCompactTable } from '@/composables/useCompactTable';
+import { EDIT_GRACE_DAYS, editDeadlineLabel as deadlineLabelOf } from '@/components/monthly/editDeadline';
 import Select from '@/components/ui/Select.vue';
 import Input from '@/components/ui/Input.vue';
 import Textarea from '@/components/ui/Textarea.vue';
@@ -66,9 +67,14 @@ interface Props {
   meetingDateTentative?: boolean;
   courseName: string;
   isFutureMonth?: boolean;
+  /**
+   * 모임일이 지났는데 결과(스코어)가 아직 없는 달(Monthly.vue awaitingResults). isFutureMonth 와 함께 참이다.
+   * 표의 응답은 실제 참석이 아니라 사전 응답이라 '결과 입력 전' 한 줄과 '사전 응답' 표기로 가른다.
+   */
+  awaitingResults?: boolean;
   isEditable?: boolean;
   isManager?: boolean;
-  /** 기한(경기일+3일)이 지난 달을 잠금 해제해 고칠 수 있는지 — 관리자 한정 (4-2). */
+  /** 기한(모임일+3일)이 지난 달을 잠금 해제해 고칠 수 있는지 — 관리자 한정 (4-2). */
   canUnlock?: boolean;
   selectedMonth: string;
   monthOptions: SelectOption[];
@@ -178,7 +184,7 @@ const { getAttendance } = useAttendance();
 // 관리자가 '참석 응답 후 불참'을 불참으로 고쳐도 응답 자체는 그대로다.
 const responses = computed(() => getAttendance(props.yearMonth));
 
-// 편집 가능 여부: 미래월(기획) 또는 경기일 +3일 이내(당월 수정) — 관리자 한정
+// 편집 가능 여부: 미래월(기획) 또는 모임일 +3일 이내(당월 수정) — 관리자 한정
 // 잠금 해제(4-2): 기한이 지난 달을 관리자가 사유를 남기고 다시 연다. 달을 바꾸면 다시 잠긴다.
 const unlockReason = ref<string | null>(null);
 // 편집 중에는 붙잡아 둔다 — 화면을 띄워 둔 채 수정 기한이 지나 isEditable 이 거짓이 되어도 입력값이
@@ -788,6 +794,17 @@ const UNLOCK_NO_CHANGE_TEXT ='변경 없음 · 저장 불필요(수정 사유 �
 // 변경 없이 저장을 눌렀는지. 저장 줄 문장을 굵게 해 누른 반응을 눈으로도 보인다.
 const unlockNoChangeTried = ref(false);
 
+// 저장 단축키(Ctrl/⌘+S). 편집 중에만 브라우저 '페이지 저장' 창 대신 저장 버튼과 같은 handleSave 로 간다.
+// 확인 창 등 모달이 열려 있으면 그 창이 키보드를 맡는다. 한글 입력 상태에서도 잡히도록 key 대신 code 를 본다.
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (!isEditing.value || !canManage.value) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyS') return;
+  e.preventDefault();
+  if (e.isComposing || document.querySelector('[aria-modal="true"]')) return;
+  handleSave();
+});
+const SAVE_SHORTCUT = 'Control+S Meta+S';
+
 // 막힌 저장 버튼 모양. disabled 가 아니라 aria-disabled 라 초점은 받는다.
 const SAVE_BLOCKED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
@@ -1033,6 +1050,25 @@ function acceptConfirm(): void {
 // detailRow 는 창을 닫아도 비우지 않는다 — 닫히는 동안 내용이 사라지면
 // 사라지는 애니메이션이 빈 상자로 보인다.
 const compact = useCompactTable('md');
+
+// 그달까지의 연간 순위 표기. 규칙(평균 스코어·참석 50% 미만 제외·동점 공동)은 랭킹 화면과 같고
+// (data getMonthlyData → lib/ranking ranksFromRounds), 같은 순위가 둘 이상이면 랭킹·나의 기록처럼 '공동'을 붙인다.
+// 누구에게도 순위가 없으면(0회 연도 순위 차단 등) 제외 안내도 하지 않는다.
+const yearlyRankCounts = computed(() => {
+  const counts = new Map<number, number>();
+  for (const row of props.monthlyData) {
+    if (row.yearly_rank !== null) counts.set(row.yearly_rank, (counts.get(row.yearly_rank) ?? 0) + 1);
+  }
+  return counts;
+});
+function isYearlyTied(row: MonthlyRow): boolean {
+  return row.yearly_rank !== null && (yearlyRankCounts.value.get(row.yearly_rank) ?? 0) > 1;
+}
+// 스코어가 있는데 순위가 없으면 참석 기준 미달로 빠진 회원이다.
+function isYearlyExcluded(row: MonthlyRow): boolean {
+  return row.score !== null && row.yearly_rank === null && yearlyRankCounts.value.size > 0;
+}
+const YEARLY_EXCLUDED_TEXT = '순위 제외 · 참석 50% 미만';
 // 좁은 화면의 편집 모드에서는 표가 가로 스크롤을 맡는다. (3-3)
 const tableScrolls = computed(() => isEditing.value && compact.value);
 
@@ -1069,6 +1105,17 @@ const barStacked = computed(() =>
 );
 // 좁은 화면 저장 줄 글 칸 높이 상한: 약 4줄(5rem), 낮은 가로 화면은 화면 높이의 20%. 넘치면 칸 안에서 스크롤한다.
 const BAR_TEXT_CAP = 'max-md:basis-full max-md:max-h-[min(5rem,20dvh)] max-md:overflow-y-auto';
+// 높이 상한에 걸려 안내가 넘칠 때만 글 칸을 Tab 정지·이름 있는 영역으로 둔다(키보드로 칸 안 스크롤).
+// 넘치지 않는데 초점을 받으면 빈 정지가 하나 는다. 내용·폭이 바뀐 뒤(onUpdated·크기 변화) 다시 잰다.
+const barTextEl = ref<HTMLElement | null>(null);
+const barTextOverflows = ref(false);
+function measureBarText(): void {
+  const el = barTextEl.value;
+  const next = !!el && el.scrollHeight > el.clientHeight + 1;
+  if (next !== barTextOverflows.value) barTextOverflows.value = next;
+}
+onUpdated(measureBarText);
+useResizeObserver(barTextEl, measureBarText);
 // 아직 치르지 않은 달의 읽기 화면은 차월 핸디·스코어·Net·결과가 전부 '-' 라 열을 뺀다.
 const showResultCols = computed(() => !props.isFutureMonth || isEditing.value);
 
@@ -1127,8 +1174,9 @@ function isPresent(row: MonthlyRow): boolean {
   return row.attended || row.score !== null;
 }
 // 표 줄 안 주의 글자. --warning 은 카드 위 4.66:1 이라 Winner 틴트·호버가 얹히면 4.5 밑으로 내려간다.
-// 같은 호박색을 먹색 쪽으로 12% 당겨(oklch 혼합) 어느 줄 바탕에서도 4.9:1 이상을 지킨다. index.css 토큰은 그대로다.
-const ROW_WARNING_TEXT = 'text-[color:color-mix(in_oklch,var(--warning)_88%,var(--foreground))]';
+// 같은 호박색을 먹색 쪽으로 12% 당긴 전역 토큰(--warning-text, index.css)으로 어느 줄 바탕에서도 4.9:1 이상을 지킨다.
+// 파생색은 :root 한 곳에만 둔다(DESIGN.md 토큰 단일 출처).
+const ROW_WARNING_TEXT = 'text-warning-text';
 function responseLabel(v: boolean | null | undefined): { text: string; class: string } {
   if (v === true) return { text: '참석', class: 'text-primary-strong' };
   if (v === null) return { text: '미정', class: ROW_WARNING_TEXT };
@@ -1241,22 +1289,22 @@ const responseCounts = computed(() => {
 });
 
 // ── 편집 기한 ─────────────────────────────────────────────────────────────────
-// Monthly.vue isEditableMonth 와 같은 규칙: 경기일 + 3일 23:59 까지. 그 뒤 전월 Host 는 고칠 수 없고
-// 관리자는 잠금 해제(사유 기록)로만 고친다.
-const EDIT_GRACE_DAYS = 3;
-const editDeadlineLabel = computed(() => {
-  const md = props.meetingDate;
-  if (!md) return '';
-  const d = new Date(`${md}T00:00:00`);
-  if (isNaN(d.getTime())) return '';
-  d.setDate(d.getDate() + EDIT_GRACE_DAYS);
-  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+// Monthly.vue isEditableMonth 와 같은 규칙: 모임일 + 3일 23:59 까지. 그 뒤 전월 Host 는 고칠 수 없고
+// 관리자는 잠금 해제(사유 기록)로만 고친다. 규칙은 monthly/editDeadline.ts 한 곳에서 가져온다.
+const editDeadlineLabel = computed(() => deadlineLabelOf(props.meetingDate));
+
+// 모임일이 지났는데 결과가 아직 없는 달의 상태 한 줄. 사전 응답을 참석 기록으로 읽지 않게 한다.
+const awaitingNote = computed(() => {
+  if (!props.awaitingResults || isEditing.value) return '';
+  return editDeadlineLabel.value
+    ? `결과 입력 전 · ${editDeadlineLabel.value}까지 Host 입력`
+    : '결과 입력 전';
 });
 const editRuleNote = computed(() => {
   if (props.isFutureMonth || isEditing.value || !editDeadlineLabel.value) return '';
-  if (canManage.value) return `수정 기한 ${editDeadlineLabel.value}까지(경기일+${EDIT_GRACE_DAYS}일)`;
-  if (showUnlock.value) return `수정 기한(경기일+${EDIT_GRACE_DAYS}일) 지남 · 잠금 해제 후 사유 기록과 함께 수정`;
-  if (props.isManager) return `수정 기한 ${editDeadlineLabel.value} 지남(경기일+${EDIT_GRACE_DAYS}일) · 수정은 관리자에게 요청`;
+  if (canManage.value) return `수정 기한 ${editDeadlineLabel.value}까지(모임일+${EDIT_GRACE_DAYS}일)`;
+  if (showUnlock.value) return `수정 기한(모임일+${EDIT_GRACE_DAYS}일) 지남 · 잠금 해제 후 사유 기록과 함께 수정`;
+  if (props.isManager) return `수정 기한 ${editDeadlineLabel.value} 지남(모임일+${EDIT_GRACE_DAYS}일) · 수정은 관리자에게 요청`;
   // 일반 회원: 기한 안에는 Host·관리자가 스코어·시상을 고칠 수 있어 순위·시상이 바뀔 수 있다. 기한 뒤에는 적지 않는다.
   if (props.isEditable) return `기록 확정 전 · ${editDeadlineLabel.value}까지 수정 가능`;
   return '';
@@ -1407,6 +1455,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
              좁은 화면에서는 줄이 접혀 제목 아래로 내려간다. Winner·Medalist 는 편집 중에만 sm 미만에서 숨는다.
              아직 치르지 않은 달은 응답 분포 네 수(참석·미정·불참·미응답)다. -->
         <div v-if="isFutureMonth" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:ml-auto sm:justify-end">
+          <!-- 모임일이 지난 달의 네 수는 실제 참석이 아니라 사전 응답이다. 묶음 앞에 이름을 붙인다. -->
+          <span v-if="awaitingResults" class="font-medium text-muted-foreground whitespace-nowrap">사전 응답</span>
           <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">참석</span><span class="font-bold font-mono">{{ responseCounts.attend }}</span>명</span>
           <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">미정</span><span class="font-bold font-mono">{{ responseCounts.undecided }}</span>명</span>
           <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">불참</span><span class="font-bold font-mono">{{ responseCounts.absent }}</span>명</span>
@@ -1424,7 +1474,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <div v-else class="flex flex-wrap items-center justify-start gap-x-3 gap-y-1 text-sm sm:ml-auto sm:justify-end">
           <div class="flex items-center gap-1.5 shrink-0">
             <span class="font-medium text-muted-foreground whitespace-nowrap">참석 인원</span>
-            <span class="font-bold">{{ stats.attendedCount }}명</span>
+            <span class="font-bold"><span class="font-mono">{{ stats.attendedCount }}</span>명</span>
             <span v-if="stats.scoredCount !== stats.attendedCount" class="whitespace-nowrap text-muted-foreground">(스코어 {{ stats.scoredCount }}명)</span>
           </div>
           <div :class="cn('items-center gap-1.5 min-w-0', isEditing ? 'hidden sm:flex' : 'flex')">
@@ -1450,7 +1500,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
               size="xs"
               :min="monthDateMin"
               :max="monthDateMax"
-              ariaLabel="모임 날짜"
+              ariaLabel="모임일"
               id="monthly-edit-date"
               class="font-mono sm:w-auto"
             />
@@ -1489,6 +1539,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             :disabled="props.saveState === 'saving'"
             :aria-disabled="!!saveBlockedBy || undefined"
             :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
+            :aria-keyshortcuts="SAVE_SHORTCUT"
             @click="handleSave"
           >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
           <!-- 취소는 모든 편집 모드에 둔다. 변경분이 있으면 폐기 확인을 거친다. -->
@@ -1584,6 +1635,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
 
       <!-- 편집 기한 규칙. 기한이 지나 '수정' 버튼이 사라지거나 잠금 해제로 바뀌는 이유를 버튼 가까이 적는다. -->
       <p v-if="editRuleNote" id="monthly-edit-rule" class="m-0 text-sm text-muted-foreground">{{ editRuleNote }}</p>
+      <!-- 모임일이 지났는데 결과가 아직 없는 달. 치르기 전 달과 모양이 같아 기록이 빠진 것으로 읽히던 문제. -->
+      <p v-if="awaitingNote" id="monthly-awaiting" class="m-0 text-sm text-muted-foreground">{{ awaitingNote }}</p>
       <!-- 치르기 전 달의 저장 가능 여부(진입 전). '기록 입력' 버튼이 aria-describedby 로 잇는다. -->
       <p v-if="entryHcNote" id="monthly-entry-hc" class="m-0 text-sm text-muted-foreground">{{ entryHcNote }}</p>
 
@@ -1657,7 +1710,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <span :class="SELF_BADGE_CLASS">나</span>
         <span class="sr-only">내 상태</span>
         <template v-if="isFutureMonth">
-          <span class="whitespace-nowrap">응답 <span :class="cn('font-semibold', responseLabel(responses[selfRow.member_id]).class)">{{ responseLabel(responses[selfRow.member_id]).text }}</span></span>
+          <span class="whitespace-nowrap">{{ awaitingResults ? '사전 응답' : '응답' }} <span :class="cn('font-semibold', responseLabel(responses[selfRow.member_id]).class)">{{ responseLabel(responses[selfRow.member_id]).text }}</span></span>
           <span class="whitespace-nowrap">당월 핸디 <span class="font-mono font-semibold">{{ selfRow.app_hc ?? '산정 전' }}</span></span>
           <Button
             v-if="attendanceMemberId === selfRow.member_id"
@@ -1668,7 +1721,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             aria-haspopup="dialog"
             @click="emit('open-attendance')"
           ><CalendarCheck class="h-4 w-4" aria-hidden="true" />참석 바꾸기</Button>
-          <span v-else class="ml-auto text-muted-foreground">응답 마감</span>
+          <span v-else class="ml-auto text-muted-foreground">{{ awaitingResults ? '결과 입력 대기' : '응답 마감' }}</span>
         </template>
         <!-- 참석 판정은 상세 창(attendanceLabel)과 같다. 스코어 없이 참석으로 저장된 달은 '참석'에 '스코어 없음'을 붙인다. -->
         <template v-else-if="selfRow.score !== null">
@@ -1678,6 +1731,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <GroupBadge v-if="selfRow.result_group" :group="selfRow.result_group" />
           <RankBadge v-if="isRankName(selfRow.result_rank)" :rank="selfRow.result_rank" />
           <span v-if="selfRow.next_hc !== null" class="whitespace-nowrap">차월 핸디 <span class="font-mono font-semibold">{{ selfRow.next_hc }}</span></span>
+          <!-- 그달까지 연간 순위. 상세 창은 좁은 화면에만 열려 넓은 화면에서는 여기서만 본다. -->
+          <span v-if="selfRow.yearly_rank !== null" class="whitespace-nowrap">연간 <template v-if="isYearlyTied(selfRow)">공동 </template><span class="font-mono font-semibold">{{ selfRow.yearly_rank }}</span>위</span>
+          <span v-else-if="isYearlyExcluded(selfRow)" class="whitespace-nowrap text-muted-foreground">연간 {{ YEARLY_EXCLUDED_TEXT }}</span>
         </template>
         <template v-else>
           <span :class="cn('font-semibold', attendanceLabel(selfRow).class)">{{ attendanceLabel(selfRow).text }}</span>
@@ -1701,7 +1757,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <AsyncState
             :empty="props.monthlyData.length === 0"
             :empty-title="`${displayHeading} 기록 없음`"
-            empty-hint="다른 달 선택 또는 모임 결과 저장 시 표 표시"
+            :empty-hint="canManage ? '다른 달 선택 또는 기록 입력으로 결과 저장' : '다른 달 선택'"
           >
           <!-- 평소에는 스크롤을 페이지가 한다. 그래야 위쪽 표제 줄이 함께
                밀려 올라가고, 열 제목만 화면 맨 위에 남는다.
@@ -1724,7 +1780,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <TableHead
                   class="font-bold text-foreground whitespace-nowrap sticky left-0 z-30 bg-card"
                 >회원</TableHead>
-                <TableHead v-if="isFutureMonth || isEditing" class="font-bold text-center whitespace-nowrap">{{ isEditing ? '참석' : '참석 여부' }}</TableHead>
+                <TableHead v-if="isFutureMonth || isEditing" class="font-bold text-center whitespace-nowrap">{{ isEditing ? '참석' : awaitingResults ? '사전 응답' : '참석 여부' }}</TableHead>
                 <TableHead class="font-bold text-center hidden sm:table-cell">기준핸디</TableHead>
                 <!-- 모바일 14px 에서 열이 가로로 넘치므로 당월 핸디는 좁은 폭에서 숨긴다.
                      좁은 폭에서는 이름 아래 보조 줄(당월 · 차월)에 둔다. -->
@@ -1749,7 +1805,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     <!-- 정렬 중이면 아이콘만이 아니라 칸 바탕(muted)·글자색(primary-strong)으로도 현재 기준이 Net 임을 보인다. -->
                     <button
                       type="button"
-                      :class="cn('inline-flex h-full min-h-11 w-full flex-col items-center justify-center px-2 py-1.5 select-none hover:text-primary-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0 sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-muted text-primary-strong')"
+                      :class="cn('inline-flex h-full min-h-11 w-full flex-col items-center justify-center px-2 py-1.5 select-none hover:text-primary-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0 sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-primary/10 text-primary-strong')"
                       @click="sortByNet = !sortByNet"
                     >
                       <span class="inline-flex items-center gap-1">Net<component
@@ -1851,7 +1907,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     v-if="row.member_id === attendanceMemberId"
                     type="button"
                     aria-haspopup="dialog"
-                    :aria-label="`참석 여부 ${attendanceLabel(row).text} · 눌러 바꾸기`"
+                    :aria-label="`${awaitingResults ? '사전 응답' : '참석 여부'} ${attendanceLabel(row).text} · 눌러 바꾸기`"
                     :class="cn(ATTENDANCE_BUTTON_CLASS, 'text-sm font-semibold whitespace-nowrap', attendanceLabel(row).class)"
                     @click="emit('open-attendance')"
                   >{{ attendanceLabel(row).text }}</button>
@@ -1906,6 +1962,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     </span>
                   </template>
                   <template v-else-if="row.score !== null">{{ row.score }}</template>
+                  <!-- 치른 달 읽기 표에는 참석 열이 없다. 모든 칸이 '-' 인 줄이 불참인지 참석·스코어 없음인지
+                       글자로 가른다(열을 늘리지 않아 375px 폭 유지). 판정은 상세 창·내 상태와 같은 isPresent. -->
+                  <span v-else-if="!isFutureMonth" class="inline-block max-w-16 font-sans text-[13px] leading-tight text-muted-foreground">{{ isPresent(row) ? '스코어 없음' : '불참' }}</span>
                   <span v-else class="text-muted-foreground">-</span>
                 </TableCell>
 
@@ -2004,7 +2063,13 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       ref="saveBarEl"
       :class="cn('sticky bottom-0 z-20 -mx-1 flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2', barStacked && 'max-md:flex-wrap')"
     >
-      <div :class="cn('min-w-0 flex-1 text-sm', barStacked && BAR_TEXT_CAP)">
+      <div
+        ref="barTextEl"
+        :class="cn('min-w-0 flex-1 text-sm', barStacked && BAR_TEXT_CAP)"
+        :tabindex="barTextOverflows ? 0 : undefined"
+        :role="barTextOverflows ? 'region' : undefined"
+        :aria-label="barTextOverflows ? '저장 안내' : undefined"
+      >
         <!-- 오류·상태·주의를 따로 둔다. 실패 사유 아래에 복구 경로(saveRecovery)를 적는다 — 입력이 지워지는
              행동(새로고침·재로그인·취소)을 먼저 권하지 않는다. 실패 뒤 입력을 고치면(errorStale) 실패 문구는
              '지난 저장 실패' 보조 줄로 낮추고 아래 실시간 상태 줄을 다시 보인다. 주의 줄은 실패 중에도 남는다. -->
@@ -2102,6 +2167,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           :disabled="props.saveState === 'saving'"
           :aria-disabled="!!saveBlockedBy || undefined"
           :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
+          :aria-keyshortcuts="SAVE_SHORTCUT"
           @click="handleSave"
         >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
       </div>
@@ -2152,10 +2218,11 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
              그달 성적처럼 읽힌다. 차월 핸디·스코어·Net·연간 순위는 표 읽기 칸과 같은 기준
              (스코어가 있으면 곧 참석, isPresent)으로 스코어 유무만 본다. -->
         <DetailItem
-          v-if="detailRow.yearly_rank !== null && detailRow.score !== null"
+          v-if="detailRow.score !== null && (detailRow.yearly_rank !== null || isYearlyExcluded(detailRow))"
           label="연간 순위"
         >
-          <span class="font-mono">{{ detailRow.yearly_rank }}</span>위<span class="text-muted-foreground text-[13px]"> · 그달까지 평균 스코어 순</span>
+          <template v-if="detailRow.yearly_rank !== null"><template v-if="isYearlyTied(detailRow)">공동 </template><span class="font-mono">{{ detailRow.yearly_rank }}</span>위<span class="text-muted-foreground text-[13px]"> · 그달까지 평균 스코어 순</span></template>
+          <span v-else class="text-muted-foreground">{{ YEARLY_EXCLUDED_TEXT }}</span>
         </DetailItem>
       </template>
     </RowDetailDialog>
@@ -2247,7 +2314,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             <dt class="font-semibold text-foreground">Medalist</dt>
             <dd class="m-0">Winner 제외, 스코어(오버파) 최저 1명</dd>
             <dt class="font-semibold text-foreground">Host</dt>
-            <dd class="m-0">Net 최고 1명(Winner·Medalist 와 같은 회원이면 없음). 다음 달 기록 입력·수정 담당(경기일+{{ EDIT_GRACE_DAYS }}일까지)</dd>
+            <dd class="m-0">Net 최고 1명(Winner·Medalist 와 같은 회원이면 없음). 다음 달 기록 입력·수정 담당(모임일+{{ EDIT_GRACE_DAYS }}일까지)</dd>
           </dl>
           <ul class="list-disc pl-5 space-y-1 m-0 text-muted-foreground">
             <li>Winner·Medalist·Host: 월 1명 · 공동 수상 없음</li>
@@ -2294,8 +2361,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             maxlength="200"
             placeholder="예: 홍길동 스코어 오기 정정"
             :aria-invalid="!!unlockError"
-            :aria-describedby="unlockError ? 'unlock-error' : undefined"
+            :aria-describedby="unlockError ? 'unlock-error unlock-count' : 'unlock-count'"
           />
+          <!-- 200자에서 말없이 잘리지 않게 남은 양을 보인다. -->
+          <p id="unlock-count" class="m-0 text-right text-[13px] font-mono text-muted-foreground">{{ unlockInput.length }}/200</p>
           <p v-if="unlockError" id="unlock-error" class="text-sm text-destructive" role="alert">{{ unlockError }}</p>
         </div>
         <DialogFooter>

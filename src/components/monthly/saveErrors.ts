@@ -15,7 +15,7 @@ export type SaveRecovery = 'retry' | 'reload' | 'relogin' | 'blocked' | 'unlock'
 export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string; recovery: SaveRecovery }[] = [
   { pattern: /연월 형식이 올바르지 않습니다/, text: () => '조회 중인 달 정보 오류 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
   { pattern: /저장할 회원 행이 없습니다/, text: () => '저장할 회원 없음 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
-  { pattern: /경기일을 입력/, text: () => '경기일 없음 · 모임 날짜 입력 후 다시 저장', recovery: 'retry' },
+  { pattern: /경기일을 입력/, text: () => '모임일 없음 · 모임일 입력 후 다시 저장', recovery: 'retry' },
   { pattern: /저장할 권한이 없습니다/, text: () => '저장 권한 없음(관리자·전월 Host 한정) · 로그인 계정 확인 필요', recovery: 'relogin' },
   { pattern: /스코어는 (-?\d+)~(-?\d+) 사이의 정수여야 합니다\s*[—-]\s*(.+)$/, text: (m) => `스코어 범위 오류(${m[1]}~${m[2]} 정수) · 확인할 회원 ${m[3].trim()}`, recovery: 'retry' },
   { pattern: /당월 핸디가 없는 회원이 있어 저장할 수 없습니다\s*[—-]\s*([^.]+)/, text: (m) => `당월 핸디 없는 회원(${m[1].trim()}) · 직전 달 결과 저장 후 다시 저장`, recovery: 'retry' },

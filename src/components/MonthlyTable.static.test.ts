@@ -211,7 +211,7 @@ describe('월간 편집 흐름', () => {
   // 서버 문구가 바뀌어 규칙이 빗나가면 여기서 먼저 깨진다(조용히 원문 노출로 후퇴하지 않게).
   it.each([
     ['연월 형식이 올바르지 않습니다.', '조회 중인 달 정보 오류 · 최신 기록 불러온 뒤 다시 저장'],
-    ['경기일을 입력해 주세요.', '경기일 없음 · 모임 날짜 입력 후 다시 저장'],
+    ['경기일을 입력해 주세요.', '모임일 없음 · 모임일 입력 후 다시 저장'],
     ['이 달의 기록을 저장할 권한이 없습니다. (관리자 또는 전월 Host)', '저장 권한 없음(관리자·전월 Host 한정) · 로그인 계정 확인 필요'],
     ['저장할 회원 행이 없습니다.', '저장할 회원 없음 · 최신 기록 불러온 뒤 다시 저장'],
     ['스코어는 -10~99 사이의 정수여야 합니다 — 홍길동(150)', '스코어 범위 오류(-10~99 정수) · 확인할 회원 홍길동(150)'],
@@ -317,7 +317,7 @@ describe('월간 기록 re6 P3 정리', () => {
     expect(table).toContain('v-if="detailRow.score !== null && detailRow.next_hc !== null"');
     expect(table).toContain('<span v-if="detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>');
     expect(table).toContain('v-if="detailRow.net_score !== null"');
-    expect(table).toContain('v-if="detailRow.yearly_rank !== null && detailRow.score !== null"');
+    expect(table).toContain('v-if="detailRow.score !== null && (detailRow.yearly_rank !== null || isYearlyExcluded(detailRow))"');
   });
 
   it('"나" 배지는 한 상수 클래스를 두 곳이 같이 쓴다', () => {
@@ -392,8 +392,10 @@ describe('re8 월간 P2·P3', () => {
     expect(table).toContain("const ROW_TINT_HOVER = 'hover:bg-muted/30 transition-colors';");
   });
 
-  it('표 줄 안 주의 글자는 먹색 쪽으로 당긴 호박색(ROW_WARNING_TEXT)을 쓴다', () => {
-    expect(table).toContain("const ROW_WARNING_TEXT = 'text-[color:color-mix(in_oklch,var(--warning)_88%,var(--foreground))]';");
+  it('표 줄 안 주의 글자는 먹색 쪽으로 당긴 호박색 전역 토큰(ROW_WARNING_TEXT = text-warning-text)을 쓴다', () => {
+    expect(table).toContain("const ROW_WARNING_TEXT = 'text-warning-text';");
+    expect(table).not.toMatch(/color-mix/);
+    expect(readFileSync('src/index.css', 'utf8')).toMatch(/--color-warning-text: var\(--warning-text\);/);
     expect(table).toMatch(/:class="cn\('mx-auto mt-0\.5 block max-w-28 text-\[13px\] leading-tight', ROW_WARNING_TEXT\)"/);
     expect(table).toContain("{ text: '미정', class: ROW_WARNING_TEXT }");
   });
@@ -735,7 +737,7 @@ describe('월간 13차 P2 정리 (2027-01-02)', () => {
   it('표 위 글자 버튼과 Net 정렬 버튼은 sm 이상 터치 태블릿에서도 44px', () => {
     expect(table).toContain("sm:min-h-0 sm:pointer-coarse:min-h-11';");
     expect(table).toMatch(/:class="cn\(INLINE_TEXT_BUTTON_CLASS, 'ml-1 text-primary'\)"\s*@click="requestResetManual"/);
-    expect(table).toMatch(/sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-muted text-primary-strong'\)"/);
+    expect(table).toMatch(/sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-primary\/10 text-primary-strong'\)"/);
     // 'sm:min-h-0' 만 있고 터치 보정이 없는 글자 버튼이 남지 않는다
     expect(table).not.toMatch(/focus-visible:ring-ring sm:min-h-0"/);
   });
@@ -766,5 +768,56 @@ describe('월간 13차 P2 정리 (2027-01-02)', () => {
 
   it('월간 화면 스크립트에 연속 빈 줄이 없다', () => {
     expect(page).not.toMatch(/\n\n\n/);
+  });
+});
+
+describe('14차 월간 정리', () => {
+  const deadlineSrc = readFileSync('src/components/monthly/editDeadline.ts', 'utf8');
+
+  it('수정 기한(+3일) 규칙은 monthly/editDeadline.ts 한 곳에서 내보내 페이지와 표가 공유한다', () => {
+    expect(deadlineSrc).toContain('export const EDIT_GRACE_DAYS = 3;');
+    expect(page).toContain("from '@/components/monthly/editDeadline'");
+    expect(table).toContain("from '@/components/monthly/editDeadline'");
+    expect(page).not.toMatch(/getDate\(\) \+ 3/);
+    expect(table).not.toMatch(/const EDIT_GRACE_DAYS\s*=/);
+    expect(page).toContain('isPastEditDeadline(effectiveMeetingDate.value, at)');
+  });
+
+  it('모임일이 지났는데 결과가 없는 달은 결과 입력 전 한 줄과 사전 응답 표기로 가른다', () => {
+    expect(page).toMatch(/const awaitingResults = computed\(\(\) =>\s*isAwaitingResults\(selectedMeeting\.value\?\.meeting_date, !isFutureMonth\.value, now\.value\)/);
+    expect(page).toContain(':awaiting-results="awaitingResults"');
+    expect(table).toContain('`결과 입력 전 · ${editDeadlineLabel.value}까지 Host 입력`');
+    expect(table).toContain('id="monthly-awaiting"');
+    expect(table).toContain("isEditing ? '참석' : awaitingResults ? '사전 응답' : '참석 여부'");
+    expect(table).toContain("awaitingResults ? '결과 입력 대기' : '응답 마감'");
+    expect(table).toContain('<span v-if="awaitingResults" class="font-medium text-muted-foreground whitespace-nowrap">사전 응답</span>');
+  });
+
+  it('치른 달 읽기 표의 빈 스코어 칸은 불참과 스코어 없음을 글자로 가른다', () => {
+    expect(table).toContain("{{ isPresent(row) ? '스코어 없음' : '불참' }}");
+  });
+
+  it('연간 순위는 동점이면 공동, 참석 기준 미달이면 제외 사유를 적는다', () => {
+    expect(table).toContain("const YEARLY_EXCLUDED_TEXT = '순위 제외 · 참석 50% 미만';");
+    expect(table).toContain('<template v-if="isYearlyTied(detailRow)">공동 </template>');
+    expect(table).toContain('연간 <template v-if="isYearlyTied(selfRow)">공동 </template>');
+  });
+
+  it('화면 문구는 모임일로 통일하고 빈 화면 안내는 권한에 따라 나눈다', () => {
+    expect(table).not.toMatch(/경기일\+/);
+    expect(table).toContain('ariaLabel="모임일"');
+    expect(table).toContain(":empty-hint=\"canManage ? '다른 달 선택 또는 기록 입력으로 결과 저장' : '다른 달 선택'\"");
+  });
+
+  it('저장 단축키·저장 줄 스크롤 영역·사유 글자 수·정렬 단서·숫자 고정폭', () => {
+    expect(table).toMatch(/e\.code !== 'KeyS'/);
+    expect(table).toContain("document.querySelector('[aria-modal=\"true\"]')");
+    expect((table.match(/:aria-keyshortcuts="SAVE_SHORTCUT"/g) ?? []).length).toBe(2);
+    expect(table).toContain(':tabindex="barTextOverflows ? 0 : undefined"');
+    expect(table).toContain('{{ unlockInput.length }}/200');
+    // 활성 배경이 머리 칸 bg-muted 와 같아 보이지 않던 단서. primary-strong 은 primary/10 위 4.5:1 이상(index.css).
+    expect(table).toContain("netSortActive && 'bg-primary/10 text-primary-strong'");
+    expect(table).not.toContain("netSortActive && 'bg-muted");
+    expect(table).toContain('<span class="font-mono">{{ stats.attendedCount }}</span>명');
   });
 });

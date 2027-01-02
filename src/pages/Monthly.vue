@@ -17,6 +17,7 @@ import DialogFooter from '@/components/ui/DialogFooter.vue';
 import Button from '@/components/ui/Button.vue';
 import Alert from '@/components/ui/Alert.vue';
 import { mapSaveError, type SaveRecovery } from '@/components/monthly/saveErrors';
+import { isAwaitingResults, isPastEditDeadline } from '@/components/monthly/editDeadline';
 
 const availableMonths = computed(() => getAvailableMonths());
 const { currentMember, isAdmin } = useAuth();
@@ -271,6 +272,13 @@ const isFutureMonth = computed(() => {
   return !hasScores;
 });
 
+// 모임일이 지났는데 결과(스코어)가 아직 없는 달. 화면 모양은 치르기 전 달과 같아서
+// 사전 응답이 실제 참석 기록으로 읽히던 문제. 표가 '결과 입력 전' 한 줄과 '사전 응답' 표기로 가른다.
+// 저장된 모임일만 본다. 모임 행이 없는 달의 추천 날짜(첫째 토요일)는 실제 모임일이 아니다.
+const awaitingResults = computed(() =>
+  isAwaitingResults(selectedMeeting.value?.meeting_date, !isFutureMonth.value, now.value)
+);
+
 // 참석 창(App.vue, #/attendance)은 본인 참석만 바꾼다. 아직 답할 수 있는 달
 // (확인 대상 달과 그 뒤)을 볼 때 본인 줄의 이름·참석 칸을 그 창으로 잇고,
 // 보고 있는 달을 주소에 실어 그 달에 저장되게 한다.
@@ -283,7 +291,7 @@ function openAttendance(): void {
 }
 
 // 화면 노출 조건일 뿐 권한 경계가 아니다. 서버(save_meeting_results → app.can_manage_month)는
-// '관리자 또는 전월 Host' 만 재검증한다. 수정 기한(경기일+3일)은 서버에 없고 이 화면만 지킨다
+// '관리자 또는 전월 Host' 만 재검증한다. 수정 기한(모임일+3일)은 서버에 없고 이 화면만 지킨다
 // (isEditableMonth, 저장 직전 deadlineBlock). 서버 기한 검증은 별도 마이그레이션 과제.
 const isManager = computed(() => {
   if (!currentMember.value) return false;
@@ -312,15 +320,11 @@ const effectiveCourseName = computed(() =>
     : manualCourse.value
 );
 
-// 편집 가능 기간: 미래월(기획) 또는 경기일 +3일까지(당월 수정). now 가 1분마다 바뀌므로
+// 편집 가능 기간: 미래월(기획) 또는 모임일 +3일까지(당월 수정). now 가 1분마다 바뀌므로
 // 화면을 띄워 둔 채 기한이 지나도 수정 버튼이 남지 않는다(편집 중이던 입력은 표가 붙잡아 둔다).
+// 기한 규칙(모임일 + EDIT_GRACE_DAYS 일)은 monthly/editDeadline.ts 한 곳에 있다. 표 안내 문구도 같은 함수를 쓴다.
 function isPastDeadline(at: Date): boolean {
-  const md = effectiveMeetingDate.value;
-  if (!md) return true;
-  const deadline = new Date(`${md}T00:00:00`);
-  deadline.setDate(deadline.getDate() + 3);
-  deadline.setHours(23, 59, 59, 999);
-  return at > deadline;
+  return isPastEditDeadline(effectiveMeetingDate.value, at);
 }
 const isEditableMonth = computed(() => isFutureMonth.value || !isPastDeadline(now.value));
 
@@ -548,6 +552,7 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
         :is-manager="isManager"
         :can-unlock="canUnlock"
         :is-future-month="isFutureMonth"
+        :awaiting-results="awaitingResults"
         :is-editable="isEditableMonth"
         v-model:selected-month="monthModel"
         v-model:selected-year="selectedYear"
