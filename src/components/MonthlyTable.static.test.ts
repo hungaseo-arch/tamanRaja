@@ -574,7 +574,7 @@ describe('월간 9차 P2 정리 (2027-01-02)', () => {
   });
 
   it('잠금 해제 편집에서 변경 없이 저장하면 저장하지 않아 수정 사유가 메모에 남지 않는다', () => {
-    expect(table).toMatch(/if \(unlockReason\.value && !isDirty\.value\) \{\s*announce\(UNLOCK_NO_CHANGE_TEXT\);\s*return;/);
+    expect(table).toMatch(/if \(unlockReason\.value && !isDirty\.value\) \{\s*unlockNoChangeTried\.value = true;\s*announce\(UNLOCK_NO_CHANGE_TEXT\);\s*return;/);
     expect(table).toContain('변경 없음 · 저장 불필요');
   });
 
@@ -656,5 +656,52 @@ describe('스코어 검증 : 서버 규칙과 한 기준', () => {
     expect(table).toMatch(/function isScoreInvalid[\s\S]{0,200}parseScore\(raw\) === null/);
     expect(table).toMatch(/const score = parseScore\(raw\);/);
     expect(table).toMatch(/return parseScore\(val\) !== null;/);
+  });
+});
+
+describe('12차 월간 P2·P3', () => {
+  it("'-' 만 친 입력 중간 상태는 참석을 켜지 않고 범위 오류도 띄우지 않는다(저장 시에는 막는다)", () => {
+    expect(table).toMatch(/function isSignOnly\(raw: string \| undefined\): boolean \{\s*return \(raw \?\? ''\)\.trim\(\) === '-';/);
+    expect(table).toMatch(/function setScore\([\s\S]{0,200}if \(hasScoreInput\(value\)\) \{\s*localAttendance\[memberId\] = true/);
+    expect(table).toMatch(/function isScoreInvalid[\s\S]{0,120}if \(!hasScoreInput\(raw\) && !\(isSignOnly\(raw\) && signFlagged\.has\(memberId\)\)\) return false;/);
+    // 저장을 누르면 '-' 칸을 표시하고 범위 오류로 막는다
+    expect(table).toMatch(/if \(isSignOnly\(localScores\[row\.member_id\]\)\) signFlagged\.add\(row\.member_id\);\s*\}\s*if \(invalidScoreNames\.value\.length > 0\) \{\s*validationError\.value = true;\s*focusFirstInvalid\(\);/);
+    // 칸을 고치면 표시를 거둔다
+    expect(table).toMatch(/localScores\[memberId\] = value;\s*signFlagged\.delete\(memberId\);/);
+    // 당월 핸디 없음·머리 인원 집계도 '-' 를 스코어로 세지 않는다
+    expect(table).toContain('|| hasScoreInput(localScores[row.member_id]),');
+    expect(table).toContain('const hasScore = isEditing.value ? hasScoreInput(localScores[d.member_id]) : d.score !== null;');
+  });
+
+  it('잠금 해제 편집에서 변경이 없으면 저장 버튼이 막힘으로 보이고 취소 안내가 눈에 보인다', () => {
+    expect(table).toMatch(/if \(unlockReason\.value && !isDirty\.value\) return 'monthly-unlock-no-change';/);
+    expect(table).toMatch(/v-else-if="unlockReason"\s+id="monthly-unlock-no-change"[\s\S]{0,120}>\{\{ UNLOCK_NO_CHANGE_TEXT \}\}<\/span>/);
+    expect(table).toContain("'변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료'");
+  });
+
+  it('툴바 저장 버튼도 저장 실패 문단을 설명으로 잇는다', () => {
+    const describedBy = ":aria-describedby=\"saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)\"";
+    expect(table.split(describedBy).length - 1).toBe(2);
+    expect(table).not.toContain(':aria-describedby="saveBlockedBy"\n');
+  });
+
+  it('저장 줄 버튼은 터치 태블릿(sm 이상)에서도 44px', () => {
+    expect(table).toContain("const BAR_TOUCH = 'sm:pointer-coarse:h-11';");
+    const bars = table.split('size="bar"').slice(1).map((chunk) => chunk.slice(0, chunk.indexOf('>')));
+    expect(bars.length).toBeGreaterThan(0);
+    for (const b of bars) expect(b).toContain('BAR_TOUCH');
+  });
+
+  it("잠금 해제 버튼은 보이는 글자 '잠금 해제'로 시작하는 접근 이름", () => {
+    expect(table).toMatch(/aria-label="잠금 해제 후 수정"[\s\S]{0,200}<LockOpen class="h-4 w-4" aria-hidden="true" \/>잠금 해제\s*<\/Button>/);
+  });
+
+  it('마지막 스코어 칸 Enter 는 저장 줄 저장 버튼으로 간다', () => {
+    expect(table).toMatch(/function onScoreKeydown[\s\S]{0,700}saveBarSaveRef\.value\?\.\$el[\s\S]{0,80}save\.focus\(\)/);
+  });
+  it("계산에서 빠진 칸('-'·범위 밖·핸디 없음)은 직전 자동 조·시상·차월 핸디를 비운다", () => {
+    const fn = table.slice(table.indexOf('function computeAutoFields'), table.indexOf('function computeAutoFields') + 2000);
+    expect(fn).toContain('const scoredIds = new Set(scored.map((r) => r.member_id));');
+    expect(fn).toMatch(/else if \(!scoredIds\.has\(id\)\) \{\s+delete localNextHc\[id\];\s+if \(!manualGroups\[id\]\) delete localGroups\[id\];\s+if \(!manualRanks\[id\]\) delete localRanks\[id\];/);
   });
 });

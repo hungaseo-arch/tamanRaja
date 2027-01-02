@@ -143,6 +143,8 @@ interface ClearedEntry {
   manualRank: boolean;
 }
 const clearedOnAbsent = reactive<Record<string, ClearedEntry>>({});
+// 저장을 눌렀을 때 '-' 만 남아 있던 칸. 그 칸을 다시 고치면(setScore) 표시를 거둔다.
+const signFlagged = reactive(new Set<string>());
 // 참석으로 되돌렸는데 그사이 다른 회원이 같은 시상을 직접 받아 시상을 되살리지 못한 회원과
 // 되살리려던 시상. 안내는 기록 시점이 아니라 지금 상태로 판정한다(attendanceNote) — 그 회원의
 // 직접 지정이 나중에 풀리면 안내도 사라진다. 복원 판정과 안내가 같은 rankHeldByOther 를 쓴다.
@@ -233,6 +235,8 @@ function clearLocal(): void {
   Object.keys(localAttendance).forEach((k) => delete localAttendance[k]);
   [manualGroups, manualRanks].forEach((map) => Object.keys(map).forEach((k) => delete map[k]));
   Object.keys(clearedOnAbsent).forEach((k) => delete clearedOnAbsent[k]);
+  signFlagged.clear();
+  unlockNoChangeTried.value = false;
   Object.keys(rankNotRestored).forEach((k) => delete rankNotRestored[k]);
   Object.keys(vacatedRanks).forEach((k) => delete vacatedRanks[k]);
   rankMoveNote.value = '';
@@ -350,9 +354,20 @@ function getLocalNet(row: MonthlyRow): string {
 // 서버(save_meeting_results)와 같은 규칙: 스코어가 있으면 참석이다. 스코어를 넣는 순간
 // 참석 칸도 켠다. 불참으로 바꾸면 그 회원의 스코어·조·시상을 비운다(서버도 불참 행의
 // 스코어·조·시상을 버린다).
+// 부호만 친 입력 중간 상태('-'). ±를 먼저 누르거나 '-'부터 치는 음수 입력의 첫 단계다.
+// 숫자 전이라 참석을 켜지 않고 범위 오류도 띄우지 않는다. 저장을 누르면 그때 오류로 막는다(signFlagged).
+function isSignOnly(raw: string | undefined): boolean {
+  return (raw ?? '').trim() === '-';
+}
+// 스코어 칸에 값이 들어 있는지(입력 중간 상태 '-' 는 빈 칸으로 본다). 참석·인원 집계용.
+function hasScoreInput(raw: string | undefined): boolean {
+  const t = (raw ?? '').trim();
+  return t !== '' && !isSignOnly(t);
+}
 function setScore(memberId: string, value: string): void {
   localScores[memberId] = value;
-  if (value.trim() !== '') {
+  signFlagged.delete(memberId);
+  if (hasScoreInput(value)) {
     localAttendance[memberId] = true;
     // 새 스코어를 넣었으면 불참 때 보관한 값은 더 이상 되살리지 않는다.
     delete clearedOnAbsent[memberId];
@@ -461,7 +476,10 @@ function onScoreKeydown(e: KeyboardEvent): void {
     next.focus();
     next.select();
   } else {
-    (e.target as HTMLInputElement).blur();
+    // 마지막 회원 칸. 다음 할 일(저장)로 초점을 옮겨 입력 흐름을 끝낸다. 저장 줄이 없으면 칸만 벗어난다.
+    const save = saveBarSaveRef.value?.$el as HTMLElement | undefined;
+    if (save) save.focus();
+    else (e.target as HTMLInputElement).blur();
   }
 }
 
@@ -493,15 +511,25 @@ function scoredRows(): ScoredRow[] {
 function computeAutoFields(): void {
   const scored = scoredRows();
 
-  // 점수 없는 회원의 자동 계산값 초기화
+  // 계산 대상에서 빠진 회원의 자동 계산값 초기화.
+  // - 스코어 빈 칸 : 수동 지정까지 모두 비운다.
+  // - 스코어가 '-'·범위 밖·"5.0" 처럼 parseScore 를 통과하지 못했거나 당월 핸디가 없는 칸 :
+  //   직전 계산의 조·시상·차월 핸디가 남으면 Winner 2명·거짓 '시상 중복'이 생긴다. 자동값은 비우고,
+  //   손으로 고른 조·시상은 입력을 고치는 동안 잃지 않도록 남긴다(한 명씩 규칙은 heldRanks 가 지킨다).
+  const scoredIds = new Set(scored.map((r) => r.member_id));
   for (const row of props.monthlyData) {
-    if (!localScores[row.member_id]) {
-      delete localGroups[row.member_id];
-      delete localNextHc[row.member_id];
-      delete localRanks[row.member_id];
-      delete manualGroups[row.member_id];
-      delete manualRanks[row.member_id];
-      delete vacatedRanks[row.member_id];
+    const id = row.member_id;
+    if (!localScores[id]?.trim()) {
+      delete localGroups[id];
+      delete localNextHc[id];
+      delete localRanks[id];
+      delete manualGroups[id];
+      delete manualRanks[id];
+      delete vacatedRanks[id];
+    } else if (!scoredIds.has(id)) {
+      delete localNextHc[id];
+      if (!manualGroups[id]) delete localGroups[id];
+      if (!manualRanks[id]) delete localRanks[id];
     }
   }
 
@@ -640,9 +668,10 @@ function parseScore(raw: string | undefined): number | null {
   return n < SCORE_MIN || n > SCORE_MAX ? null : n;
 }
 
+// '-' 만 친 칸은 저장을 눌러 보기 전까지(signFlagged) 오류로 보이지 않는다.
 function isScoreInvalid(memberId: string): boolean {
   const raw = localScores[memberId];
-  if (raw === undefined || raw.trim() === '') return false;
+  if (!hasScoreInput(raw) && !(isSignOnly(raw) && signFlagged.has(memberId))) return false;
   return parseScore(raw) === null;
 }
 
@@ -682,7 +711,7 @@ const missingHcNames = computed(() =>
     .filter((row) =>
       props.isFutureMonth
       || localAttendance[row.member_id] === true
-      || !!localScores[row.member_id]?.trim(),
+      || hasScoreInput(localScores[row.member_id]),
     )
     .map((row) => row.member_name),
 );
@@ -731,10 +760,14 @@ const vacantRanks = computed<string[]>(() => {
 const saveBlockedBy = computed<string | undefined>(() => {
   if (missingHcNames.value.length > 0) return 'monthly-missing-hc';
   if (duplicateRankText.value) return 'monthly-dup-rank';
+  // 잠금 해제 편집에서 바뀐 값이 없으면 저장할 것이 없다. 눈으로도 막힌 버튼(흐림)과 저장 줄 문장으로 보인다.
+  if (unlockReason.value && !isDirty.value) return 'monthly-unlock-no-change';
   return undefined;
 });
 
 const UNLOCK_NO_CHANGE_TEXT = '변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료';
+// 변경 없이 저장을 눌렀는지. 저장 줄 문장을 굵게 해 누른 반응을 눈으로도 보인다.
+const unlockNoChangeTried = ref(false);
 
 // 막힌 저장 버튼 모양. disabled 가 아니라 aria-disabled 라 초점은 받는다.
 const SAVE_BLOCKED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
@@ -745,6 +778,10 @@ function handleSave(): void {
   if (missingHcNames.value.length > 0) {
     announce(missingHc.value.all ? missingHc.value.text : '당월 핸디 없어 저장 불가 · 직전 달 결과 저장 후 저장 가능');
     return;
+  }
+  // 부호만 남은 칸('-')도 저장에서는 범위 오류다. 표시를 켜고 그 칸으로 데려간다.
+  for (const row of props.monthlyData) {
+    if (isSignOnly(localScores[row.member_id])) signFlagged.add(row.member_id);
   }
   if (invalidScoreNames.value.length > 0) {
     validationError.value = true;
@@ -757,6 +794,7 @@ function handleSave(): void {
   }
   // 잠금 해제 편집에서 바뀐 값 없이 저장하면 '수정했다'는 사유만 모임 메모에 남는다. 저장하지 않는다.
   if (unlockReason.value && !isDirty.value) {
+    unlockNoChangeTried.value = true;
     announce(UNLOCK_NO_CHANGE_TEXT);
     return;
   }
@@ -1032,6 +1070,8 @@ const SELF_BADGE_CLASS =
 // sm 이상이라도 터치 기기(태블릿)는 표 칸 조작을 44px 로 둔다. cell 규격(sm 이상 28px)은 마우스 기준이다.
 // 핸디 정책 표 인간미 칸과 같은 sm:pointer-coarse 규칙이다.
 const CELL_TOUCH = 'sm:pointer-coarse:h-11';
+// 하단 저장 줄 버튼(size="bar", sm 이상 28px)도 터치 태블릿에서는 표 칸과 같은 44px 로 되돌린다.
+const BAR_TOUCH = 'sm:pointer-coarse:h-11';
 const ATTENDANCE_TOGGLE_BASE = `min-w-16 gap-1 font-semibold ${CELL_TOUCH}`;
 const ATTENDANCE_TOGGLE_ON_CLASS = `${ATTENDANCE_TOGGLE_BASE} border-primary bg-primary/10 text-primary-strong hover:bg-primary/10 hover:text-primary-strong`;
 const ATTENDANCE_TOGGLE_OFF_CLASS = `${ATTENDANCE_TOGGLE_BASE} font-normal text-muted-foreground hover:bg-muted/50 hover:text-muted-foreground`;
@@ -1297,7 +1337,7 @@ watch(courseChoice, async (v) => {
 const stats = computed(() => {
   let attendedCount = 0, scoredCount = 0;
   for (const d of props.monthlyData) {
-    const hasScore = isEditing.value ? !!localScores[d.member_id]?.trim() : d.score !== null;
+    const hasScore = isEditing.value ? hasScoreInput(localScores[d.member_id]) : d.score !== null;
     const present = isEditing.value ? localAttendance[d.member_id] === true || hasScore : isPresent(d);
     if (present) attendedCount++;
     if (hasScore) scoredCount++;
@@ -1415,7 +1455,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             :class="cn('shrink-0 max-sm:hidden', SAVE_BLOCKED_CLASS)"
             :disabled="props.saveState === 'saving'"
             :aria-disabled="!!saveBlockedBy || undefined"
-            :aria-describedby="saveBlockedBy"
+            :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
             @click="handleSave"
           >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
           <!-- 취소는 모든 편집 모드에 둔다. 변경분이 있으면 폐기 확인을 거친다. -->
@@ -1452,7 +1492,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           ref="editEntryRef"
           @click="openUnlock"
         >
-          <LockOpen class="h-4 w-4" aria-hidden="true" />수정
+          <LockOpen class="h-4 w-4" aria-hidden="true" />잠금 해제
         </Button>
 
         <!-- 연도·월 선택. 연간 랭킹의 연도 선택과 같은 자리·같은 배색이다.
@@ -1940,7 +1980,12 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <template v-else-if="duplicateRankText">시상 중복 · 월 1명<span aria-hidden="true">: {{ duplicateRankText }}</span></template>
           <template v-else-if="isDirty">저장하지 않은 입력 있음</template>
           <!-- 잠금 해제 편집은 변경 없이 저장하지 않는다(handleSave). 사유만 메모에 남는 일을 막는다. -->
-          <template v-else-if="unlockReason">변경 없음 · 저장 불필요</template>
+          <!-- 막힌 저장 버튼(saveBlockedBy)이 이 문장을 설명으로 잇는다. 취소로 끝낸다는 안내까지 눈으로 보인다. -->
+          <span
+            v-else-if="unlockReason"
+            id="monthly-unlock-no-change"
+            :class="unlockNoChangeTried && 'font-semibold text-foreground'"
+          >{{ UNLOCK_NO_CHANGE_TEXT }}</span>
           <template v-else>변경 없음</template>
         </p>
         <!-- 주의 한 줄. 좁은 화면에서 저장 줄이 늘면 편집 표가 그만큼 줄어든다.
@@ -1965,6 +2010,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <Button
           v-if="props.saveState === 'error' && props.saveRecovery === 'reload'"
           size="bar"
+          :class="BAR_TOUCH"
           variant="outline"
           :disabled="props.reloading"
           @click="emit('reload-keep-input')"
@@ -1974,7 +2020,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           v-if="props.saveState === 'error' && props.saveRecovery === 'unlock' && showUnlock"
           size="bar"
           variant="outline"
-          class="gap-1"
+          :class="cn('gap-1', BAR_TOUCH)"
           @click="openUnlock"
         ><LockOpen class="h-4 w-4" aria-hidden="true" />잠금 해제 후 저장</Button>
         <!-- 재로그인·기한 지남(전월 Host): 입력이 지워지기 전에 글자로 복사해 둔다. 손으로 옮겨 적지 않는다. -->
@@ -1982,13 +2028,13 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           v-if="props.saveState === 'error' && (props.saveRecovery === 'relogin' || props.saveRecovery === 'blocked')"
           size="bar"
           variant="outline"
-          class="gap-1"
+          :class="cn('gap-1', BAR_TOUCH)"
           @click="copyInput"
         ><Copy class="h-4 w-4" aria-hidden="true" />{{ copyState === 'done' ? '복사 완료 · 다시 복사' : '입력값 복사' }}</Button>
         <Button
           size="bar"
           variant="outline"
-          class="shrink-0"
+          :class="cn('shrink-0', BAR_TOUCH)"
           :disabled="props.saveState === 'saving'"
           @click="requestCancel"
         >취소</Button>
@@ -1996,7 +2042,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           size="bar"
           class="shrink-0"
           ref="saveBarSaveRef"
-          :class="SAVE_BLOCKED_CLASS"
+          :class="cn(SAVE_BLOCKED_CLASS, BAR_TOUCH)"
           :disabled="props.saveState === 'saving'"
           :aria-disabled="!!saveBlockedBy || undefined"
           :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
