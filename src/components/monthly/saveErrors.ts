@@ -7,8 +7,10 @@
 // - retry  : 입력을 고쳐 그대로 다시 저장
 // - reload : 화면 안에서 최신 기록만 다시 불러온 뒤 저장(입력값 유지). 새로고침은 입력을 지우므로 권하지 않는다
 // - relogin: 다시 로그인해야 함. 로그인하면 입력이 지워지므로 먼저 입력값을 옮겨 두라고 적는다
-// - blocked: 이 편집으로는 저장할 수 없음(수정 기한 지남). 취소하면 입력이 지워지므로 먼저 옮겨 두라고 적는다
-export type SaveRecovery = 'retry' | 'reload' | 'relogin' | 'blocked';
+// - blocked: 이 편집으로는 저장할 수 없음(수정 기한 지남·전월 Host). 취소하면 입력이 지워지므로 먼저 복사해 두라고 적는다
+// - unlock : 수정 기한 지남(관리자). 입력을 그대로 둔 채 저장 줄에서 잠금 해제 사유만 적고 다시 저장한다
+// relogin·blocked 는 저장 줄의 '입력값 복사'(MonthlyTable copyInput)로 입력을 글자로 옮겨 둔다. 손으로 옮겨 적지 않는다.
+export type SaveRecovery = 'retry' | 'reload' | 'relogin' | 'blocked' | 'unlock';
 
 export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string; recovery: SaveRecovery }[] = [
   { pattern: /연월 형식이 올바르지 않습니다/, text: () => '조회 중인 달 정보 오류 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
@@ -43,8 +45,9 @@ export function mapSaveErrorText(text: string): string | null {
 export const SAVE_RECOVERY_TEXT: Record<SaveRecovery, string> = {
   retry: '입력값 그대로 유지 · 확인 후 다시 저장',
   reload: '입력값 그대로 유지 · 아래 버튼으로 최신 기록만 다시 불러오기',
-  relogin: '다시 로그인하면 입력 삭제 · 입력값 옮겨 적은 뒤 로그인',
-  blocked: '다시 저장해도 같은 결과 · 취소하면 입력 삭제, 입력값 옮겨 적은 뒤 취소',
+  relogin: '다시 로그인하면 입력 삭제 · 아래 버튼으로 입력값 복사 후 로그인',
+  blocked: '다시 저장해도 같은 결과 · 취소하면 입력 삭제 · 아래 버튼으로 입력값 복사 후 취소',
+  unlock: '입력값 그대로 유지 · 아래 버튼으로 사유 기록 후 다시 저장',
 };
 
 // ── 저장 확인 창·저장 줄 공용 판정 ─────────────────────────────────────────────

@@ -43,6 +43,8 @@ describe('월간 기록 표 가드', () => {
     expect(table).toMatch(/manualGroups\[row\.member_id\] \? 'border-dashed border-foreground'/);
     expect(table).toMatch(/manualRanks\[row\.member_id\] \? 'border-dashed border-foreground'/);
     expect(table.match(/aria-hidden="true">직접 지정<\/span>/g)?.length).toBe(2);
+    // 이동으로 비운 칸은 '직접 지정'과 다른 글자로 가른다
+    expect(table).toContain('aria-hidden="true">이동으로 비움</span>');
   });
 
   it('잠금 해제로 편집 중이면 상태와 사유를 표제 아래에 보인다', () => {
@@ -350,7 +352,7 @@ describe('re7 월간 P1·P2', () => {
 
   it('저장 실패는 저장 줄 alert 한 번만 알린다(토스트 중복 없음)', () => {
     expect(page).not.toMatch(/title: '저장 실패'/);
-    expect(table).toContain(':aria-describedby="missingHcNames.length > 0 ? \'monthly-missing-hc\' : props.saveState === \'error\' ? \'monthly-save-error\' : undefined"');
+    expect(table).toContain(':aria-describedby="saveBlockedBy ?? (props.saveState === \'error\' ? \'monthly-save-error\' : undefined)"');
   });
 
   it('편집 진입·종료·저장 실패 뒤 초점을 의미 있는 자리로 옮긴다', () => {
@@ -415,7 +417,8 @@ describe('re8 월간 P2·P3', () => {
 
   it('당월 핸디 막힘 저장 버튼은 aria-disabled 로 초점을 남기고 사유를 잇는다', () => {
     expect(table).not.toContain("saveState === 'saving' || missingHcNames.length > 0\"");
-    expect((table.match(/:aria-disabled="missingHcNames\.length > 0 \|\| undefined"/g) ?? []).length).toBe(2);
+    expect((table.match(/:aria-disabled="!!saveBlockedBy \|\| undefined"/g) ?? []).length).toBe(2);
+    expect(table).toContain("if (missingHcNames.value.length > 0) return 'monthly-missing-hc';");
     expect(table).toContain("const SAVE_BLOCKED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';");
     expect(table).toMatch(/if \(missingHcNames\.value\.length > 0\) \{\s*announce\(/);
   });
@@ -464,16 +467,62 @@ describe('re8 월간 P2·P3', () => {
   });
 });
 
-describe('Winner·Medalist 월 1명 (2027-01-02 결정)', () => {
-  it('직접 지정하면 다른 회원의 같은 시상을 비우고 옮긴다', () => {
-    expect(table).toContain("const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist'];");
+describe('Winner·Medalist·Host 월 1명 (2027-01-02 결정)', () => {
+  it('직접 지정하면 다른 회원의 같은 시상을 비우고 옮긴다(Host 포함, 서버 multiple_hosts 와 같음)', () => {
+    expect(table).toContain("const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist', 'Host'];");
     expect(table).toMatch(/if \(SINGLE_RANKS\.includes\(value\)\)[\s\S]*?delete localRanks\[id\];[\s\S]*?manualRanks\[id\] = true;/);
-    expect(table).toContain('이동 : ${moved.join');
+    expect(table).toContain('이동: ${moved.join');
   });
   it('중복이 남아 있으면 저장을 막고 저장 줄에 사유를 보인다', () => {
     expect(table).toMatch(/if \(duplicateRankText\.value\) \{\s*announce\(/);
     expect(table).toContain('시상 중복 · 월 1명');
-    expect(table).toContain('Winner·Medalist: 월 1명 · 공동 수상 없음');
+    expect(table).toContain('Winner·Medalist·Host: 월 1명 · 공동 수상 없음');
+    expect(table).not.toContain('예전 저장값의 Host 뿐');
+  });
+});
+
+describe('월간 10차 P2 정리 (2027-01-02)', () => {
+  it('시상 이동 문장을 낭독과 함께 저장 줄에 보이고, 비운 회원을 기록한다', () => {
+    expect(table).toMatch(/announce\(text\);\s*rankMoveNote\.value = text;/);
+    expect(table).toContain('vacatedRanks[id] = value;');
+    expect(table).toContain('<p v-if="rankMoveNote" class="m-0 font-medium text-foreground wrap-break-word">{{ rankMoveNote }}</p>');
+    // 낭독 이름에도 같은 뜻을 붙인다
+    expect(table).toContain('이동으로 비움)` : manualRanks[row.member_id]');
+  });
+
+  it('직접 지정으로 비어 버린 시상은 저장 줄 주의로 알린다', () => {
+    expect(table).toContain('const vacantRanks = computed<string[]>');
+    expect(table).toMatch(/SINGLE_RANKS\.filter\(\(rank\) => expected\.has\(rank\) && rankHolderIds\(rank\)\.length === 0\)/);
+    expect(table).toContain("notices.push(`${vacantRanks.value.join('·')} 미정 · 시상 칸 지정 필요`)");
+  });
+
+  it('시상 중복이면 저장 버튼 두 벌 모두 aria-disabled 와 사유 문단을 잇는다', () => {
+    expect(table.match(/:aria-disabled="!!saveBlockedBy \|\| undefined"/g)?.length).toBe(2);
+    expect(table).toContain("if (duplicateRankText.value) return 'monthly-dup-rank';");
+    expect(table).toContain('id="monthly-dup-rank"');
+  });
+
+  it('재로그인·기한 지남은 입력값 복사 버튼, 관리자 기한 지남은 입력 유지 잠금 해제로 복구한다', async () => {
+    const { SAVE_RECOVERY_TEXT } = await import('./monthly/saveErrors');
+    expect(Object.values(SAVE_RECOVERY_TEXT).join(' ')).not.toContain('옮겨 적');
+    expect(SAVE_RECOVERY_TEXT.relogin).toContain('입력값 복사');
+    expect(SAVE_RECOVERY_TEXT.blocked).toContain('입력값 복사');
+    expect(SAVE_RECOVERY_TEXT.unlock).toContain('입력값 그대로 유지');
+    expect(table).toContain("props.saveRecovery === 'relogin' || props.saveRecovery === 'blocked'");
+    expect(table).toContain('@click="copyInput"');
+    expect(table).toMatch(/navigator\.clipboard\.writeText\(copyText\.value\)/);
+    expect(table).toContain('v-model:open="copyFallbackOpen"');
+    // 편집 중 잠금 해제는 입력을 지우지 않는다(enterEdit 를 부르지 않고 돌아간다)
+    expect(table).toMatch(/if \(isEditing\.value\) \{\s*emit\('clear-save-error'\);[\s\S]*?return;\s*\}\s*\/\/[^\n]*\n\s*void nextTick\(enterEdit\);/);
+    expect(table).toContain("props.saveRecovery === 'unlock' && showUnlock");
+    expect(page).toContain("recovery: 'unlock'");
+    expect(page).not.toContain('취소 후 잠금 해제');
+  });
+
+  it('P3: 당월 핸디 없음은 hover title 대신 보이는 글자, 확인 창 줄 key 는 순번', () => {
+    expect(table).not.toContain('title="직전 달 차월 핸디 산정 전"');
+    expect(table).toContain('<span v-else class="text-[13px] text-muted-foreground">산정 전</span>');
+    expect(table).toContain('v-for="(line, i) in confirmDlg.lines" :key="i"');
   });
 });
 
@@ -516,7 +565,8 @@ describe('월간 9차 P2 정리 (2027-01-02)', () => {
     expect(page).toContain('@reload-keep-input="reloadKeepInput"');
     expect(page).toMatch(/async function reloadKeepInput\(\)[\s\S]*?await loadData\(\);\s*\/\/[^\n]*\n\s*await nextTick\(\);\s*reloading\.value = false;/);
     // 수정 기한 차단은 '다시 저장' 안내 대신 취소 전 입력 옮기기를 적는다
-    expect(page).toContain("saveRecovery.value = 'blocked';");
+    expect(page).toContain('saveRecovery.value = blocked.recovery;');
+    expect(page).toContain("recovery: 'blocked'");
   });
 
   it('편집 중 본인 줄 이름 칸은 참석 창을 열지 않는다(참석 조작은 토글 하나)', () => {

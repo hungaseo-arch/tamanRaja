@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { ArrowUp, CalendarCheck, Check, ChevronsUpDown, CircleHelp, Download, LockOpen, PenLine } from 'lucide-vue-next';
+import { ArrowUp, CalendarCheck, Check, ChevronsUpDown, CircleHelp, Copy, Download, LockOpen, PenLine } from 'lucide-vue-next';
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -145,6 +145,13 @@ const clearedOnAbsent = reactive<Record<string, ClearedEntry>>({});
 // 되살리려던 시상. 안내는 기록 시점이 아니라 지금 상태로 판정한다(attendanceNote) — 그 회원의
 // 직접 지정이 나중에 풀리면 안내도 사라진다. 복원 판정과 안내가 같은 rankHeldByOther 를 쓴다.
 const rankNotRestored = reactive<Record<string, string>>({});
+// 다른 회원에게 시상을 옮기며 비운 회원과 비운 시상. 칸 아래 '이동으로 비움'으로 손으로 비운 칸('직접 지정')과 가른다.
+const vacatedRanks = reactive<Record<string, string>>({});
+// 마지막 시상 이동 문장. 낭독(announce)과 같은 문장을 저장 줄에 보인다 — 비워진 회원이 화면 밖 줄이어도
+// 모바일 편집 중 눈으로 확인한다. 다음 시상 선택·편집 종료 때 지운다.
+const rankMoveNote = ref('');
+// 입력값 복사(copyInput) 결과. clearLocal 이 즉시 실행 감시자에서 부르므로 여기서 먼저 선언한다.
+const copyState = ref<'idle' | 'done'>('idle');
 // 컴포넌트 안에 항상 있는 낭독 영역. 시상 미복원 안내가 생길 때 포커스는 참석 버튼에 있어
 // aria-describedby 변경이 읽히지 않으므로 여기에 한 번 적어 알린다.
 const liveNote = ref('');
@@ -225,6 +232,9 @@ function clearLocal(): void {
   [manualGroups, manualRanks].forEach((map) => Object.keys(map).forEach((k) => delete map[k]));
   Object.keys(clearedOnAbsent).forEach((k) => delete clearedOnAbsent[k]);
   Object.keys(rankNotRestored).forEach((k) => delete rankNotRestored[k]);
+  Object.keys(vacatedRanks).forEach((k) => delete vacatedRanks[k]);
+  rankMoveNote.value = '';
+  copyState.value = 'idle';
   liveNote.value = '';
   storedManualCount.value = 0;
 }
@@ -369,6 +379,7 @@ const droppedScoreList = computed(() => droppedScores(sortedMonthlyData.value, l
 const saveBarNotice = computed(() => {
   const notices: string[] = [];
   if (droppedScoreList.value.length) notices.push(`저장 시 스코어 삭제 ${droppedScoreList.value.length}명`);
+  if (vacantRanks.value.length) notices.push(`${vacantRanks.value.join('·')} 미정 · 시상 칸 지정 필요`);
   if (attendedNoScoreNames.value.length) {
     notices.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명(${namesBrief(attendedNoScoreNames.value)}) · 불참이면 참석 해제`);
   }
@@ -399,6 +410,7 @@ function setPresent(memberId: string, present: boolean): void {
   delete localScores[memberId];
   delete manualGroups[memberId];
   delete manualRanks[memberId];
+  delete vacatedRanks[memberId];
   delete localGroups[memberId];
   delete localRanks[memberId];
   delete localNextHc[memberId];
@@ -454,8 +466,9 @@ function toggleSign(memberId: string): void {
   setScore(memberId, raw.startsWith('-') ? raw.slice(1) : `-${raw}`);
 }
 
-function computeAutoFields(): void {
-  const scored: ScoredRow[] = props.monthlyData
+// 자동 계산 대상(적용 핸디 있고 스코어가 숫자인 회원). computeAutoFields 와 시상 미정 판정(vacantRanks)이 같이 쓴다.
+function scoredRows(): ScoredRow[] {
+  return props.monthlyData
     .filter((row) => {
       // 적용 핸디가 없으면 Net 을 낼 수 없다. 0 으로 두고 계산하면 Net 이
       // 스코어와 같아져 조 편성·Winner 판정까지 어긋나므로 아예 뺀다.
@@ -470,6 +483,10 @@ function computeAutoFields(): void {
       prev_result_group: row.prev_result_group,
       score: parseInt(localScores[row.member_id], 10),
     }));
+}
+
+function computeAutoFields(): void {
+  const scored = scoredRows();
 
   // 점수 없는 회원의 자동 계산값 초기화
   for (const row of props.monthlyData) {
@@ -479,6 +496,7 @@ function computeAutoFields(): void {
       delete localRanks[row.member_id];
       delete manualGroups[row.member_id];
       delete manualRanks[row.member_id];
+      delete vacatedRanks[row.member_id];
     }
   }
 
@@ -523,9 +541,10 @@ function setManualGroup(memberId: string, value: string): void {
   manualGroups[memberId] = true;
 }
 
-// Winner·Medalist 는 한 달에 1명(2027-01-02 결정). 다른 회원이 이미 가진 시상을 고르면
-// 그 회원의 시상을 비우고 옮긴다. 중복이 표에 남아 저장 때에야 막히는 일을 없앤다.
-const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist'];
+// Winner·Medalist 는 한 달에 1명(2027-01-02 결정). Host 도 1명이다(서버 save_meeting_results 'Host 는 한 명만',
+// 다음 달 입력 담당이 한 명으로 정해져야 함). 다른 회원이 이미 가진 시상을 고르면 그 회원의 시상을 비우고
+// 옮긴다. 중복이 표에 남아 확인 창을 지나 서버 거절로 처음 알게 되는 일을 없앤다.
+const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist', 'Host'];
 
 function setManualRank(memberId: string, value: string): void {
   if (SINGLE_RANKS.includes(value)) {
@@ -536,15 +555,25 @@ function setManualRank(memberId: string, value: string): void {
       delete localRanks[id];
       // 비운 회원은 직접 지정(빈 값)으로 둔다. 자동 계산이 같은 시상을 되돌려 주지 않게 한다.
       manualRanks[id] = true;
+      vacatedRanks[id] = value;
       moved.push(row.member_name);
     }
     if (moved.length) {
       const to = props.monthlyData.find((row) => row.member_id === memberId)?.member_name ?? '';
-      announce(`${value} 이동 : ${moved.join(', ')} → ${to} · 월 1명`);
+      const text = `${value} 이동: ${moved.join(', ')} → ${to} · 월 1명`;
+      announce(text);
+      rankMoveNote.value = text;
+    } else {
+      rankMoveNote.value = '';
     }
+  } else {
+    rankMoveNote.value = '';
   }
+  // 덮어쓴 시상(예: Medalist 보유자에게 Winner)은 자동 계산이 다른 회원에게 다시 주지 않는다 — 직접 지정한
+  // 회원은 자동 계산이 건드리지 않기 때문이다. 비어 버린 시상은 vacantRanks 가 저장 줄 주의로 알린다.
   localRanks[memberId] = value;
   manualRanks[memberId] = true;
+  delete vacatedRanks[memberId];
   // 관리자가 시상을 직접 다시 골랐으면 미복원 안내는 끝난 일이다.
   delete rankNotRestored[memberId];
 }
@@ -556,6 +585,8 @@ function resetManual(): void {
   [manualGroups, manualRanks].forEach((map) => Object.keys(map).forEach((k) => delete map[k]));
   storedManualCount.value = 0;
   [localGroups, localRanks].forEach((map) => Object.keys(map).forEach((k) => delete map[k]));
+  Object.keys(vacatedRanks).forEach((k) => delete vacatedRanks[k]);
+  rankMoveNote.value = '';
   computeAutoFields();
   announce('직접 지정 해제 · 자동 계산값 적용');
   // 눌렀던 버튼(안내 줄)은 직접 지정이 0칸이 되며 사라진다. 초점을 저장 버튼으로 옮긴다.
@@ -642,7 +673,7 @@ const missingHcNames = computed(() =>
     .map((row) => row.member_name),
 );
 
-// Winner·Medalist 는 월 1명. 예전 저장값이 겹쳐 들어온 경우처럼 편집 중 중복이 남아 있으면 저장을 막는다.
+// Winner·Medalist·Host 는 월 1명. 예전 저장값이 겹쳐 들어온 경우처럼 편집 중 중복이 남아 있으면 저장을 막는다.
 const duplicateRankText = computed(() => {
   if (!isEditing.value) return '';
   return SINGLE_RANKS.map((rank) => {
@@ -660,6 +691,25 @@ watch(
   },
   { deep: true },
 );
+
+// 자동 계산이라면 누군가 받았을 시상인데 지금 아무도 갖지 않은 시상. 직접 지정으로 덮어써(예: Medalist
+// 보유자에게 Winner) 비거나, 손으로 비운 경우다. 저장은 막지 않고(시상 없는 달도 저장 가능) 저장 줄 주의로 알린다.
+const vacantRanks = computed<string[]>(() => {
+  if (!isEditing.value) return [];
+  const expected = new Set<string>(
+    Object.values(computeResults(scoredRows(), { resetToStd: isStdResetMonth(props.yearMonth) }))
+      .map((r) => r.result_rank)
+      .filter(Boolean),
+  );
+  return SINGLE_RANKS.filter((rank) => expected.has(rank) && rankHolderIds(rank).length === 0);
+});
+
+// 저장을 막는 사유 문단 id. 막힌 저장 버튼(aria-disabled)이 이 문단을 설명으로 잇는다.
+const saveBlockedBy = computed<string | undefined>(() => {
+  if (missingHcNames.value.length > 0) return 'monthly-missing-hc';
+  if (duplicateRankText.value) return 'monthly-dup-rank';
+  return undefined;
+});
 
 const UNLOCK_NO_CHANGE_TEXT = '변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료';
 
@@ -714,8 +764,8 @@ function saveSummaryLines(): ConfirmLine[] {
   const attended = props.monthlyData.filter(
     (row) => localAttendance[row.member_id] === true || !!localScores[row.member_id]?.trim(),
   ).length;
-  // 같은 시상이 둘 이상에게 가 있으면 모두 적고 인원을 붙인다. Winner·Medalist 중복은
-  // handleSave 가 먼저 막으므로 여기까지 오는 중복은 예전 저장값의 Host 뿐이다.
+  // 같은 시상이 둘 이상에게 가 있으면 모두 적고 인원을 붙인다. Winner·Medalist·Host 중복은
+  // handleSave 가 먼저 막으므로 여기서는 실제로 나오지 않는다(방어용 표기).
   const nameOf = (rank: string): string => {
     const names = rankHolderNames(rank);
     if (names.length === 0) return '미정';
@@ -804,8 +854,43 @@ function confirmUnlock(): void {
   }
   unlockReason.value = reason;
   unlockOpen.value = false;
+  // 편집 중 수정 기한이 지나 저장이 막힌 경우(recovery 'unlock'): 입력을 그대로 두고 사유만 붙인다.
+  // 취소 → 잠금 해제 → 재입력을 시키지 않는다. 저장 줄의 실패 문구는 지우고 저장 버튼으로 초점을 옮긴다.
+  if (isEditing.value) {
+    emit('clear-save-error');
+    announce('잠금 해제 · 입력값 유지 · 저장 가능');
+    void nextTick(() => saveBarSaveRef.value?.$el?.focus());
+    return;
+  }
   // canManage 가 참이 된 뒤 watch 가 입력값을 비우므로, 그다음에 시드한다.
   void nextTick(enterEdit);
+}
+
+// ── 입력값 복사 (재로그인·수정 기한 지남) ─────────────────────────────────────
+// 재로그인·취소는 입력을 지운다. 손으로 옮겨 적지 않도록 지금 입력을 표 모양 글자(탭 구분)로 복사한다.
+// 엑셀·메모·메신저에 그대로 붙여 넣을 수 있다. 클립보드를 쓸 수 없으면 글자 상자 창을 띄워 직접 고르게 한다.
+const copyFallbackOpen = ref(false);
+const copyText = ref('');
+function inputAsText(): string {
+  const lines = [heading.value, ['이름', '참석', '스코어', '결과조', '시상'].join('\t')];
+  for (const row of sortedMonthlyData.value) {
+    const id = row.member_id;
+    const score = localScores[id]?.trim() ?? '';
+    const present = localAttendance[id] === true || score !== '';
+    lines.push([row.member_name, present ? '참석' : '불참', score, localGroups[id] ?? '', localRanks[id] ?? ''].join('\t'));
+  }
+  return lines.join('\n');
+}
+async function copyInput(): Promise<void> {
+  copyText.value = inputAsText();
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(copyText.value);
+    copyState.value = 'done';
+    announce('입력값 복사 완료 · 메모·메신저에 붙여 넣어 보관');
+  } catch {
+    copyFallbackOpen.value = true;
+  }
 }
 
 function cancelEdit(): void {
@@ -1296,8 +1381,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             size="xs"
             :class="cn('shrink-0 max-sm:hidden', SAVE_BLOCKED_CLASS)"
             :disabled="props.saveState === 'saving'"
-            :aria-disabled="missingHcNames.length > 0 || undefined"
-            :aria-describedby="isEditing && missingHcNames.length > 0 ? 'monthly-missing-hc' : undefined"
+            :aria-disabled="!!saveBlockedBy || undefined"
+            :aria-describedby="saveBlockedBy"
             @click="handleSave"
           >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
           <!-- 취소는 모든 편집 모드에 둔다. 변경분이 있으면 폐기 확인을 거친다. -->
@@ -1402,6 +1487,14 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         class="m-0 text-sm text-destructive"
       >
         당월 핸디 없는 회원({{ missingHcNames.join(', ') }}) · 직전 달 결과 저장 후 저장 가능
+      </p>
+      <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
+      <p
+        v-if="isEditing && duplicateRankText"
+        id="monthly-dup-rank"
+        class="m-0 text-sm text-destructive"
+      >
+        시상 중복 · 월 1명: {{ duplicateRankText }} · 1명만 남기고 저장
       </p>
       <p
         v-if="isEditing && invalidScoreNames.length > 0"
@@ -1633,7 +1726,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <TableCell class="text-center font-mono hidden sm:table-cell">{{ row.std_hc }}</TableCell>
                 <TableCell class="text-center font-mono hidden sm:table-cell">
                   <template v-if="row.app_hc !== null">{{ row.app_hc }}</template>
-                  <span v-else class="text-muted-foreground" title="직전 달 차월 핸디 산정 전">-</span>
+                  <span v-else class="text-[13px] text-muted-foreground">산정 전</span>
                 </TableCell>
                 <template v-if="showResultCols">
                 <TableCell class="text-center font-mono hidden sm:table-cell">
@@ -1734,13 +1827,15 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                       :model-value="localRanks[row.member_id] ?? ''"
                       :options="RANK_OPTIONS"
                       placeholder=""
-                      :aria-label="`${row.member_name} 시상${manualRanks[row.member_id] ? ' (직접 지정)' : ''}`"
+                      :aria-label="`${row.member_name} 시상${vacatedRanks[row.member_id] ? ` (${vacatedRanks[row.member_id]} 이동으로 비움)` : manualRanks[row.member_id] ? ' (직접 지정)' : ''}`"
                       class="w-24"
                       size="cell"
                       :select-class="cn(CELL_TOUCH, manualRanks[row.member_id] ? 'border-dashed border-foreground' : 'border-input')"
                       @update:model-value="(v: string) => setManualRank(row.member_id, v)"
                     />
-                    <span v-if="manualRanks[row.member_id]" class="block text-[13px] font-medium leading-tight text-foreground mt-0.5" aria-hidden="true">직접 지정</span>
+                    <!-- 다른 회원에게 옮기며 비운 칸은 '직접 지정'이 아니라 '이동으로 비움'으로 가른다(손으로 비운 칸과 다름). -->
+                    <span v-if="vacatedRanks[row.member_id]" class="block text-[13px] font-medium leading-tight text-foreground mt-0.5" aria-hidden="true">이동으로 비움</span>
+                    <span v-else-if="manualRanks[row.member_id]" class="block text-[13px] font-medium leading-tight text-foreground mt-0.5" aria-hidden="true">직접 지정</span>
                   </template>
                   <template v-else-if="isRankName(row.result_rank)">
                     <RankBadge :rank="row.result_rank" />
@@ -1792,6 +1887,22 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           :disabled="props.reloading"
           @click="emit('reload-keep-input')"
         >{{ props.reloading ? '불러오는 중…' : '최신 기록 불러오기' }}</Button>
+        <!-- 수정 기한 지남(관리자): 입력을 그대로 둔 채 사유만 적고 다시 저장한다. 취소 후 재입력을 시키지 않는다. -->
+        <Button
+          v-if="props.saveState === 'error' && props.saveRecovery === 'unlock' && showUnlock"
+          size="bar"
+          variant="outline"
+          class="mt-1 gap-1"
+          @click="openUnlock"
+        ><LockOpen class="h-4 w-4" aria-hidden="true" />잠금 해제 후 저장</Button>
+        <!-- 재로그인·기한 지남(전월 Host): 입력이 지워지기 전에 글자로 복사해 둔다. 손으로 옮겨 적지 않는다. -->
+        <Button
+          v-if="props.saveState === 'error' && (props.saveRecovery === 'relogin' || props.saveRecovery === 'blocked')"
+          size="bar"
+          variant="outline"
+          class="mt-1 gap-1"
+          @click="copyInput"
+        ><Copy class="h-4 w-4" aria-hidden="true" />{{ copyState === 'done' ? '복사 완료 · 다시 복사' : '입력값 복사' }}</Button>
         <p
           v-show="props.saveState !== 'error' || errorStale"
           class="m-0"
@@ -1815,6 +1926,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
              - 저장 시 스코어 삭제 : 서버에 저장된 스코어가 이대로 저장하면 지워지는 회원 수.
                확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다.
              - 참석·스코어 없음 : 저장은 막지 않는다(참석으로 저장). 오지 않았다면 참석 칸을 끄라고 알린다. -->
+        <!-- 시상 이동. 낭독(announce)과 같은 문장을 눈으로도 보인다 — 비워진 회원이 화면 밖 줄이어도 알 수 있다. -->
+        <p v-if="rankMoveNote" class="m-0 font-medium text-foreground wrap-break-word">{{ rankMoveNote }}</p>
         <p
           v-if="saveBarNotice.brief"
           class="m-0 text-warning"
@@ -1836,8 +1949,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         ref="saveBarSaveRef"
         :class="SAVE_BLOCKED_CLASS"
         :disabled="props.saveState === 'saving'"
-        :aria-disabled="missingHcNames.length > 0 || undefined"
-        :aria-describedby="missingHcNames.length > 0 ? 'monthly-missing-hc' : props.saveState === 'error' ? 'monthly-save-error' : undefined"
+        :aria-disabled="!!saveBlockedBy || undefined"
+        :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
         @click="handleSave"
       >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
     </div>
@@ -1970,8 +2083,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             <dd class="m-0">Net 최고 1명(Winner·Medalist 와 같은 회원이면 없음). 다음 달 기록 입력·수정 담당(경기일+{{ EDIT_GRACE_DAYS }}일까지)</dd>
           </dl>
           <ul class="list-disc pl-5 space-y-1 m-0 text-muted-foreground">
-            <li>Winner·Medalist: 월 1명 · 공동 수상 없음</li>
-            <li>동점: 자동 계산은 한 명만 지정 · 관리자가 표의 시상 칸에서 직접 지정(다른 회원의 같은 시상은 비워짐)</li>
+            <li>Winner·Medalist·Host: 월 1명 · 공동 수상 없음</li>
+            <li>동점: 자동 계산은 한 명만 지정 · 관리자가 표의 시상 칸에서 직접 지정(다른 회원의 같은 시상은 비워짐, 칸 아래 '이동으로 비움')</li>
           </ul>
         </section>
       </div>
@@ -1982,7 +2095,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <div class="space-y-3">
         <DialogTitle class="mb-0">{{ confirmDlg.title }}</DialogTitle>
         <ul class="space-y-1 text-sm">
-          <template v-for="line in confirmDlg.lines" :key="typeof line === 'string' ? line : line.text">
+          <template v-for="(line, i) in confirmDlg.lines" :key="i">
             <li v-if="typeof line === 'string'">{{ line }}</li>
             <li v-else class="font-semibold text-destructive">{{ line.text }}</li>
           </template>
@@ -1999,6 +2112,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <form class="space-y-3" @submit.prevent="confirmUnlock">
         <DialogTitle class="mb-0">잠금 해제 후 수정</DialogTitle>
         <p class="text-sm">확정된 기록. 수정 사유 입력 필요</p>
+        <p v-if="isEditing" class="text-sm font-medium">지금 입력값 그대로 유지 · 사유 기록 후 저장</p>
         <p class="text-sm text-muted-foreground">
           저장 시 사유가 모임 메모에 <span class="whitespace-nowrap">[날짜 수정: 사유]</span> 형태로 누적
         </p>
@@ -2020,6 +2134,19 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <Button type="submit">잠금 해제</Button>
         </DialogFooter>
       </form>
+    </Dialog>
+
+    <!-- 입력값 복사 대체 창. 클립보드를 쓸 수 없는 브라우저에서 글자 상자를 길게 눌러 전체 선택·복사한다. -->
+    <Dialog v-model:open="copyFallbackOpen" label="입력값 복사" content-class="sm:max-w-sm">
+      <div class="space-y-3">
+        <DialogTitle class="mb-0">입력값 복사</DialogTitle>
+        <p class="text-sm">자동 복사 불가 · 아래 글자 전체 선택 후 복사</p>
+        <label for="monthly-copy-text" class="sr-only">입력값(이름·참석·스코어·결과조·시상)</label>
+        <Textarea id="monthly-copy-text" :model-value="copyText" rows="8" readonly class="font-mono" @focus="($event.target as HTMLTextAreaElement).select()" />
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="copyFallbackOpen = false">닫기</Button>
+        </DialogFooter>
+      </div>
     </Dialog>
   </div>
 </template>

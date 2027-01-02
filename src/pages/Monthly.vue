@@ -329,13 +329,14 @@ const isEditableMonth = computed(() => isFutureMonth.value || !isPastDeadline(no
 
 // 저장 직전 기한 재판정. 서버가 기한을 보지 않으므로, 편집 중에 기한이 지났으면 여기서 막는다.
 // 관리자는 잠금 해제(사유 기록)로 연 편집만 기한 뒤 저장을 허용한다.
-function deadlineBlock(payload: SavePayload): string | null {
+// 관리자는 취소하지 않고 저장 줄의 '잠금 해제 후 저장'으로 입력을 그대로 둔 채 사유만 적고 다시 저장한다(recovery 'unlock').
+function deadlineBlock(payload: SavePayload): { text: string; recovery: SaveRecovery } | null {
   if (isFutureMonth.value || payload.unlockReason) return null;
   tickNow();
   if (!isPastDeadline(now.value)) return null;
   return isAdmin.value
-    ? '수정 기한 지남 · 취소 후 잠금 해제(사유 기록)로 다시 수정'
-    : '수정 기한 지남 · 관리자에게 수정 요청';
+    ? { text: '수정 기한 지남 · 잠금 해제(사유 기록) 후 다시 저장', recovery: 'unlock' }
+    : { text: '수정 기한 지남 · 관리자에게 수정 요청', recovery: 'blocked' };
 }
 
 // 기한이 지난(확정된) 달도 관리자는 사유를 남기고 고칠 수 있다 (4-2). 서버
@@ -435,8 +436,8 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
   const blocked = deadlineBlock(payload);
   if (blocked) {
     // 낭독은 저장 줄 alert 하나가 맡는다(아래 catch 와 같음).
-    saveError.value = blocked;
-    saveRecovery.value = 'blocked';
+    saveError.value = blocked.text;
+    saveRecovery.value = blocked.recovery;
     saveState.value = 'error';
     return;
   }
