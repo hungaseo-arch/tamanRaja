@@ -293,6 +293,13 @@ function meanAbsDiff(key: 'std2026' | 'std2027'): string {
 // 값이 바뀌면 HandicapAdminStates.static.test.ts 의 고정 시험도 함께 고친다.
 const DORMANT_MEAN_ABS_DIFF_2026 = '1.0';
 
+// 이성남 회원 안내 : 휴면 회원은 WHS_ROWS 에 없어 27년 제안을 여기 한 곳에 둔다. 문구와 인간미 계산이 모두 이 값을 읽는다.
+// 확정 시점 인간미 = CONFIRMED_FINAL_2027 − 제안. 제안이 바뀌면 HandicapAdminStates.static.test.ts 도 함께 고친다.
+const DORMANT_PROPOSAL_2027 = 27;
+const DORMANT_FINAL_2027 = CONFIRMED_FINAL_2027['이성남'];
+if (DORMANT_FINAL_2027 === undefined) throw new Error('CONFIRMED_FINAL_2027 에 이성남 없음');
+const DORMANT_HUMANITY_2027 = DORMANT_FINAL_2027 - DORMANT_PROPOSAL_2027;
+
 // 6번 섹션 사례 : 산정상 +3타 인상 2명의 2026-12-05 확정 시점 결과.
 // 26년 기준·27년 제안은 WHS_ROWS, 확정 시점 27년 기준은 결과 표와 같은 CONFIRMED_FINAL_2027(handicap/confirmed2027.ts)에서 읽고,
 // 확정 시점 인간미(= 확정값 − 27년 제안)와 26년 대비는 여기서 계산한다. 인간미는 ⑧ 한도 적용 뒤에 더하므로 한도 밖이다.
@@ -555,7 +562,8 @@ function goBack(): void {
         <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" @confirm-edits="confirmEdits = $event" @capped-members="liveCapped = $event" />
       </PolicySection>
 
-      <PolicySection id="sec-formula" no="2" title="산정 산식" default-open>
+      <!-- 2번은 접어 둔다. 1번 표를 본 뒤 3~9번까지 스크롤이 길고, 표 상세 창의 산식 번호를 누르면 이 섹션이 열린다. -->
+      <PolicySection id="sec-formula" no="2" title="산정 산식">
         <p class="policy-lead">기준핸디 산출 9단계. ①~⑧은 27년 제안, ⑨는 인간미를 더한 27년 기준(확정). 순서대로 대입하면 본인 결과 직접 확인 가능</p>
         <ol class="space-y-2 list-none p-0 m-0" role="list">
           <li v-for="(step, i) in FORMULA_STEPS" :id="`formula-step-${i + 1}`" :key="step.no" class="policy-card">
@@ -1025,14 +1033,14 @@ function goBack(): void {
             <li><strong>현황</strong> : 2026년 4월부터 휴면 · 2026년 참석은 1 ~ 3월 중 2회, 가중 라운드 2.00</li>
             <li>
               <strong>산정</strong> : 산출상 인상폭 <strong>+6.12</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
-              <strong>+1.00</strong> 만 적용해 27년 제안 27 · 2회 기록만으로 6타 인상은 근거 부족
+              <strong>+1.00</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족
             </li>
             <li>
               <strong>적용</strong> : <strong>복귀 전까지 적용되지 않는 참고값</strong> · 복귀한 라운드부터 적용,
               복귀 후 3회 참석 시점에 그간 성적으로 재산정
             </li>
             <li>
-              <strong>복귀 시 시작 핸디</strong> : 1번 표 27년 기준 값 (2026-12-05 확정 시점 <strong class="font-mono">{{ CONFIRMED_FINAL_2027['이성남'] }}</strong> = 제안 27 + 인간미 <span class="font-mono">{{ fmtSignedInt(CONFIRMED_FINAL_2027['이성남'] - 27) }}</span>) ·
+              <strong>복귀 시 시작 핸디</strong> : 1번 표 27년 기준 값 (2026-12-05 확정 시점 <strong class="font-mono">{{ DORMANT_FINAL_2027 }}</strong> = 제안 {{ DORMANT_PROPOSAL_2027 }} + 인간미 <span class="font-mono">{{ fmtSignedInt(DORMANT_HUMANITY_2027) }}</span>) ·
               표에 남긴 이유는 이 값을 미리 알 수 있게
             </li>
           </ul>

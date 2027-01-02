@@ -361,7 +361,7 @@ describe('핸디 정책 re9 보강', () => {
 
 describe('이성남 안내 문장(re10 P2)', () => {
   it('산정 줄은 27로 산정까지 완결된 문장', () => {
-    expect(policy).toContain('만 적용해 27년 제안 27 · 2회 기록만으로 6타 인상은 근거 부족');
+    expect(policy).toContain('만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
   });
 });
 
@@ -376,7 +376,7 @@ describe('핸디 정책 re10 P2·P3', () => {
     expect(whs).not.toContain('diffClass');
   });
   it('이성남 안내 산정 줄은 "27로 산정"까지 완결', () => {
-    expect(policy).toContain('<strong>+1.00</strong> 만 적용해 27년 제안 27 · 2회 기록만으로 6타 인상은 근거 부족');
+    expect(policy).toContain('<strong>+1.00</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
     expect(policy).not.toMatch(/적용해 27 ·/);
   });
   it('저장 줄 문구는 live 영역이 아니고, 행동 필요 상태만 별도 live 영역이 읽는다', () => {
@@ -625,6 +625,8 @@ describe('17차 핸디 이성남 안내', () => {
   it('복귀 시 시작 핸디를 확정 값과 산식으로 밝힌다', () => {
     expect(policy).toContain('<strong>복귀 시 시작 핸디</strong>');
     expect(policy).toContain("CONFIRMED_FINAL_2027['이성남']");
-    expect(policy).toContain('27년 제안 27');
+    expect(policy).toContain('const DORMANT_PROPOSAL_2027 = 27;');
+    expect(policy).toContain('fmtSignedInt(DORMANT_HUMANITY_2027)');
+    expect(policy).toContain('<PolicySection id="sec-formula" no="2" title="산정 산식">');
   });
 });
