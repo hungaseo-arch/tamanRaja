@@ -579,7 +579,7 @@ function goBack(): void {
     <div class="container mx-auto px-4 max-w-5xl py-2 space-y-3">
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
-        <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>
+        <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임 확정 · 27년 1월 모임부터 적용</p>
         <!-- 확정 뒤 인간미를 고친 회원이 있으면 제목의 "(확정)"만 보고 확정 시점 값으로 읽지 않게 밝힌다. 값은 결과 표가 알려 준다.
              21차 : 머리말은 인원·최근 날짜 한 줄만. 1월 월간 핸디 안내는 표 아래 범례 한 곳에만 둔다(반복하면 주의 신호가 흐려진다). -->
         <p v-if="confirmEdits.count > 0" class="text-sm m-0">

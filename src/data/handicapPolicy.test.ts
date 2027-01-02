@@ -285,7 +285,7 @@ describe('화면 문구', () => {
 
   it('제목은 확정이고 확정 근거(2026-12-05 연말모임)를 밝힌다', () => {
     expect(text).toContain('27년 기준핸디 (확정)');
-    expect(text).toContain('2026-12-05(토) 연말모임을 통해 확정된 핸디');
+    expect(text).toContain('2026-12-05(토) 연말모임 확정');
     // 날짜는 한 형식(YYYY-MM-DD), 값 이름은 "26년 기준핸디 / 26년 대비" 형식
     expect(text).not.toMatch(/2026\.12\.5|2026년 기준핸디|2026년 대비/);
     expect(text).not.toContain('27년 기준핸디 (안)');

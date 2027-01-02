@@ -450,7 +450,7 @@ describe('핸디 정책 re11 P2·P3', () => {
     expect(table).not.toMatch(/^\s+\.pp-(up|down) \{/m);
   });
   it('머리글 부제에 적용 시점을 함께 적는다', () => {
-    expect(policy).toContain('연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>');
+    expect(policy).toContain('연말모임 확정 · 27년 1월 모임부터 적용</p>');
   });
 });
 
