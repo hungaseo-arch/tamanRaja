@@ -23,6 +23,8 @@ const buttonVariants = cva(
         xs: 'h-8 rounded-md px-2 text-[13px] sm:h-7 sm:px-2',
         // 화면 아래 고정 저장 줄의 버튼. 손가락이 닿는 자리라 모바일 44px, sm 이상은 xs 와 같다.
         bar: 'h-11 rounded-md px-3 text-[13px] sm:h-7 sm:px-2',
+        // 표 칸 안의 버튼(참석 토글·± 부호). Input·Select 의 size="cell" 과 짝이다. 모바일 44px, sm 이상 28px.
+        cell: 'h-11 rounded-md px-2 text-sm sm:h-7',
         lg: 'h-11 rounded-md px-6',
         icon: 'h-11 w-11 sm:h-10 sm:w-10',
       },

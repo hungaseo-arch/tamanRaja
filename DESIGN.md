@@ -168,6 +168,8 @@ components:
 - **Primary:** 잔디 초록 면 + 밝은 글자, 높이 40px, 패딩 8px 16px. 호버 시 90% 투명도
 - **Variants:** destructive, outline(테두리+배경), secondary, ghost, link
 - **툴바 규격:** `size="xs"`(모바일 32px, sm 이상 28px, 글자 13px). 화면마다 h-7/h-8을 덮어쓰지 않음
+- **저장 줄 규격:** `size="bar"`(모바일 44px, sm 이상 28px, 글자 13px). 화면 아래 고정 저장 줄 버튼
+- **표 칸 규격:** `size="cell"`(모바일 44px, sm 이상 28px, 글자 14px). 표 칸 안 토글·부호 버튼
 - **Focus:** `ring-2 ring-ring` + offset 2px. 전역 `:focus-visible`이 2px 아웃라인을 받침
 
 ### Cards / Containers
@@ -178,6 +180,8 @@ components:
 ### Inputs / Fields
 - **Style:** 높이 40px(모바일 44px, 글자 16px), 1px `--input` 테두리(3:1), 6px 모서리, 배경색은 페이지 배경
 - **Toolbar (size="xs"):** Input·Select·Button 공통. 모바일 32px·16px, sm 이상 28px·13px
+- **Cell (size="cell"):** Input·Select·Button 공통. 표 칸 안 입력. 모바일 44px·16px, sm 이상 28px·14px
+- **Textarea:** `ui/Textarea.vue`. Input 과 같은 테두리·포커스·`aria-invalid` 규칙
 - **Focus:** `ring-2 ring-ring` + offset 2px
 - **Error:** `border-destructive bg-destructive/10`, `aria-invalid` 병행
 
@@ -185,10 +189,14 @@ components:
 - **Style:** 글자 text-sm(14px), 보조 부제 13px, 열 제목 sticky, 숫자 칸 font-mono, 첫 두 열 sticky
 - **정렬:** 열 제목 버튼으로 정렬. `aria-sort` 표시
 
+### Alerts
+- `ui/Alert.vue`. 기본 `role="status"`, 즉시 알려야 할 오류만 `role="alert"`
+- `variant="warning"`: `--warning-surface` 바탕 + `--warning-border` 테두리 + 본문색 글자(아이콘만 `--warning`). 다시 불러오기 필요 같은 주의 배너
+
 ### Badges
 - 6px 모서리, 13px font-semibold, hover·focus 없음(누를 수 없는 표시). default/secondary/destructive/outline 변형
 - 시상 배지(Winner·Medalist·Host)는 `RankBadge`와 `rank.ts`가 담당
-- 조 배지는 `monthly/GroupBadge.vue` 한 곳. 월간 기록·나의 기록이 같이 씀
+- 조 배지는 `ui/GroupBadge.vue` 한 곳. 월간 기록·나의 기록이 같이 씀
 
 ## Do's and Don'ts
 
@@ -200,7 +208,7 @@ components:
 - **Do** 브라우저 표면 색(`theme-color`, manifest `theme_color`, favicon)은 `--primary`(#1b7e2a)와 같은 값을 쓴다.
 - **Do** 입력 칸(Input, Select)은 모바일(<sm)에서 16px다. iOS 가 16px 미만 칸에 포커스하면 화면을 확대하기 때문이다. sm 이상은 Input·Select 14px, xs 크기 13px. Button 은 14px, 본문은 14px, 가장 작은 글자(보조 줄·배지·툴바)는 13px이다. 12px 이하는 쓰지 않는다. 산정결과 라벨은 한도 빨강, 부족 주황, 휴면 회색으로 구분한다.
 - **Do** 모달은 `body`로 옮겨지므로 화면 전용 변수가 아니라 `:root` 토큰을 쓴다.
-- **Do** 로고는 `src/assets/logo.svg`(왕관 쓴 골프공) 하나를 쓴다. OS마다 모양이 다른 이모지를 로고로 쓰지 않는다. favicon·PWA 아이콘·OG 이미지도 같은 그림.
+- **Do** 로고는 `src/assets/logo.svg`(왕관 쓴 골프공) 하나를 쓴다. OS마다 모양이 다른 이모지를 로고로 쓰지 않는다. favicon·PWA 아이콘·OG 이미지도 같은 그림. 로고 안의 금색(#f2b632)·먹색 테두리(#173d22)는 로고 전용 색이라 화면 요소에 가져다 쓰지 않는다.
 
 ### Don't:
 - **Don't** 화려한 그라데이션, 네온, 게임 같은 연출, 과한 그림자를 쓰지 않는다. (시상 배지의 기존 그라데이션은 `rank.ts` 한 곳에 한정된 예외)
