@@ -98,7 +98,7 @@ describe('월간 기록 표 모바일 규칙', () => {
 
   it('저장 실패 문구를 하단 고정 저장 줄에 별도 alert 노드로 보이고 평소 문구는 polite 영역이다', () => {
     expect(table).toMatch(/saveError\?: string \| null/);
-    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 empty:sr-only">');
+    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 min-w-0 flex-1 empty:sr-only">');
     expect(table).toContain(`<template v-if="props.saveState === 'error' && !errorStale">`);
     // 실패 사유 아래에 복구 경로를 적는다(복구 경로별 한 벌, monthly/saveErrors.ts)
     expect(table).toContain("SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry']");
@@ -717,7 +717,7 @@ describe('월간 13차 P2 정리 (2027-01-02)', () => {
   });
 
   it('저장 막힘 문단은 한 묶음이고 2건 이상이면 1건 + 외 N건 보기로 접는다(id 는 DOM 에 남긴다)', () => {
-    expect(table).toContain('<div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-sm text-destructive">');
+    expect(table).toContain('<div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-destructive">');
     for (const id of ['monthly-missing-hc', 'monthly-score-hint', 'monthly-dup-rank']) {
       expect(table).toContain(`v-show="blockNoteVisible('${id}')"`);
       expect(table).toContain(`id="${id}"`);
@@ -732,7 +732,7 @@ describe('월간 13차 P2 정리 (2027-01-02)', () => {
 
   it('잠금 해제 사유와 직접 지정 칸 수는 편집 상태 한 줄(보조 글자)에 모은다', () => {
     expect(table).toContain('v-if="isEditing && (unlockReason || manualCount > 0)"');
-    expect(table).toContain('class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground"');
+    expect(table).toContain('class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground"');
   });
 
   it('표 위 글자 버튼과 Net 정렬 버튼은 sm 이상 터치 태블릿에서도 44px', () => {
@@ -894,7 +894,7 @@ describe('19차 월간 정리 (2027-01-02)', () => {
 
 describe('20차 월간 정리 (2027-01-02)', () => {
   it('저장 실패 알림 틀은 상시 두고 안쪽 내용만 바꾼다', () => {
-    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 empty:sr-only">');
+    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 min-w-0 flex-1 empty:sr-only">');
     expect(table).not.toMatch(/v-if="props\.saveState === 'error' && !errorStale" role="alert"/);
     expect(table).toContain(`v-if="props.saveState === 'error' && errorStale"`);
     // 기한 차단 재실패도 내용을 비웠다 채워 다시 읽힌다
@@ -909,5 +909,38 @@ describe('20차 월간 정리 (2027-01-02)', () => {
   it('미래 달 내 상태 줄은 sm 미만에서 이름표를 낭독용으로 낮춘다', () => {
     expect(table).toContain(`<span class="max-sm:sr-only">{{ awaitingResults ? '사전 응답' : '응답' }} </span>`);
     expect(table).toContain('<span class="max-sm:sr-only">당월 </span>핸디');
+  });
+});
+
+describe('21차 월간 정리 (2027-01-02)', () => {
+  it('저장 줄 넘침 측정은 갱신마다가 아니라 문구를 만드는 값이 바뀔 때(DOM 반영 후)와 크기 변화에만 한다', () => {
+    expect(table).not.toContain('onUpdated');
+    expect(table).toMatch(/watch\(\s*\[\s*barTextEl,[\s\S]*?\],\s*measureBarText,\s*\{ flush: 'post' \},\s*\);/);
+    expect(table).toContain('useResizeObserver(barTextEl, measureBarText);');
+  });
+  it('좁은 화면 새 저장 실패는 사유 한 줄 + 복구 방법 펼치기, 복구 문구는 상시 alert 틀 안에 낭독용으로 남긴다', () => {
+    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 min-w-0 flex-1 empty:sr-only">');
+    expect(table).toContain("const barCondensed = computed(() => props.saveState === 'error' && !errorStale.value);");
+    expect(table).toContain(":class=\"cn('m-0 text-muted-foreground', !barRecoveryOpen && 'max-md:sr-only')\"");
+    expect(table).toContain('aria-controls="monthly-save-recovery"');
+    expect(table).toContain(":aria-expanded=\"barRecoveryOpen\"");
+    expect(table).toContain("{{ barRecoveryOpen ? '접기' : '복구 방법' }}");
+    expect(table).toContain("'shrink-0 text-primary md:hidden'");
+    // 새 실패가 오면 접힌 상태로 시작한다
+    expect(table).toMatch(/if \(state !== 'error'\) barRecoveryOpen\.value = false;/);
+  });
+  it('편집 중 저장 막힘과 편집 상태는 한 블록(막힘 → 상태 순서)이다', () => {
+    const start = table.indexOf('v-if="blockNoteIds.length > 0 || (isEditing && (unlockReason || manualCount > 0))"');
+    expect(start).toBeGreaterThan(0);
+    const blockAt = table.indexOf('<div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-destructive">');
+    const statusAt = table.indexOf('v-if="isEditing && (unlockReason || manualCount > 0)"');
+    expect(blockAt).toBeGreaterThan(start);
+    expect(statusAt).toBeGreaterThan(blockAt);
+  });
+  it('결과 있는 달 내 상태 줄은 sm 미만에서 Net·차월 핸디·연간 순위 위주로 줄인다', () => {
+    expect(table).toContain('<span class="font-semibold text-primary-strong max-sm:sr-only">참석</span>');
+    expect(table).toContain('<span class="whitespace-nowrap max-sm:sr-only">스코어 <span');
+    expect(table).toContain(':group="selfRow.result_group" class="max-sm:hidden"');
+    expect(table).toContain('<span class="text-[13px] text-muted-foreground max-sm:sr-only"> (그달까지 평균 스코어 순)</span>');
   });
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUpdated, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useEventListener, useResizeObserver } from '@vueuse/core';
 import { ArrowUp, CalendarCheck, Check, ChevronDown, ChevronsUpDown, CircleHelp, Copy, Download, LockOpen, PenLine } from 'lucide-vue-next';
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
@@ -1127,7 +1127,8 @@ const barStacked = computed(() =>
 // 좁은 화면 저장 줄 글 칸 높이 상한: 약 4줄(5rem), 낮은 가로 화면은 화면 높이의 20%. 넘치면 칸 안에서 스크롤한다.
 const BAR_TEXT_CAP = 'max-md:basis-full max-md:max-h-[min(5rem,20dvh)] max-md:overflow-y-auto';
 // 높이 상한에 걸려 안내가 넘칠 때만 글 칸을 Tab 정지·이름 있는 영역으로 둔다(키보드로 칸 안 스크롤).
-// 넘치지 않는데 초점을 받으면 빈 정지가 하나 는다. 내용·폭이 바뀐 뒤(onUpdated·크기 변화) 다시 잰다.
+// 넘치지 않는데 초점을 받으면 빈 정지가 하나 는다. 글 칸 문구를 만드는 값이 바뀐 뒤(DOM 반영 후 1회)와
+// 칸 크기가 바뀔 때만 다시 잰다. 컴포넌트 갱신마다(점수 한 글자마다) 재면 매번 강제 레이아웃이 일어난다.
 const barTextEl = ref<HTMLElement | null>(null);
 const barTextOverflows = ref(false);
 function measureBarText(): void {
@@ -1135,7 +1136,32 @@ function measureBarText(): void {
   const next = !!el && el.scrollHeight > el.clientHeight + 1;
   if (next !== barTextOverflows.value) barTextOverflows.value = next;
 }
-onUpdated(measureBarText);
+// 좁은 화면 저장 실패 중 복구 안내 펼침. 실패 사유 한 줄만 보이고 복구 문구는 낭독용으로 남긴다(alert 안).
+const barRecoveryOpen = ref(false);
+const barCondensed = computed(() => props.saveState === 'error' && !errorStale.value);
+watch(() => props.saveState, (state) => {
+  if (state !== 'error') barRecoveryOpen.value = false;
+});
+watch(
+  [
+    barTextEl,
+    () => props.saveState,
+    () => props.saveError,
+    () => props.saveRecovery,
+    errorStale,
+    barStacked,
+    barRecoveryOpen,
+    rankMoveNote,
+    () => saveBarNotice.value.brief,
+    () => missingHcNames.value.join('|'),
+    () => invalidScoreNames.value.join('|'),
+    duplicateRankText,
+    isDirty,
+    unlockReason,
+  ],
+  measureBarText,
+  { flush: 'post' },
+);
 useResizeObserver(barTextEl, measureBarText);
 // 아직 치르지 않은 달의 읽기 화면은 차월 핸디·스코어·Net·결과가 전부 '-' 라 열을 뺀다.
 const showResultCols = computed(() => !props.isFutureMonth || isEditing.value);
@@ -1679,60 +1705,64 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
            낭독 안내는 하단 저장 줄의 polite 영역 하나가 맡는다. 여기 문단은 시각 안내이고,
            오류 칸의 aria-describedby 가 가리키는 id 는 저장 시도 전후 모두 같은 문단에 남는다.
            같은 종류(저장 막힘) 문단은 한 묶음으로 두고, 2건 이상이면 1건 + '외 N건 보기'로 접는다(blockNoteIds). -->
-      <div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-sm text-destructive">
-        <p
-          v-if="isEditing && missingHcNames.length > 0"
-          v-show="blockNoteVisible('monthly-missing-hc')"
-          id="monthly-missing-hc"
-          class="m-0"
-        >
-          {{ missingHc.text }}
-        </p>
-        <p
-          v-if="isEditing && invalidScoreNames.length > 0"
-          v-show="blockNoteVisible('monthly-score-hint')"
-          id="monthly-score-hint"
-          :class="cn('m-0', validationError && 'font-semibold')"
-        >
-          {{ scoreHintText }}
-        </p>
-        <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
-        <p
-          v-if="isEditing && duplicateRankText"
-          v-show="blockNoteVisible('monthly-dup-rank')"
-          id="monthly-dup-rank"
-          class="m-0"
-        >
-          시상 중복 · 월 1명: {{ duplicateRankText }} · 1명만 남기고 저장
-        </p>
-        <button
-          v-if="blockNoteIds.length > 1"
-          type="button"
-          :aria-expanded="blockNotesExpanded"
-          :class="cn(INLINE_TEXT_BUTTON_CLASS, 'self-start text-destructive')"
-          @click="blockNotesExpanded = !blockNotesExpanded"
-        >{{ blockNotesExpanded ? '접기' : `저장 막힘 외 ${blockNoteIds.length - 1}건 보기` }}</button>
-      </div>
-
-      <!-- 편집 상태 한 줄(보조 글자): 잠금 해제 사유와 직접 지정 칸 수를 같은 줄에 모은다.
-           잠금 해제 사유는 저장 확인 창에서만 보이던 것을 여기 둔다. -->
-      <div
-        v-if="isEditing && (unlockReason || manualCount > 0)"
-        class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground"
-      >
-        <p v-if="unlockReason" class="m-0 flex min-w-0 items-start gap-1.5">
-          <LockOpen class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span class="min-w-0 wrap-break-word"><span class="font-semibold text-foreground">잠금 해제 중</span> · 사유: {{ unlockReason }}</span>
-        </p>
-        <p v-if="manualCount > 0" class="m-0">
-          <span class="font-semibold text-foreground">직접 지정 {{ manualCount }}칸</span><template v-if="storedManualCount > 0"> (저장값 {{ storedManualCount }}칸 유지)</template>
-          · 점수를 더 입력해도 변경 없음
+      <!-- 편집 중 표 위 안내는 한 블록(저장 막힘 → 편집 상태 순서 고정)이다. 따로 떨어진 층 사이 간격(space-y)을
+           없애 툴바에서 첫 편집 칸까지 거리를 줄인다. 참고 안내 문단(편집 기한·결과 대기·진입 전 안내)은 편집 중에 비어 나오지 않는다. -->
+      <div v-if="blockNoteIds.length > 0 || (isEditing && (unlockReason || manualCount > 0))" class="flex flex-col gap-1 text-sm">
+        <div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-destructive">
+          <p
+            v-if="isEditing && missingHcNames.length > 0"
+            v-show="blockNoteVisible('monthly-missing-hc')"
+            id="monthly-missing-hc"
+            class="m-0"
+          >
+            {{ missingHc.text }}
+          </p>
+          <p
+            v-if="isEditing && invalidScoreNames.length > 0"
+            v-show="blockNoteVisible('monthly-score-hint')"
+            id="monthly-score-hint"
+            :class="cn('m-0', validationError && 'font-semibold')"
+          >
+            {{ scoreHintText }}
+          </p>
+          <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
+          <p
+            v-if="isEditing && duplicateRankText"
+            v-show="blockNoteVisible('monthly-dup-rank')"
+            id="monthly-dup-rank"
+            class="m-0"
+          >
+            시상 중복 · 월 1명: {{ duplicateRankText }} · 1명만 남기고 저장
+          </p>
           <button
+            v-if="blockNoteIds.length > 1"
             type="button"
-            :class="cn(INLINE_TEXT_BUTTON_CLASS, 'ml-1 text-primary')"
-            @click="requestResetManual"
-          >자동 계산으로 되돌리기</button>
-        </p>
+            :aria-expanded="blockNotesExpanded"
+            :class="cn(INLINE_TEXT_BUTTON_CLASS, 'self-start text-destructive')"
+            @click="blockNotesExpanded = !blockNotesExpanded"
+          >{{ blockNotesExpanded ? '접기' : `저장 막힘 외 ${blockNoteIds.length - 1}건 보기` }}</button>
+        </div>
+
+        <!-- 편집 상태 한 줄(보조 글자): 잠금 해제 사유와 직접 지정 칸 수를 같은 줄에 모은다.
+             잠금 해제 사유는 저장 확인 창에서만 보이던 것을 여기 둔다. -->
+        <div
+          v-if="isEditing && (unlockReason || manualCount > 0)"
+          class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground"
+        >
+          <p v-if="unlockReason" class="m-0 flex min-w-0 items-start gap-1.5">
+            <LockOpen class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+            <span class="min-w-0 wrap-break-word"><span class="font-semibold text-foreground">잠금 해제 중</span> · 사유: {{ unlockReason }}</span>
+          </p>
+          <p v-if="manualCount > 0" class="m-0">
+            <span class="font-semibold text-foreground">직접 지정 {{ manualCount }}칸</span><template v-if="storedManualCount > 0"> (저장값 {{ storedManualCount }}칸 유지)</template>
+            · 점수를 더 입력해도 변경 없음
+            <button
+              type="button"
+              :class="cn(INLINE_TEXT_BUTTON_CLASS, 'ml-1 text-primary')"
+              @click="requestResetManual"
+            >자동 계산으로 되돌리기</button>
+          </p>
+        </div>
       </div>
 
       <!-- 내 상태. 회원이 가장 먼저 찾는 자기 참석·핸디·결과를 표 위 한 줄에 모은다.
@@ -1759,15 +1789,16 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <span v-else class="ml-auto text-muted-foreground">{{ awaitingResults ? '결과 입력 대기' : '응답 마감' }}</span>
         </template>
         <!-- 참석 판정은 상세 창(attendanceLabel)과 같다. 스코어 없이 참석으로 저장된 달은 '참석'에 '스코어 없음'을 붙인다. -->
+        <!-- sm 미만은 Net·(시상)·차월 핸디·연간 순위만 보인다. 참석·스코어는 낭독용, 조는 표 본인 줄·상세 창에 있다. -->
         <template v-else-if="selfRow.score !== null">
-          <span class="font-semibold text-primary-strong">참석</span>
-          <span class="whitespace-nowrap">스코어 <span class="font-mono font-semibold">{{ selfRow.score }}</span></span>
+          <span class="font-semibold text-primary-strong max-sm:sr-only">참석</span>
+          <span class="whitespace-nowrap max-sm:sr-only">스코어 <span class="font-mono font-semibold">{{ selfRow.score }}</span></span>
           <span v-if="selfRow.net_score !== null" class="whitespace-nowrap">Net <span :class="cn('font-mono', selfRow.net_score >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus')">{{ selfRow.net_score >= 0 ? '+' : '' }}{{ selfRow.net_score }}</span></span>
-          <GroupBadge v-if="selfRow.result_group" :group="selfRow.result_group" />
+          <GroupBadge v-if="selfRow.result_group" :group="selfRow.result_group" class="max-sm:hidden" />
           <RankBadge v-if="isRankName(selfRow.result_rank)" :rank="selfRow.result_rank" />
           <span v-if="selfRow.next_hc !== null" class="whitespace-nowrap">차월 핸디 <span class="font-mono font-semibold">{{ selfRow.next_hc }}</span></span>
           <!-- 그달까지 연간 순위. 상세 창은 좁은 화면에만 열려 넓은 화면에서는 여기서만 본다. -->
-          <span v-if="selfRow.yearly_rank !== null" class="whitespace-nowrap">연간 <template v-if="isYearlyTied(selfRow)">공동 </template><span class="font-mono font-semibold">{{ selfRow.yearly_rank }}</span>위<span class="text-[13px] text-muted-foreground"> (그달까지 평균 스코어 순)</span></span>
+          <span v-if="selfRow.yearly_rank !== null" class="whitespace-nowrap">연간 <template v-if="isYearlyTied(selfRow)">공동 </template><span class="font-mono font-semibold">{{ selfRow.yearly_rank }}</span>위<span class="text-[13px] text-muted-foreground max-sm:sr-only"> (그달까지 평균 스코어 순)</span></span>
           <span v-else-if="isYearlyExcluded(selfRow)" class="whitespace-nowrap text-muted-foreground">연간 {{ YEARLY_EXCLUDED_TEXT }}</span>
         </template>
         <template v-else>
@@ -2112,11 +2143,26 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <!-- 알림 틀은 상시 둔다(관리·로그인 화면과 같은 규칙). 틀이 오류 시점에 생기면 일부 스크린리더가
              첫 안내를 놓친다. 저장을 다시 누르면 saveState 가 saving 을 거쳐 내용이 비었다 다시 채워져
              같은 문구의 재실패도 다시 읽힌다. 비었을 때는 empty:sr-only 로 자리를 차지하지 않는다. -->
-        <div role="alert" aria-atomic="true" class="m-0 empty:sr-only">
-          <template v-if="props.saveState === 'error' && !errorStale">
-            <p id="monthly-save-error" class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
-            <p class="m-0 text-muted-foreground">{{ SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry'] }}</p>
-          </template>
+        <!-- 좁은 화면(md 미만)의 새 실패는 사유 한 줄 + '복구 방법' 펼치기만 보인다. 실패 직후 고칠 칸이 저장 줄에
+             가리지 않게 한다. 복구 문구는 alert 안에 남아 접힌 동안에도 낭독되고, 복구 버튼은 아래 버튼 줄에 그대로 있다. -->
+        <div class="flex items-center gap-x-2">
+          <div role="alert" aria-atomic="true" class="m-0 min-w-0 flex-1 empty:sr-only">
+            <template v-if="props.saveState === 'error' && !errorStale">
+              <p id="monthly-save-error" class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
+              <p
+                id="monthly-save-recovery"
+                :class="cn('m-0 text-muted-foreground', !barRecoveryOpen && 'max-md:sr-only')"
+              >{{ SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry'] }}</p>
+            </template>
+          </div>
+          <button
+            v-if="barCondensed"
+            type="button"
+            aria-controls="monthly-save-recovery"
+            :aria-expanded="barRecoveryOpen"
+            :class="cn(INLINE_TEXT_BUTTON_CLASS, 'shrink-0 text-primary md:hidden')"
+            @click="barRecoveryOpen = !barRecoveryOpen"
+          >{{ barRecoveryOpen ? '접기' : '복구 방법' }}</button>
         </div>
         <p
           v-if="props.saveState === 'error' && errorStale"
