@@ -55,6 +55,8 @@ interface FormulaStep {
 
 /** ① 원문 산식. 본문 카드(formula)와 상세 창 문구(detailFormula)가 같은 문자열을 쓴다. */
 const STEP1_FORMULA = '스코어(오버파) − 해당 골프장 난이도 가중적용치';
+/** ⑧ 원문 산식. 본문 카드는 원문을, 상세 창은 표본 부족 한도를 덧붙인 문구를 쓴다. */
+const STEP8_FORMULA = '26년 기준핸디 + 증감   ※ −2 ~ +3 한도, 0.5는 올림';
 
 const FORMULA_STEPS: readonly FormulaStep[] = [
   {
@@ -109,8 +111,12 @@ const FORMULA_STEPS: readonly FormulaStep[] = [
   {
     no: '⑧',
     name: '27년 제안',
-    formula: '26년 기준핸디 + 증감   ※ −2 ~ +3 한도, 0.5는 올림',
-    note: '0.5 올림 : 경계값은 회원에게 유리한 쪽(핸디가 큰 쪽)으로 처리',
+    formula: STEP8_FORMULA,
+    // 원문 ⑧은 연 한도(−2 ~ +3)만 적는다. 표본 부족 회원(가중 라운드 3.00 미만)은 ±1 한도라
+    // 상세 창에서 +2.20 → +1.00 처럼 연 한도 안의 값이 깎여 보인다. 창 문구에 표본 부족 한도를 덧붙인다.
+    detailFormula: STEP8_FORMULA.replace('−2 ~ +3 한도', '−2 ~ +3 한도(표본 부족 ±1)'),
+    note: '한도 : 인하 연 2타 · 인상 연 3타 · 표본 부족(가중 라운드 3.00 미만) ±1타. 적용자는 {ref} 참조. 0.5 올림 : 경계값은 회원에게 유리한 쪽(핸디가 큰 쪽)으로 처리',
+    ref: { id: 'sec-limits', label: '6번 증감 한도' },
   },
   {
     no: '⑨',
@@ -279,12 +285,12 @@ const RAISE_CASES = Object.entries(CONFIRMED_HUMANITY_2026_12_05).map(([name, hu
   const final = w.std2027 + humanity;
   return { name, std2026: w.std2026, proposal: w.std2027, humanity, final, change: final - w.std2026 };
 });
-/** 6번 접힌 제목 : "남정곤 · 정재욱 : 확정 26년 대비 +1 · −1 (산정 +3 · 인간미 반영)". 산정 증감이 같으면 한 번만 적는다. */
+/** 6번 접힌 제목 : "확정 26년 대비 : 남정곤 +1 · 정재욱 −1 (2026-12-05 확정 시점 · 산정상 +3타 인상 2명 설명)".
+ *  부호가 어느 회원 값인지 순서로 맞추지 않게 이름과 값을 붙여 적는다. 산정 증감이 같으면 한 번만 적는다. */
 const RAISE_SUMMARY = (() => {
   const proposals = [...new Set(RAISE_CASES.map((c) => fmtSignedInt(c.proposal - c.std2026)))];
   return {
-    names: RAISE_CASES.map((c) => c.name).join(' · '),
-    changes: RAISE_CASES.map((c) => fmtSignedInt(c.change)).join(' · '),
+    pairs: RAISE_CASES.map((c) => `${c.name} ${fmtSignedInt(c.change)}`).join(' · '),
     proposals: proposals.join(' · '),
   };
 })();
@@ -506,8 +512,8 @@ function goBack(): void {
         <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>
         <!-- 확정 뒤 인간미를 고친 회원이 있으면 제목의 "(확정)"만 보고 확정 시점 값으로 읽지 않게 밝힌다. 값은 결과 표가 알려 준다. -->
         <p v-if="confirmEdits.count > 0" class="text-sm m-0">
-          <strong>확정 후 수정</strong> : {{ confirmEdits.count }}명<template v-if="confirmEdits.latest"> · 최근 {{ confirmEdits.latest }}</template>
-          · 1번 표 「확정 후 수정」 표시 · 1월 월간 핸디 자동 변경 안 됨
+          <strong>확정 후 수정</strong> : {{ confirmEdits.count }}명<template v-if="confirmEdits.latest"> (최근 {{ confirmEdits.latest }})</template>
+          <span class="block text-muted-foreground">1월 월간 핸디 자동 변경 안 됨 · 1번 표에 「확정 후 수정」 표시</span>
         </p>
       </header>
 
@@ -630,7 +636,7 @@ function goBack(): void {
                   <th scope="row">{{ e.date }}</th>
                   <td>
                     {{ e.award }}
-                    <small class="pw-only" :class="signClass(e.coef)">계수 {{ e.coef }}</small>
+                    <small class="pw-only">계수 {{ e.coef }}</small>
                   </td>
                   <td class="num pw-hide" :class="signClass(e.coef)">{{ e.coef }}</td>
                   <td class="num pw-hide">{{ e.band }}</td>
@@ -763,8 +769,8 @@ function goBack(): void {
         <!-- 접힌 제목이 결론을 먼저 말한다 : 산정 +3 이 아니라 확정(인간미 반영) 26년 대비 값. 값은 RAISE_CASES 에서 계산. -->
         <details class="policy-details mt-3">
           <summary>
-            {{ RAISE_SUMMARY.names }} : 확정 26년 대비 {{ RAISE_SUMMARY.changes }}
-            <span class="text-muted-foreground">(산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명)</span>
+            확정 26년 대비 : {{ RAISE_SUMMARY.pairs }}
+            <span class="text-muted-foreground">(2026-12-05 확정 시점 · 산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명)</span>
           </summary>
           <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
           <p class="policy-note">

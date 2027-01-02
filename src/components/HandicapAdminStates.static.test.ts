@@ -300,7 +300,7 @@ describe('핸디 정책 re8 보강', () => {
     expect(step).not.toContain('<span aria-hidden="true">{{ props.no }}</span>');
   });
   it('문구 : 확정 여부를 밝힌 접힌 제목, 퍼센트 한 형식, "병기" 대신 쉬운 말', () => {
-    expect(policy).toContain('{{ RAISE_SUMMARY.names }} : 확정 26년 대비 {{ RAISE_SUMMARY.changes }}');
+    expect(policy).toContain('확정 26년 대비 : {{ RAISE_SUMMARY.pairs }}');
     expect(policy).not.toMatch(/위 60% /);
     expect(table).toContain('subtitle="27년 기준핸디 산정 근거 · 번호 누르면 산식 설명"');
   });
@@ -422,7 +422,7 @@ describe('핸디 정책 re11 P2·P3', () => {
     }
   });
   it('6번 접힌 제목은 결론(확정 26년 대비) 먼저, 산정상 인상 설명은 괄호 보조', () => {
-    expect(sec6).toMatch(/<summary>\s*\{\{ RAISE_SUMMARY\.names \}\} : 확정 26년 대비 \{\{ RAISE_SUMMARY\.changes \}\}\s*<span class="text-muted-foreground">\(산정상 \{\{ RAISE_SUMMARY\.proposals \}\}타 인상 \{\{ RAISE_CASES\.length \}\}명 설명\)<\/span>/);
+    expect(sec6).toMatch(/<summary>\s*확정 26년 대비 : \{\{ RAISE_SUMMARY\.pairs \}\}\s*<span class="text-muted-foreground">\(2026-12-05 확정 시점 · 산정상 \{\{ RAISE_SUMMARY\.proposals \}\}타 인상 \{\{ RAISE_CASES\.length \}\}명 설명\)<\/span>/);
     expect(policy).not.toContain('<summary>산정상 3타 인상 2명');
     // 본문 첫 줄이 확정값
     const body = sec6.slice(sec6.indexOf('</summary>'));
@@ -439,9 +439,11 @@ describe('핸디 정책 re11 P2·P3', () => {
     for (const w of wraps) expect(w).toContain('v-scroll-region');
     expect(policy).toMatch(/function syncScrollRegion[\s\S]*?overflowX === 'auto' && el\.scrollWidth > el\.clientWidth[\s\S]*?setAttribute\('tabindex', '0'\)[\s\S]*?setAttribute\('role', 'region'\)[\s\S]*?removeAttribute\('tabindex'\)/);
   });
-  it('인간미 저장 확인 창의 스크롤 목록은 키보드 초점과 이름을 가진다', () => {
+  it('인간미 저장 확인 창의 스크롤 목록은 넘칠 때만 키보드 초점과 이름을 가진다', () => {
     const dlg = table.slice(table.indexOf('label="인간미 저장 확인"'), table.indexOf('label="인간미 변경 취소 확인"'));
-    expect(dlg).toMatch(/<ul class="[^"]*overflow-y-auto[^"]*" tabindex="0" aria-label="인간미 변경 목록">/);
+    expect(dlg).toMatch(/<ul v-scroll-list class="[^"]*overflow-y-auto[^"]*">/);
+    expect(dlg).not.toContain('tabindex="0"');
+    expect(table).toMatch(/function syncScrollList[\s\S]*?el\.scrollHeight > el\.clientHeight[\s\S]*?setAttribute\('tabindex', '0'\)[\s\S]*?setAttribute\('aria-label', '인간미 변경 목록'\)[\s\S]*?removeAttribute\('tabindex'\)/);
   });
   it('증감 부호색은 policy.css 한 곳에서 정의한다', () => {
     expect(policyCss).toMatch(/\.pp-up \{\s+color: var\(--delta-up\);\s+\}\s+\.pp-down \{\s+color: var\(--delta-down\);/);
@@ -469,7 +471,7 @@ describe('핸디 정책 re12 P2·P3', () => {
     expect(group).toContain('핸디 인상은 불이익이 아니라 혜택');
     expect(group).toContain('두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태');
     // 인간미 사유는 만들어 내지 않는다
-    const raise = sec6.slice(sec6.indexOf('{{ RAISE_SUMMARY.names }}'));
+    const raise = sec6.slice(sec6.indexOf('{{ RAISE_SUMMARY.pairs }}'));
     expect(raise.replace(/<!--[\s\S]*?-->/g, '')).not.toMatch(/사유/);
   });
   it('확정 후 수정 : 인간미 수정 시각·수정자를 읽고, 확정 시점 값(p17 검증 블록)과 비교해 판정한다', () => {
@@ -506,5 +508,29 @@ describe('핸디 정책 re12 P2·P3', () => {
   it('가까운 참조 이동 뒤 출발 버튼이 아직 보이면 "읽던 곳으로"를 거둔다', () => {
     expect(policy).toMatch(/function goRef[\s\S]*?setTimeout\(\(\) => \{[\s\S]*?getBoundingClientRect\(\)[\s\S]*?clearReturn\(\);[\s\S]*?\}, REF_SETTLE_MS\);/);
     expect(policy).toMatch(/onBeforeUnmount\(\(\) => \{[\s\S]*?clearTimeout\(refSettleTimer\);/);
+  });
+});
+
+describe('핸디 정책 re13 P2·P3', () => {
+  it('⑧ 한도 : 본문 원문은 유지하고, 설명·상세 창에 표본 부족 ±1 한도를 적는다 (6번 표 LIMITS 와 같은 규칙)', () => {
+    expect(policy).toContain("const STEP8_FORMULA = '26년 기준핸디 + 증감   ※ −2 ~ +3 한도, 0.5는 올림';");
+    expect(policy).toMatch(/no: '⑧',\s+name: '27년 제안',\s+formula: STEP8_FORMULA,/);
+    expect(policy).toContain("detailFormula: STEP8_FORMULA.replace('−2 ~ +3 한도', '−2 ~ +3 한도(표본 부족 ±1)'),");
+    expect(policy).toContain('표본 부족(가중 라운드 3.00 미만) ±1타. 적용자는 {ref} 참조');
+    expect(policy).toMatch(/표본 부족\(가중 라운드 3\.00 미만\) ±1타[^\n]*\n\s+ref: \{ id: 'sec-limits', label: '6번 증감 한도' \}/);
+    // 6번 표와 같은 기준
+    expect(policy).toContain("{ kind: '표본 부족 시', limit: '±1타', reason: '가중 라운드 3.00 미만' }");
+    // 상세 창 ⑧ 보조 줄 : 표본 부족 회원은 어떤 한도인지 밝힌다
+    expect(table).toContain("selected.low_sample ? '표본 부족 ±1 한도 적용' : '한도 적용'");
+    expect(table).toContain('<span v-else-if="selected.low_sample" class="pp-flag-low-text"> · 표본 부족 ±1 한도 이내</span>');
+  });
+  it('375px 성명 칸 : "확정 후 수정" 배지는 배지 안에서 줄을 바꿔 옆 칸으로 넘치지 않는다', () => {
+    const narrow = table.slice(table.indexOf('@media (max-width: 639px)'), table.indexOf('@media (min-width: 640px) and (pointer: coarse)'));
+    expect(narrow).toMatch(/\.pp-results tbody th \.pp-flag-edited \{\s+max-width: 100%;\s+white-space: normal;\s+word-break: keep-all;/);
+  });
+  it('쉬운 P3 : 제목 아래 확정 후 수정 두 줄, 좁은 화면 계수 캡션 부호색 바인딩 제거, 접기 제목 글자 크기 토큰', () => {
+    expect(policy).toContain('<span class="block text-muted-foreground">1월 월간 핸디 자동 변경 안 됨 · 1번 표에 「확정 후 수정」 표시</span>');
+    expect(policy).toContain('<small class="pw-only">계수 {{ e.coef }}</small>');
+    expect(policyCss).toContain('font-size: var(--text-base, 1rem);');
   });
 });

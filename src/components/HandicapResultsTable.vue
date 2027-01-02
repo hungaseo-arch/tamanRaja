@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from 'vue';
 import { matchedRouteKey, onBeforeRouteLeave } from 'vue-router';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
@@ -674,6 +674,27 @@ function requestSave(): void {
 }
 /** 확인 창 목록 : 이름, 인간미 기존 값 → 새 값, 그 결과인 27년 기준 변화와 26년 대비 증감.
  *  27년 기준은 표와 같은 식(27년 제안 + 인간미)이다. 저장 뒤에는 서버 값으로 다시 표시한다. */
+// 인간미 저장 확인 창의 변경 목록 : 실제로 세로로 넘칠 때만 키보드 초점·이름을 붙인다.
+// 1~2건이라 다 보이면 Tab 정지점이 하나 더 생기지 않게 한다 (정책 화면 v-scroll-region 의 세로판).
+function syncScrollList(el: HTMLElement): void {
+  if (el.scrollHeight > el.clientHeight + 1) {
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', '인간미 변경 목록');
+  } else {
+    el.removeAttribute('tabindex');
+    el.removeAttribute('aria-label');
+  }
+}
+const vScrollList: Directive<HTMLElement> = {
+  mounted(el) {
+    // 대화상자가 그려진 뒤 크기가 정해지므로 다음 틱에 한 번 더 본다.
+    syncScrollList(el);
+    void nextTick(() => syncScrollList(el));
+  },
+  updated(el) {
+    syncScrollList(el);
+  },
+};
 const confirmItems = computed(() =>
   changed.value.map((r) => {
     const next = parseHumanity(draft.value[r.member_id] ?? '');
@@ -1132,7 +1153,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         </p>
         <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 변경 · 저장 후 서버 값으로 다시 표시</p>
         <!-- 변경이 많으면 목록이 스크롤된다. 안에 초점 갈 곳이 없어 목록 자체를 초점 가능한 영역으로 둔다(키보드로 끝까지 확인). -->
-        <ul class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm" tabindex="0" aria-label="인간미 변경 목록">
+        <ul v-scroll-list class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm">
           <li v-for="it in confirmItems" :key="it.id" class="space-y-0.5 border-b border-border py-2">
             <div class="flex items-baseline justify-between gap-3">
               <span class="font-bold">{{ it.name }}</span>
@@ -1213,7 +1234,9 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           {{ selected.std_hc }}
           <template #sub>
             한도 적용 후 증감 <span :class="deltaClass(selected.final_delta)">{{ fmtSigned2(selected.final_delta) }}</span>
-            <span v-if="selected.capped" class="pp-up"> · 한도 적용</span>
+            <!-- 표본 부족 회원은 연 한도(−2 ~ +3)가 아니라 ±1 한도를 받는다 (6번 섹션 표와 같은 규칙). -->
+            <span v-if="selected.capped" class="pp-up"> · {{ selected.low_sample ? '표본 부족 ±1 한도 적용' : '한도 적용' }}</span>
+            <span v-else-if="selected.low_sample" class="pp-flag-low-text"> · 표본 부족 ±1 한도 이내</span>
           </template>
         </HandicapDetailStep>
         <!-- 수정 중이면 값·인간미 모두 입력 중인 값(humanityOf)이고, 이름도 "(입력 중)"으로 바꿔 확정값으로 읽히지 않게 한다. -->
@@ -1629,6 +1652,13 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     .pp-expand,
     .pp-hum-cell {
       min-height: 2.75rem;
+    }
+    /* 성명 칸(내용 폭 약 72px)에서 "확정 후 수정"(약 81px)이 옆 27년 제안 칸으로 넘치지 않게 배지 안에서 줄을 바꾼다.
+       inline-block 이라 테두리 상자가 두 줄을 함께 감싼다. */
+    .pp-results tbody th .pp-flag-edited {
+      max-width: 100%;
+      white-space: normal;
+      word-break: keep-all;
     }
   }
   /* 640px 이상이라도 터치 기기(가로 모드 휴대폰·태블릿)는 성명 버튼·인간미 칸을 44px 로 키운다.
