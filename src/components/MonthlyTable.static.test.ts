@@ -36,7 +36,7 @@ describe('월간 기록 표 가드', () => {
   it('저장 검증에 걸리면 하단 줄에 대상 이름을 적고 첫 오류 칸으로 포커스한다', () => {
     expect(table).toMatch(/focusFirstInvalid\(\);\s*return;/);
     expect(table).toContain('input[aria-invalid="true"]');
-    expect(table).toContain('스코어 범위 확인 필요: {{ namesBrief(invalidScoreNames) }}');
+    expect(table).toContain('스코어 범위 오류: {{ namesBrief(invalidScoreNames) }}');
   });
 
   it('직접 지정 칸은 점선 테두리와 글자로 표시한다', () => {
@@ -169,8 +169,8 @@ describe('월간 편집 흐름', () => {
     expect(table).toMatch(/:aria-describedby="attendanceNote\(row\.member_id\) \? `monthly-cleared-/);
     // 칸 아래는 짧게. 저장 시 삭제는 하단 저장 줄 한 줄로 옮긴다
     expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
-    expect(table).toContain('저장 시 스코어 삭제 {{ droppedScoreList.length }}명');
-    // 저장 줄 주의는 한 줄(참석·스코어 없음 · 저장 시 스코어 삭제)로 모은다
+    expect(table).toContain('`저장 시 스코어 삭제 ${droppedScoreList.value.length}명`');
+    // 저장 줄 주의는 한 줄(가장 중요한 1건 + 외 N건)로 모은다
     expect(table.match(/class="m-0 text-warning"/g)?.length).toBe(1);
     // hover 전용 title 경고는 쓰지 않는다
     expect(table).not.toContain("'불참으로 바꾸면 스코어·조·시상 삭제'");
@@ -291,7 +291,7 @@ describe('월간 기록 re5 P3 정리', () => {
   });
 
   it('시상 미복원 안내는 지금 상태로 판정하고, 생길 때 상주 live 영역으로 한 번 알린다', () => {
-    expect(table).toMatch(/if \(rankHeldByOther\(memberId, rankNotRestored\[memberId\], localRanks\)\)/);
+    expect(table).toMatch(/if \(rankHeldByOther\(memberId, rankNotRestored\[memberId\], localRanks, manualRanks\)\)/);
     expect(table).toContain('<p role="status" class="sr-only">{{ liveNote }}</p>');
     expect(table).toMatch(/rankNotRestored\[memberId\] = c\.rank;[\s\S]{0,200}announce\(/);
   });
@@ -299,5 +299,36 @@ describe('월간 기록 re5 P3 정리', () => {
   it('삭제 포함 저장 판정은 줄 모양이 아니라 danger 뜻으로 한다', () => {
     expect(table).toContain('const hasDelete = hasDangerLine(lines);');
     expect(table).not.toMatch(/typeof l !== 'string'\)/);
+  });
+});
+
+describe('월간 기록 re6 P3 정리', () => {
+  it('상세 창 차월 핸디·스코어·Net·연간 순위는 표 읽기 칸과 같이 스코어 유무만 본다', () => {
+    expect(table).not.toMatch(/detailRow\.attended/);
+    expect(table).toContain('v-if="detailRow.score !== null && detailRow.next_hc !== null"');
+    expect(table).toContain('<span v-if="detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>');
+    expect(table).toContain('v-if="detailRow.net_score !== null"');
+    expect(table).toContain('v-if="detailRow.yearly_rank !== null && detailRow.score !== null"');
+  });
+
+  it('"나" 배지는 한 상수 클래스를 두 곳이 같이 쓴다', () => {
+    expect(table.match(/>나<\/span>/g)?.length).toBe(2);
+    expect(table.match(/SELF_BADGE_CLASS/g)?.length).toBe(3);
+    expect(table).not.toMatch(/class="[^"]*border-primary px-1 text-\[13px\][^"]*">나</);
+  });
+
+  it('저장 줄 주의는 1건 + 외 N건을 보이고 낭독은 전체 문장을 읽는다', () => {
+    expect(table).toContain('<span aria-hidden="true">{{ saveBarNotice.brief }}</span>');
+    expect(table).toContain('<span class="sr-only">{{ saveBarNotice.full }}</span>');
+  });
+
+  it('스코어 범위 오류 문구는 힌트와 저장 시도 뒤가 같은 한 벌이다', () => {
+    expect(table).toContain('{{ scoreHintText }}');
+    expect(table).not.toContain('사이 정수 입력 필요');
+    expect(table).not.toContain('정수만 가능');
+  });
+
+  it('시상 복원 판정과 미복원 안내가 같은 함수를 쓴다', () => {
+    expect(table).toContain('const rankTaken = rankHeldByOther(memberId, c.rank, localRanks, manualRanks);');
   });
 });

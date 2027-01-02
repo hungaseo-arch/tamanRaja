@@ -2,6 +2,7 @@
 // 서버 문구(supabase/migrations/*_save_meeting_results.sql)가 바뀌어 맞는 규칙이 없으면
 // null 을 돌려주고, 부르는 쪽이 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
 // 규칙마다 실제 서버 문장으로 테스트를 고정해 두었다(MonthlyTable.static.test.ts).
+// 아래쪽에는 저장 확인 창·저장 줄 공용 판정(삭제 인원·시상 충돌·주의 요약)도 둔다(saveErrors.test.ts).
 export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string }[] = [
   { pattern: /연월 형식이 올바르지 않습니다/, text: () => '조회 중인 달 정보 오류 · 새로고침 후 다시 입력' },
   { pattern: /저장할 회원 행이 없습니다/, text: () => '저장할 회원 없음 · 새로고침 후 다시 입력' },
@@ -53,13 +54,48 @@ export function droppedScores(
     }));
 }
 
-// 참석으로 되돌릴 때 되살리지 못한 시상이 지금도 다른 회원에게 가 있는지.
-// 그 회원의 시상이 나중에 풀리면(직접 지정 해제·자동 계산 변경) 안내도 사라져야 한다.
+// 다른 회원이 이 시상을 직접 지정으로 갖고 있는지. 복원 판정(restoreCleared)과 미복원 안내가
+// 이 한 함수를 같이 쓴다. 자동 계산 시상은 세지 않는다 — 직접 지정은 자동값을 밀어내므로
+// 자동 계산으로 다른 회원에게 간 시상은 복원을 막지 않는다.
+// 그 회원의 직접 지정이 나중에 풀리면(지정 해제·다른 시상) 안내도 사라진다.
 export function rankHeldByOther(
   memberId: string,
   rank: string | undefined,
   localRanks: Readonly<Record<string, string | undefined>>,
+  manualRanks: Readonly<Record<string, boolean | undefined>>,
 ): boolean {
   if (!rank) return false;
-  return Object.keys(localRanks).some((id) => id !== memberId && localRanks[id] === rank);
+  return Object.keys(manualRanks).some((id) => id !== memberId && !!manualRanks[id] && localRanks[id] === rank);
+}
+
+// 참석으로 표시됐는데 스코어가 없는 회원. 응답만 '참석'이고 실제로 오지 않았을 수 있다.
+// 스코어를 한 명도 넣지 않은 동안(모임 전 날짜·골프장만 정하는 중)은 전원이 해당하므로 세지 않는다.
+// 서버에 스코어가 있던 회원은 droppedScores('스코어 지움')가 따로 세므로 여기서 뺀다 —
+// 같은 사람이 저장 줄·확인 창에 두 문제로 두 번 나오지 않게.
+export function attendedNoScore<R extends { member_id: string; member_name: string; score: number | null }>(
+  rows: readonly R[],
+  localScores: Readonly<Record<string, string | undefined>>,
+  localAttendance: Readonly<Record<string, boolean | null | undefined>>,
+): string[] {
+  const has = (id: string): boolean => !!localScores[id]?.trim();
+  if (!rows.some((row) => has(row.member_id))) return [];
+  return rows
+    .filter((row) => localAttendance[row.member_id] === true && !has(row.member_id) && row.score === null)
+    .map((row) => row.member_name);
+}
+
+// 저장 줄 주의 요약. 좁은 화면에서 저장 줄이 늘면 편집 표가 줄어 가장 중요한 1건 + "외 N건"만 보인다.
+// notices 는 중요도 순. full 은 낭독용 전체 문장이고, 같은 내용은 저장 확인 창에도 모두 나온다.
+export function summarizeNotices(notices: readonly string[]): { brief: string; full: string } {
+  if (notices.length === 0) return { brief: '', full: '' };
+  const rest = notices.length - 1;
+  return {
+    brief: rest > 0 ? `${notices[0]} 외 ${rest}건` : notices[0],
+    full: notices.join(' · '),
+  };
+}
+
+// 스코어 범위 오류 문구. 평소 힌트와 저장 시도 뒤 문구가 같은 한 벌이다.
+export function scoreRangeText(min: number, max: number, names: readonly string[]): string {
+  return `스코어 범위 오류(오버파 ${min}~${max} 정수, 총타수 아님): ${names.join(', ')}`;
 }

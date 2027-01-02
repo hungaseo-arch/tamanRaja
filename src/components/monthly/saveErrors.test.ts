@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { droppedScores, hasDangerLine, rankHeldByOther } from './saveErrors';
+import { attendedNoScore, droppedScores, hasDangerLine, rankHeldByOther, scoreRangeText, summarizeNotices } from './saveErrors';
 
 const row = (member_id: string, score: number | null) => ({ member_id, member_name: member_id.toUpperCase(), score });
 
@@ -29,18 +29,54 @@ describe('hasDangerLine', () => {
   });
 });
 
-describe('rankHeldByOther: 시상 미복원 안내 표시 조건', () => {
-  it('되살리려던 시상이 지금 다른 회원에게 있으면 참', () => {
-    expect(rankHeldByOther('a', 'Winner', { b: 'Winner' })).toBe(true);
+describe('rankHeldByOther: 시상 복원 판정·미복원 안내 공용 조건', () => {
+  it('되살리려던 시상을 다른 회원이 직접 지정으로 갖고 있으면 참', () => {
+    expect(rankHeldByOther('a', 'Winner', { b: 'Winner' }, { b: true })).toBe(true);
+  });
+
+  it('다른 회원의 시상이 자동 계산이면 거짓(직접 지정이 밀어냄)', () => {
+    expect(rankHeldByOther('a', 'Winner', { b: 'Winner' }, {})).toBe(false);
   });
 
   it('그 회원의 시상이 풀리면(다른 시상·빈 값) 거짓', () => {
-    expect(rankHeldByOther('a', 'Winner', { b: 'Medalist' })).toBe(false);
-    expect(rankHeldByOther('a', 'Winner', { b: '' })).toBe(false);
+    expect(rankHeldByOther('a', 'Winner', { b: 'Medalist' }, { b: true })).toBe(false);
+    expect(rankHeldByOther('a', 'Winner', { b: '' }, { b: true })).toBe(false);
   });
 
-  it('자동 계산으로 본인에게 돌아오면 거짓, 기록이 없으면 거짓', () => {
-    expect(rankHeldByOther('a', 'Winner', { a: 'Winner' })).toBe(false);
-    expect(rankHeldByOther('a', undefined, { b: 'Winner' })).toBe(false);
+  it('본인 시상이거나 기록이 없으면 거짓', () => {
+    expect(rankHeldByOther('a', 'Winner', { a: 'Winner' }, { a: true })).toBe(false);
+    expect(rankHeldByOther('a', undefined, { b: 'Winner' }, { b: true })).toBe(false);
+  });
+});
+
+describe('attendedNoScore: 참석·스코어 없음', () => {
+  it('스코어를 한 명도 넣지 않았으면 빈 목록', () => {
+    expect(attendedNoScore([row('a', null)], {}, { a: true })).toEqual([]);
+  });
+
+  it('참석인데 스코어가 없는 새 회원만 센다', () => {
+    expect(attendedNoScore([row('a', null), row('b', null)], { b: '3' }, { a: true, b: true })).toEqual(['A']);
+  });
+
+  it('서버 스코어를 지운 회원은 스코어 삭제 쪽에만 세고 여기서 뺀다', () => {
+    const rows = [row('a', 5), row('b', null)];
+    const scores = { b: '3' };
+    const att = { a: true, b: true };
+    expect(attendedNoScore(rows, scores, att)).toEqual([]);
+    expect(droppedScores(rows, scores, att).map((d) => d.memberId)).toEqual(['a']);
+  });
+});
+
+describe('summarizeNotices', () => {
+  it('1건은 그대로, 여러 건은 첫 건 + 외 N건, full 은 전체', () => {
+    expect(summarizeNotices([])).toEqual({ brief: '', full: '' });
+    expect(summarizeNotices(['가'])).toEqual({ brief: '가', full: '가' });
+    expect(summarizeNotices(['가', '나'])).toEqual({ brief: '가 외 1건', full: '가 · 나' });
+  });
+});
+
+describe('scoreRangeText', () => {
+  it('개조식 한 벌', () => {
+    expect(scoreRangeText(-20, 60, ['A', 'B'])).toBe('스코어 범위 오류(오버파 -20~60 정수, 총타수 아님): A, B');
   });
 });

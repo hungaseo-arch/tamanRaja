@@ -5,7 +5,15 @@ import { CalendarCheck, Check, CircleHelp, Download, LockOpen, PenLine } from 'l
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { droppedScores, hasDangerLine, rankHeldByOther, type ConfirmLine } from '@/components/monthly/saveErrors';
+import {
+  attendedNoScore,
+  droppedScores,
+  hasDangerLine,
+  rankHeldByOther,
+  scoreRangeText,
+  summarizeNotices,
+  type ConfirmLine,
+} from '@/components/monthly/saveErrors';
 import { computeResults, isRankName, isStdResetMonth, type ScoredRow } from '@/lib/rank';
 import { GOLF_COURSES, setting } from '@/data';
 import { useAuth } from '@/composables/useAuth';
@@ -121,8 +129,8 @@ interface ClearedEntry {
 }
 const clearedOnAbsent = reactive<Record<string, ClearedEntry>>({});
 // 참석으로 되돌렸는데 그사이 다른 회원이 같은 시상을 직접 받아 시상을 되살리지 못한 회원과
-// 되살리려던 시상. 안내는 기록 시점이 아니라 지금 상태로 판정한다(attendanceNote) — 그 시상이
-// 나중에 다른 회원에게서 풀리면 안내도 사라진다.
+// 되살리려던 시상. 안내는 기록 시점이 아니라 지금 상태로 판정한다(attendanceNote) — 그 회원의
+// 직접 지정이 나중에 풀리면 안내도 사라진다. 복원 판정과 안내가 같은 rankHeldByOther 를 쓴다.
 const rankNotRestored = reactive<Record<string, string>>({});
 // 컴포넌트 안에 항상 있는 낭독 영역. 시상 미복원 안내가 생길 때 포커스는 참석 버튼에 있어
 // aria-describedby 변경이 읽히지 않으므로 여기에 한 번 적어 알린다.
@@ -273,15 +281,26 @@ function clearedSummary(memberId: string): string | null {
 }
 
 // 참석 칸 아래 주의 글자 한 줄. 보관(불참 중)과 시상 미복원(참석으로 되돌린 직후)은 동시에 생기지 않는다.
-// 시상 미복원은 되살리려던 시상이 지금도 다른 회원에게 있을 때만 적는다.
+// 시상 미복원은 되살리려던 시상을 지금도 다른 회원이 직접 지정으로 갖고 있을 때만 적는다.
 function attendanceNote(memberId: string): string | null {
-  if (rankHeldByOther(memberId, rankNotRestored[memberId], localRanks)) return '시상 미복원 · 다른 회원 지정됨';
+  if (rankHeldByOther(memberId, rankNotRestored[memberId], localRanks, manualRanks)) return '시상 미복원 · 다른 회원 지정됨';
   return clearedSummary(memberId);
 }
 
 // 서버에 저장된 스코어가 이번 저장으로 실제로 지워지는 회원(불참 전환·스코어 지움).
 // 새로 입력만 하고 저장하지 않은 스코어는 세지 않는다. 저장 줄 인원과 확인 창 인원이 같은 목록을 쓴다.
 const droppedScoreList = computed(() => droppedScores(sortedMonthlyData.value, localScores, localAttendance));
+
+// 저장 줄 주의. 중요도 순(기록이 지워지는 삭제가 먼저)으로 모아 가장 중요한 1건 + "외 N건"만 보인다.
+// 전체 문장은 낭독용 sr-only 로 두고, 같은 내용이 저장 확인 창에도 모두 나온다.
+const saveBarNotice = computed(() => {
+  const notices: string[] = [];
+  if (droppedScoreList.value.length) notices.push(`저장 시 스코어 삭제 ${droppedScoreList.value.length}명`);
+  if (attendedNoScoreNames.value.length) {
+    notices.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명(${namesBrief(attendedNoScoreNames.value)}) · 불참이면 참석 해제`);
+  }
+  return summarizeNotices(notices);
+});
 
 
 function setPresent(memberId: string, present: boolean): void {
@@ -313,7 +332,8 @@ function setPresent(memberId: string, present: boolean): void {
 }
 
 // 보관값 되살리기. 자동 계산 조·시상은 스코어만 되살리면 다시 계산된다. 직접 지정한 칸만
-// 값과 표시를 되돌린다. 그사이 다른 회원이 같은 시상을 직접 받았으면 시상은 되살리지 않는다.
+// 값과 표시를 되돌린다. 그사이 다른 회원이 같은 시상을 직접 받았으면 시상은 되살리지 않는다
+// (자동 계산으로 간 시상은 직접 지정이 밀어낸다).
 function restoreCleared(memberId: string): void {
   const c = clearedOnAbsent[memberId];
   if (!c) return;
@@ -323,7 +343,7 @@ function restoreCleared(memberId: string): void {
     localGroups[memberId] = c.group;
     manualGroups[memberId] = true;
   }
-  const rankTaken = !!c.rank && Object.keys(manualRanks).some((id) => id !== memberId && localRanks[id] === c.rank);
+  const rankTaken = rankHeldByOther(memberId, c.rank, localRanks, manualRanks);
   if (c.manualRank && c.rank && !rankTaken) {
     localRanks[memberId] = c.rank;
     manualRanks[memberId] = true;
@@ -335,18 +355,11 @@ function restoreCleared(memberId: string): void {
   computeAutoFields();
 }
 
-function hasScore(memberId: string): boolean {
-  return !!localScores[memberId]?.trim();
-}
-
-// 참석으로 표시됐는데 스코어가 없는 회원. 응답만 '참석'이고 실제로 오지 않았을 수 있다.
-// 스코어를 한 명도 넣지 않은 동안(모임 전 날짜·골프장만 정하는 중)은 전원이 해당하므로 세지 않는다.
-const attendedNoScoreNames = computed(() => {
-  if (!isEditing.value || !props.monthlyData.some((row) => hasScore(row.member_id))) return [];
-  return sortedMonthlyData.value
-    .filter((row) => localAttendance[row.member_id] === true && !hasScore(row.member_id))
-    .map((row) => row.member_name);
-});
+// 참석으로 표시됐는데 스코어가 없는 회원(판정 기준은 attendedNoScore 주석).
+// 서버 스코어를 지운 회원은 '저장 시 스코어 삭제'에만 센다.
+const attendedNoScoreNames = computed(() =>
+  isEditing.value ? attendedNoScore(sortedMonthlyData.value, localScores, localAttendance) : [],
+);
 
 // 점수 칸에서 Enter 를 누르면 표 순서대로 다음 회원 점수 칸으로 간다. 한글 조합 중 Enter 는 건너뛴다.
 function onScoreKeydown(e: KeyboardEvent): void {
@@ -490,7 +503,9 @@ function focusFirstInvalid(): void {
   });
 }
 
-const validationError = ref<string | null>(null);
+// 저장을 눌러 범위 오류에 걸렸는지. 문구는 평소 힌트와 같은 한 벌(scoreRangeText)이고 굵기만 바꾼다.
+const validationError = ref(false);
+const scoreHintText = computed(() => scoreRangeText(SCORE_MIN, SCORE_MAX, invalidScoreNames.value));
 
 // 당월 핸디가 없는 회원 (3-4). 서버 save_meeting_results 의 no_handicap 과 같은
 // 규칙이다 — 스코어가 저장된 적 없는 달은 전원, 이미 저장된 달(사후 수정)은
@@ -512,7 +527,7 @@ watch(
   () => {
     computeAutoFields();
     // 고치는 즉시 경고를 거둔다. 남겨 두면 이미 고친 뒤에도 야단맞는 것처럼 보인다.
-    if (validationError.value && invalidScoreNames.value.length === 0) validationError.value = null;
+    if (validationError.value && invalidScoreNames.value.length === 0) validationError.value = false;
   },
   { deep: true },
 );
@@ -520,12 +535,11 @@ watch(
 function handleSave(): void {
   if (props.saveState === 'saving' || missingHcNames.value.length > 0) return;
   if (invalidScoreNames.value.length > 0) {
-    validationError.value =
-      `스코어(오버파)는 ${SCORE_MIN}에서 ${SCORE_MAX} 사이 정수 입력 필요. 확인할 회원: ${invalidScoreNames.value.join(', ')}`;
+    validationError.value = true;
     focusFirstInvalid();
     return;
   }
-  validationError.value = null;
+  validationError.value = false;
   const lines = saveSummaryLines();
   const hasDelete = hasDangerLine(lines);
   askConfirm({
@@ -719,8 +733,14 @@ const detailOpen = ref(false);
 // 모바일은 줄 높이를 늘리지 않고 칸 여백(py-2)을 버튼이 먹어 44px 를 채운다.
 // 분기점은 상세 버튼(RowDetailButton compact-below="md")·useCompactTable('md')와 같은 md.
 // 가로 휴대폰(640~767px)에서도 두 버튼이 44px·같은 음수 여백이라 줄 높이가 갈리지 않는다.
+// 포커스 링 offset 0: 밑줄 텍스트 버튼은 표 칸·문단 안에 붙어 있어 offset 2px 링이 옆 칸·글자를 덮는다.
+// DESIGN.md "Focus: offset 2px" 의 예외("자동 계산으로 되돌리기" 버튼도 같다).
 const ATTENDANCE_BUTTON_CLASS =
   '-mx-1 -my-2 md:my-0 inline-flex min-h-11 md:min-h-8 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+// 본인 표시 "나" 배지. 내 상태 줄과 표의 본인 줄 두 곳이 같은 모양을 쓴다(연간 랭킹과 같은 테두리 배지).
+const SELF_BADGE_CLASS =
+  'inline-flex items-center rounded-sm border border-primary px-1 text-[13px] font-bold leading-5 text-primary-strong';
 
 // 편집 모드 참석 토글(Button size="cell" variant="outline" 위에 덮는 상태 색).
 // 참석은 초록 테두리·옅은 초록 바탕·짙은 초록 글자, 불참은 입력 테두리·보통 굵기·흐린 글자.
@@ -1155,7 +1175,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         id="monthly-score-hint"
         :class="cn('m-0 text-sm text-destructive', validationError && 'font-semibold')"
       >
-        {{ validationError ?? `스코어는 오버파(총타수 아님) ${SCORE_MIN}~${SCORE_MAX} 정수만 가능: ${invalidScoreNames.join(', ')}` }}
+        {{ scoreHintText }}
       </p>
       <p v-if="isEditing && manualCount > 0" class="m-0 text-sm text-muted-foreground">
         <span class="font-semibold text-foreground">직접 지정 {{ manualCount }}칸</span><template v-if="storedManualCount > 0"> (저장값 {{ storedManualCount }}칸 유지)</template>
@@ -1173,7 +1193,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         v-if="selfRow && !isEditing"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-row-self px-3 py-2 text-sm"
       >
-        <span class="inline-flex items-center rounded-sm border border-primary px-1 text-[13px] font-bold leading-5 text-primary-strong">나</span>
+        <span :class="SELF_BADGE_CLASS">나</span>
         <span class="sr-only">내 상태</span>
         <template v-if="isFutureMonth">
           <span class="whitespace-nowrap">응답 <span :class="cn('font-semibold', responseLabel(responses[selfRow.member_id]).class)">{{ responseLabel(responses[selfRow.member_id]).text }}</span></span>
@@ -1296,10 +1316,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                   <RowDetailButton v-else-if="!isEditing" :label="row.member_name" :enabled="compact" compact-below="md" :class="compact ? '-my-2 md:my-0' : undefined" @click="openDetail(row)">{{ row.member_name }}</RowDetailButton>
                   <template v-else>{{ row.member_name }}</template>
                   <!-- 본인 줄 : 바탕색 말고도 글자로 알린다 (연간 랭킹과 같은 테두리 배지) -->
-                  <span
-                    v-if="isSelf(row)"
-                    class="ml-1.5 inline-flex items-center rounded-sm border border-primary px-1 text-[13px] font-bold leading-5 text-primary-strong"
-                  >나</span>
+                  <span v-if="isSelf(row)" :class="cn('ml-1.5', SELF_BADGE_CLASS)">나</span>
                   <!-- 좁은 폭(sm 미만)의 보조 줄: 숨은 당월·차월 핸디 열을 대신해 이름 아래에 보인다.
                        읽기 모드는 저장된 값, 편집 모드는 저장될 값이라 점수를 넣으면 바로 바뀐다.
                        차월 핸디가 아직 없으면(불참·미입력·미래 달) 적지 않는다.
@@ -1511,24 +1528,22 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         >
           <template v-if="props.saveState === 'saving'">저장 중…</template>
           <template v-else-if="missingHcNames.length">당월 핸디 없는 회원({{ namesBrief(missingHcNames) }}) 있어 저장 불가</template>
-          <template v-else-if="invalidScoreNames.length">스코어 범위 확인 필요: {{ namesBrief(invalidScoreNames) }}</template>
+          <template v-else-if="invalidScoreNames.length">스코어 범위 오류: {{ namesBrief(invalidScoreNames) }}</template>
           <template v-else-if="isDirty">저장하지 않은 입력 있음</template>
           <template v-else>변경 없음</template>
         </p>
-        <!-- 주의 한 줄. 좁은 화면에서 저장 줄이 3~4줄로 늘면 편집 표가 그만큼 줄어든다.
-             두 주의를 · 로 이어 한 줄(좁으면 자연 줄바꿈)로 둔다. 주의라서 오류색이 아니라 warning 이다.
-             - 참석·스코어 없음 : 저장은 막지 않는다(참석으로 저장). 오지 않았다면 참석 칸을 끄라고 알린다.
+        <!-- 주의 한 줄. 좁은 화면에서 저장 줄이 늘면 편집 표가 그만큼 줄어든다.
+             가장 중요한 1건 + "외 N건"만 보이고(saveBarNotice), 낭독기는 전체 문장을 읽는다.
+             전체 내용은 저장 확인 창에도 모두 나온다. 주의라서 오류색이 아니라 warning 이다.
              - 저장 시 스코어 삭제 : 서버에 저장된 스코어가 이대로 저장하면 지워지는 회원 수.
-               확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다. -->
+               확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다.
+             - 참석·스코어 없음 : 저장은 막지 않는다(참석으로 저장). 오지 않았다면 참석 칸을 끄라고 알린다. -->
         <p
-          v-if="(attendedNoScoreNames.length || droppedScoreList.length) && props.saveState !== 'error'"
+          v-if="saveBarNotice.brief && props.saveState !== 'error'"
           class="m-0 text-warning"
         >
-          <template v-if="attendedNoScoreNames.length">
-            참석·스코어 없음 {{ attendedNoScoreNames.length }}명({{ namesBrief(attendedNoScoreNames) }}) · 불참이면 참석 해제
-          </template>
-          <template v-if="attendedNoScoreNames.length && droppedScoreList.length"> · </template>
-          <template v-if="droppedScoreList.length">저장 시 스코어 삭제 {{ droppedScoreList.length }}명</template>
+          <span aria-hidden="true">{{ saveBarNotice.brief }}</span>
+          <span class="sr-only">{{ saveBarNotice.full }}</span>
         </p>
       </div>
       <Button
@@ -1565,17 +1580,17 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <span v-else class="text-muted-foreground">산정 전 (직전 달 결과 저장 후)</span>
         </DetailItem>
         <DetailItem label="차월 핸디">
-          <span v-if="detailRow.attended && detailRow.score !== null && detailRow.next_hc !== null" class="font-mono">{{ detailRow.next_hc }}</span>
+          <span v-if="detailRow.score !== null && detailRow.next_hc !== null" class="font-mono">{{ detailRow.next_hc }}</span>
           <span v-else class="text-muted-foreground">-</span>
           <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ 저장값 불일치(관리자 확인 필요)</Badge>
         </DetailItem>
         <DetailItem label="스코어">
-          <span v-if="detailRow.attended && detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
+          <span v-if="detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
           <span v-else class="text-muted-foreground">-</span>
         </DetailItem>
         <DetailItem label="Net">
           <span
-            v-if="detailRow.attended && detailRow.net_score !== null"
+            v-if="detailRow.net_score !== null"
             :class="cn('font-mono', detailRow.net_score >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus')"
           >{{ detailRow.net_score >= 0 ? '+' : '' }}{{ detailRow.net_score }}</span>
           <span v-else class="text-muted-foreground">-</span>
@@ -1589,9 +1604,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <span v-else class="text-muted-foreground">-</span>
         </DetailItem>
         <!-- 연간 순위는 그달까지의 누적이다. 아직 치지 않은 달에 붙이면
-             그달 성적처럼 읽힌다. -->
+             그달 성적처럼 읽힌다. 차월 핸디·스코어·Net·연간 순위는 표 읽기 칸과 같은 기준
+             (스코어가 있으면 곧 참석, isPresent)으로 스코어 유무만 본다. -->
         <DetailItem
-          v-if="detailRow.yearly_rank !== null && detailRow.attended && detailRow.score !== null"
+          v-if="detailRow.yearly_rank !== null && detailRow.score !== null"
           label="연간 순위"
         >
           <span class="font-mono">{{ detailRow.yearly_rank }}</span>위
