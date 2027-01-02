@@ -274,7 +274,9 @@ function captureBaseline(): void {
   baselineDate = props.manualDate;
   baselineCourse = props.manualCourse;
 }
-const isDirty = computed(() => isEditing.value && snapshot() !== baseline.value);
+// 입력 한 번에 직렬화를 한 번만 한다(isDirty·errorStale 이 같은 값을 나눠 쓴다). 편집 중이 아니면 비운다.
+const currentSnapshot = computed(() => (isEditing.value ? snapshot() : ''));
+const isDirty = computed(() => isEditing.value && currentSnapshot.value !== baseline.value);
 watch(isDirty, (v) => emit('dirty-change', v));
 
 // 최신 기록을 다시 받은 뒤 당월 핸디가 바뀌었을 수 있어 조·시상·차월 핸디를 다시 계산한다.
@@ -288,7 +290,7 @@ watch(
 // 저장 실패 당시 입력. 그 뒤 입력이 바뀌면 실패 문구를 '지난 저장 실패' 보조 줄로 낮추고
 // 실시간 상태(범위 오류·변경 여부)와 주의(저장 시 스코어 삭제)를 다시 보인다.
 const errorSnapshot = ref('');
-const errorStale = computed(() => props.saveState === 'error' && snapshot() !== errorSnapshot.value);
+const errorStale = computed(() => props.saveState === 'error' && currentSnapshot.value !== errorSnapshot.value);
 
 // 다른 달로 옮기면 잠금 해제도 풀린다 — 사유는 그 달 하나에 대한 것이다.
 watch(() => props.yearMonth, () => { unlockReason.value = null; });
@@ -1304,9 +1306,11 @@ const editDeadlineLabel = computed(() => deadlineLabelOf(props.meetingDate));
 // 모임일이 지났는데 결과가 아직 없는 달의 상태 한 줄. 사전 응답을 참석 기록으로 읽지 않게 한다.
 const awaitingNote = computed(() => {
   if (!props.awaitingResults || isEditing.value) return '';
-  return editDeadlineLabel.value
+  if (!editDeadlineLabel.value) return '결과 입력 전';
+  // 기한이 지난 뒤에는 지난 날짜를 '까지'로 보이지 않는다. 그 뒤 입력은 관리자 잠금 해제(사유 기록)로만 된다.
+  return props.isEditable
     ? `결과 입력 전 · ${editDeadlineLabel.value}까지 Host 입력`
-    : '결과 입력 전';
+    : `결과 입력 전 · 입력 기한 ${editDeadlineLabel.value} 지남 · 관리자 잠금 해제로 입력`;
 });
 const editRuleNote = computed(() => {
   if (props.isFutureMonth || isEditing.value || !editDeadlineLabel.value) return '';
@@ -1957,7 +1961,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                         inputmode="numeric"
                         autocomplete="off"
                         :maxlength="4"
-                        placeholder="-"
+                        placeholder=""
                         :ariaLabel="`${row.member_name} 스코어`"
                         :ariaInvalid="isScoreInvalid(row.member_id) || undefined"
                         :ariaDescribedby="isScoreInvalid(row.member_id) ? 'monthly-score-hint' : undefined"

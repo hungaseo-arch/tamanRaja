@@ -494,6 +494,8 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
         title: '수정 사유 기록 실패',
         description: `결과는 저장 완료 · 모임 메모에 사유 직접 기록 필요: ${payload.unlockReason}`,
         variant: 'destructive',
+        // 8초 뒤 사라지면 사유를 옮겨 적을 곳이 없다. 직접 닫을 때까지 남긴다.
+        duration: 0,
       });
     }
     // 서버 규칙(참석 또는 스코어 있음 = 참석)대로 센다. 전체 회원 행 수를 적으면 참석자 수로 읽힌다.

@@ -544,7 +544,7 @@ describe('연간 순위 규칙 통일 (2027-01-02 결정)', () => {
 
 describe('월간 9차 P2 정리 (2027-01-02)', () => {
   it('저장 실패 뒤 입력을 고치면 실패 문구를 보조 줄로 낮추고 상태·주의 줄을 다시 보인다', () => {
-    expect(table).toContain('const errorStale = computed(() => props.saveState === \'error\' && snapshot() !== errorSnapshot.value);');
+    expect(table).toContain('const errorStale = computed(() => props.saveState === \'error\' && currentSnapshot.value !== errorSnapshot.value);');
     expect(table).toMatch(/now === 'error'\) \{\s*errorSnapshot\.value = snapshot\(\);/);
     expect(table).toContain('지난 저장 실패: {{ props.saveError');
     // 주의 줄(저장 시 스코어 삭제)은 실패 중에도 숨기지 않는다
@@ -832,5 +832,22 @@ describe('15차 P2 : 참석 버튼 터치·참고 안내 한 줄·저장 변경 
   });
   it('저장 확인 창에 회원별 스코어 변경(이전→새 값)을 적는다', () => {
     expect(table).toContain('const changed = changedScores(props.monthlyData, localScores);');
+  });
+});
+
+describe('16차 P2 : 결과 대기 기한 문구·입력 직렬화·빈칸 표시', () => {
+  it('기한이 지난 결과 대기 달은 지난 날짜를 까지로 보이지 않는다', () => {
+    expect(table).toContain('`결과 입력 전 · 입력 기한 ${editDeadlineLabel.value} 지남 · 관리자 잠금 해제로 입력`');
+  });
+  it('isDirty·errorStale 이 직렬화 한 번(currentSnapshot)을 나눠 쓴다', () => {
+    expect(table).toContain('const currentSnapshot = computed(');
+    expect(table).toContain('currentSnapshot.value !== baseline.value');
+    expect(table).toContain('currentSnapshot.value !== errorSnapshot.value');
+  });
+  it('스코어 빈칸에 부호와 같은 - 표시를 두지 않는다', () => {
+    expect(table).not.toContain('placeholder="-"');
+  });
+  it('수정 사유 기록 실패 토스트는 직접 닫을 때까지 남는다', () => {
+    expect(page).toMatch(/title: '수정 사유 기록 실패',[\s\S]{0,300}duration: 0,/);
   });
 });
