@@ -181,6 +181,8 @@ const manualGroups = reactive<Record<string, boolean>>({});
 const manualRanks = reactive<Record<string, boolean>>({});
 // 편집 진입 때 저장값이 자동 계산과 달라 직접 지정으로 되살린 칸 수. 안내 줄에 따로 적는다.
 const storedManualCount = ref(0);
+// 변경 없이 저장을 눌렀는지. 저장 줄 문장을 굵게 해 누른 반응을 눈으로도 보인다.
+const unlockNoChangeTried = ref(false);
 // 아직 치르지 않은 달에서 미응답 회원을 표 위쪽으로 올려 본다. 달을 바꾸면 이름순으로 돌아간다.
 const unansweredFirst = ref(false);
 
@@ -798,8 +800,6 @@ function blockNoteVisible(id: string): boolean {
 }
 
 const UNLOCK_NO_CHANGE_TEXT ='변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료';
-// 변경 없이 저장을 눌렀는지. 저장 줄 문장을 굵게 해 누른 반응을 눈으로도 보인다.
-const unlockNoChangeTried = ref(false);
 
 // 저장 단축키(Ctrl/⌘+S). 편집 중에만 브라우저 '페이지 저장' 창 대신 저장 버튼과 같은 handleSave 로 간다.
 // 확인 창 등 모달이 열려 있으면 그 창이 키보드를 맡는다. 한글 입력 상태에서도 잡히도록 key 대신 code 를 본다.
@@ -1142,27 +1142,6 @@ const barCondensed = computed(() => props.saveState === 'error' && !errorStale.v
 watch(() => props.saveState, (state) => {
   if (state !== 'error') barRecoveryOpen.value = false;
 });
-watch(
-  [
-    barTextEl,
-    () => props.saveState,
-    () => props.saveError,
-    () => props.saveRecovery,
-    errorStale,
-    barStacked,
-    barRecoveryOpen,
-    rankMoveNote,
-    () => saveBarNotice.value.brief,
-    () => missingHcNames.value.join('|'),
-    () => invalidScoreNames.value.join('|'),
-    duplicateRankText,
-    isDirty,
-    unlockReason,
-  ],
-  measureBarText,
-  { flush: 'post' },
-);
-useResizeObserver(barTextEl, measureBarText);
 // 아직 치르지 않은 달의 읽기 화면은 차월 핸디·스코어·Net·결과가 전부 '-' 라 열을 뺀다.
 const showResultCols = computed(() => !props.isFutureMonth || isEditing.value);
 
@@ -1483,6 +1462,29 @@ const stats = computed(() => {
 const { exportYearlyRecords } = useRecordExport();
 
 const exportYear = computed(() => props.selectedMonth.substring(0, 4));
+// 저장 줄 글 칸 재측정. 감시 대상(saveBarNotice → sortedMonthlyData 등)이 모두 선언된 뒤에 둔다.
+// 감시자는 만들 때 대상 값을 한 번 읽으므로, 앞에 두면 선언 전 접근(TDZ)으로 setup 이 멈춰 표 전체가 비었다(21차 배포 회귀).
+watch(
+  [
+    barTextEl,
+    () => props.saveState,
+    () => props.saveError,
+    () => props.saveRecovery,
+    errorStale,
+    barStacked,
+    barRecoveryOpen,
+    rankMoveNote,
+    () => saveBarNotice.value.brief,
+    () => missingHcNames.value.join('|'),
+    () => invalidScoreNames.value.join('|'),
+    duplicateRankText,
+    isDirty,
+    unlockReason,
+  ],
+  measureBarText,
+  { flush: 'post' },
+);
+useResizeObserver(barTextEl, measureBarText);
 </script>
 
 <template>
