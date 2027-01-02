@@ -1571,9 +1571,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     border-color: var(--delta-up);
     color: var(--delta-up);
   }
+  /* 표본 부족 : 테두리는 원색(비텍스트 3:1), 글자는 표 안 주의 글자 토큰(--warning-text, 모든 바탕 5.2:1 이상). */
   .pp-flag-low {
     border-color: var(--warning);
-    color: var(--warning);
+    color: var(--warning-text);
   }
   .pp-flag-dormant {
     border-color: var(--muted-foreground);
@@ -1585,7 +1586,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     color: var(--humanity);
   }
   .pp-flag-low-text {
-    color: var(--warning);
+    color: var(--warning-text);
     font-weight: 700;
   }
 

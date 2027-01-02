@@ -809,7 +809,7 @@ function handleExport(): void {
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ formatValue(row.next_hc) }}
                       <!-- 표 칸은 좁아 보이는 글자를 줄이고, 뒷말은 낭독으로 잇는다 (상세 창 배지와 같은 문장). -->
-                      <span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>
+                      <span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning-text">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>
                     </TableCell>
 
                     <TableCell class="text-center font-mono whitespace-nowrap">
@@ -871,7 +871,7 @@ function handleExport(): void {
             <DetailItem label="당월 핸디"><span class="font-mono">{{ formatValue(detailRow.app_hc) }}</span></DetailItem>
             <DetailItem label="차월 핸디">
               <span class="font-mono">{{ formatValue(detailRow.next_hc) }}</span>
-              <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ {{ NEXT_HC_MISMATCH }}</Badge>
+              <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning-text font-normal">※ {{ NEXT_HC_MISMATCH }}</Badge>
             </DetailItem>
             <DetailItem label="스코어">
               <span v-if="detailRow.attended && detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
