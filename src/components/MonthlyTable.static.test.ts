@@ -562,7 +562,7 @@ describe('월간 9차 P2 정리 (2027-01-02)', () => {
     expect(Object.values(SAVE_RECOVERY_TEXT).join(' ')).not.toMatch(/새로고침 후 다시 입력|다시 로그인 후 시도/);
     expect(SAVE_RECOVERY_TEXT.reload).toContain('입력값 그대로 유지');
     expect(table).toContain("v-if=\"props.saveState === 'error' && props.saveRecovery === 'reload'\"");
-    expect(table).toContain("@click=\"emit('reload-keep-input')\"");
+    expect(table).toContain("@click=\"!props.reloading && emit('reload-keep-input')\"");
     // 불러오는 동안 달 판정이 바뀌어도 입력을 비우지 않는다
     expect(table).toContain('if (before && props.reloading && isEditing.value && now[0] === before[0] && now[2]) return;');
     expect(page).toContain('@reload-keep-input="reloadKeepInput"');
@@ -588,7 +588,7 @@ describe('월간 9차 P2 정리 (2027-01-02)', () => {
     expect(table).toContain('<DetailItem label="시상">');
     expect(table).toContain('홀수면 2등조 1명 더');
     expect(table).toContain(':id="`monthly-response-${row.member_id}`"');
-    expect(table).toContain('기록 확정 전 · ${editDeadlineLabel.value}까지 수정 가능');
+    expect(table).toContain('기록 확정 전 · ${editDeadlineLabel.value}까지 Host·관리자 수정 가능(순위·시상 변동 가능)');
     expect(page).toContain('주소의 달 형식 오류');
     expect(page).toContain("c.name.replace(/\\s+/g, '') === courseKey");
   });
@@ -786,7 +786,7 @@ describe('14차 월간 정리', () => {
   it('모임일이 지났는데 결과가 없는 달은 결과 입력 전 한 줄과 사전 응답 표기로 가른다', () => {
     expect(page).toMatch(/const awaitingResults = computed\(\(\) =>\s*isAwaitingResults\(selectedMeeting\.value\?\.meeting_date, !isFutureMonth\.value, now\.value\)/);
     expect(page).toContain(':awaiting-results="awaitingResults"');
-    expect(table).toContain('`결과 입력 전 · ${editDeadlineLabel.value}까지 Host 입력`');
+    expect(table).toContain('`결과 입력 전 · ${editDeadlineLabel.value}까지 ${props.prevHostName ? `${props.prevHostName}(전월 Host)` : \'전월 Host\'} 입력`');
     expect(table).toContain('id="monthly-awaiting"');
     expect(table).toContain("isEditing ? '참석' : awaitingResults ? '사전 응답' : '참석 여부'");
     expect(table).toContain("awaitingResults ? '결과 입력 대기' : '응답 마감'");
@@ -859,5 +859,24 @@ describe('17차 월간 저장 안내', () => {
   it('저장 확인 창 이름 목록은 줄여 보인다', () => {
     expect(table).toContain('직접 지정한 조·시상 ${manualNames.length}명: ${namesBrief(manualNames)}');
     expect(table).toContain('참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${namesBrief(attendedNoScoreNames.value)} (참석으로 저장)');
+  });
+});
+
+describe('18차 월간 정리 (2027-01-02)', () => {
+  it('관리자 차월 핸디 저장값 불일치는 md 이상 표 칸과 sm 미만 요약 줄에도 보인다', () => {
+    expect(table).toContain('※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span>');
+    expect(table).toContain('※ 차월 저장값 불일치');
+    expect(table).not.toMatch(/next_hc_mismatch[^\n]*text-warning font-normal/);
+  });
+  it('결과 입력 안내는 전월 Host 이름 또는 내 차례를 밝힌다', () => {
+    expect(table).toContain('결과 입력 전 · 내 입력 차례(전월 Host) · ');
+    expect(table).toContain('prevHostName?: string');
+    expect(page).toContain(':prev-host-name="prevHostName"');
+    expect(page).toContain(':self-is-prev-host="selfIsPrevHost"');
+  });
+  it('불러오기 버튼은 aria-disabled 로 초점을 유지한다', () => {
+    expect(table).toContain(':aria-disabled="props.reloading || undefined"');
+    expect(page).toContain(':aria-disabled="reloading || undefined"');
+    expect(table).toContain('(그달까지 평균 스코어 순)');
   });
 });

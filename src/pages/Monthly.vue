@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import { getMonthlyData, getAvailableMonths, getAttendanceMonth, getDefaultMonth, canAnswerAttendance, firstSaturday, GOLF_COURSES, MEETINGS, MEETING_RESULTS, loadData, dataError, dataInitialized } from '@/data';
+import { getMonthlyData, getAvailableMonths, getAttendanceMonth, getDefaultMonth, canAnswerAttendance, firstSaturday, GOLF_COURSES, MEETINGS, MEETING_RESULTS, MEMBERS, loadData, dataError, dataInitialized } from '@/data';
 import { useAuth } from '@/composables/useAuth';
 import { useToast } from '@/composables/useToast';
 import { supabase } from '@/lib/supabase';
@@ -293,23 +293,32 @@ function openAttendance(): void {
 // 화면 노출 조건일 뿐 권한 경계가 아니다. 서버(save_meeting_results → app.can_manage_month)는
 // '관리자 또는 전월 Host' 만 재검증한다. 수정 기한(모임일+3일)은 서버에 없고 이 화면만 지킨다
 // (isEditableMonth, 저장 직전 deadlineBlock). 서버 기한 검증은 별도 마이그레이션 과제.
-const isManager = computed(() => {
-  if (!currentMember.value) return false;
-  if (isAdmin.value) return true;
+// 입력 담당(전월 Host). 결과 대기 안내에 이름을 적어 누구에게 연락할지 바로 보이게 한다.
+const prevHost = computed<{ id: string; name: string } | null>(() => {
   // 전월 Host 확인 (선택된 미래월 기준 전월 → 새 미래월 추가 시 자동 갱신)
   const prevMonthNum = parseInt(selectedMonth.value.slice(5), 10) - 1;
   const prevYM = prevMonthNum === 0
     ? `${parseInt(selectedMonth.value.slice(0, 4), 10) - 1}-12`
     : `${selectedMonth.value.slice(0, 4)}-${String(prevMonthNum).padStart(2, '0')}`;
   const prevMeeting = MEETINGS.find((m) => m.year_month === prevYM);
-  if (!prevMeeting) return false;
+  if (!prevMeeting) return null;
   const hostResult = MEETING_RESULTS.find(
     (r) => r.meeting_id === prevMeeting.id && r.result_rank === 'Host'
   );
-  if (!hostResult) return false;
-  // 동명이인이 있을 수 있으므로 이름이 아니라 id 로 비교한다.
-  return String(hostResult.member_id) === String(currentMember.value.id);
+  if (!hostResult) return null;
+  const id = String(hostResult.member_id);
+  return { id, name: MEMBERS.find((m) => String(m.id) === id)?.name ?? '' };
 });
+const isManager = computed(() => {
+  if (!currentMember.value) return false;
+  if (isAdmin.value) return true;
+  // 동명이인이 있을 수 있으므로 이름이 아니라 id 로 비교한다.
+  return prevHost.value !== null && prevHost.value.id === String(currentMember.value.id);
+});
+const prevHostName = computed(() => prevHost.value?.name ?? '');
+const selfIsPrevHost = computed(
+  () => !!currentMember.value && prevHost.value?.id === String(currentMember.value.id)
+);
 
 const effectiveMeetingDate = computed(
   () => selectedMeeting.value?.meeting_date ?? manualDate.value
@@ -539,7 +548,8 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
           size="xs"
           variant="outline"
           aria-describedby="monthly-reload-failed"
-          :disabled="reloading"
+          :aria-disabled="reloading || undefined"
+          class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           @click="retryReload"
         >
           {{ reloading ? '불러오는 중…' : '다시 불러오기' }}
@@ -552,6 +562,8 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
         :meeting-date-tentative="!selectedMeeting?.meeting_date"
         :course-name="effectiveCourseName"
         :is-manager="isManager"
+        :prev-host-name="prevHostName"
+        :self-is-prev-host="selfIsPrevHost"
         :can-unlock="canUnlock"
         :is-future-month="isFutureMonth"
         :awaiting-results="awaitingResults"

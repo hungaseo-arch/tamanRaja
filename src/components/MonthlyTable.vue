@@ -75,6 +75,10 @@ interface Props {
   awaitingResults?: boolean;
   isEditable?: boolean;
   isManager?: boolean;
+  /** 입력 담당(전월 Host) 이름. 결과 대기 안내에 적는다. 없으면 'Host'. */
+  prevHostName?: string;
+  /** 보는 회원이 입력 담당(전월 Host)인지 */
+  selfIsPrevHost?: boolean;
   /** 기한(모임일+3일)이 지난 달을 잠금 해제해 고칠 수 있는지 — 관리자 한정 (4-2). */
   canUnlock?: boolean;
   selectedMonth: string;
@@ -1310,7 +1314,9 @@ const awaitingNote = computed(() => {
   if (!editDeadlineLabel.value) return '결과 입력 전';
   // 기한이 지난 뒤에는 지난 날짜를 '까지'로 보이지 않는다. 그 뒤 입력은 관리자 잠금 해제(사유 기록)로만 된다.
   return props.isEditable
-    ? `결과 입력 전 · ${editDeadlineLabel.value}까지 Host 입력`
+    ? props.selfIsPrevHost
+      ? `결과 입력 전 · 내 입력 차례(전월 Host) · ${editDeadlineLabel.value}까지`
+      : `결과 입력 전 · ${editDeadlineLabel.value}까지 ${props.prevHostName ? `${props.prevHostName}(전월 Host)` : '전월 Host'} 입력`
     : `결과 입력 전 · 입력 기한 ${editDeadlineLabel.value} 지남 · 관리자 잠금 해제로 입력`;
 });
 const editRuleNote = computed(() => {
@@ -1319,7 +1325,7 @@ const editRuleNote = computed(() => {
   if (showUnlock.value) return `수정 기한(모임일+${EDIT_GRACE_DAYS}일) 지남 · 잠금 해제 후 사유 기록과 함께 수정`;
   if (props.isManager) return `수정 기한 ${editDeadlineLabel.value} 지남(모임일+${EDIT_GRACE_DAYS}일) · 수정은 관리자에게 요청`;
   // 일반 회원: 기한 안에는 Host·관리자가 스코어·시상을 고칠 수 있어 순위·시상이 바뀔 수 있다. 기한 뒤에는 적지 않는다.
-  if (props.isEditable) return `기록 확정 전 · ${editDeadlineLabel.value}까지 수정 가능`;
+  if (props.isEditable) return `기록 확정 전 · ${editDeadlineLabel.value}까지 Host·관리자 수정 가능(순위·시상 변동 가능)`;
   return '';
 });
 
@@ -1752,7 +1758,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <RankBadge v-if="isRankName(selfRow.result_rank)" :rank="selfRow.result_rank" />
           <span v-if="selfRow.next_hc !== null" class="whitespace-nowrap">차월 핸디 <span class="font-mono font-semibold">{{ selfRow.next_hc }}</span></span>
           <!-- 그달까지 연간 순위. 상세 창은 좁은 화면에만 열려 넓은 화면에서는 여기서만 본다. -->
-          <span v-if="selfRow.yearly_rank !== null" class="whitespace-nowrap">연간 <template v-if="isYearlyTied(selfRow)">공동 </template><span class="font-mono font-semibold">{{ selfRow.yearly_rank }}</span>위</span>
+          <span v-if="selfRow.yearly_rank !== null" class="whitespace-nowrap">연간 <template v-if="isYearlyTied(selfRow)">공동 </template><span class="font-mono font-semibold">{{ selfRow.yearly_rank }}</span>위<span class="text-[13px] text-muted-foreground"> (그달까지 평균 스코어 순)</span></span>
           <span v-else-if="isYearlyExcluded(selfRow)" class="whitespace-nowrap text-muted-foreground">연간 {{ YEARLY_EXCLUDED_TEXT }}</span>
         </template>
         <template v-else>
@@ -1890,6 +1896,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                       <span aria-hidden="true">당월 {{ row.app_hc ?? '산정 전' }}<template v-if="miniNextHc(row) !== null"><span class="max-[389px]:hidden"> · </span><br class="hidden max-[389px]:inline" />차월 {{ miniNextHc(row) }}</template></span>
                       <span class="sr-only">당월 핸디 {{ row.app_hc ?? '산정 전' }}<template v-if="miniNextHc(row) !== null">, 차월 핸디 {{ miniNextHc(row) }}</template></span>
                     </span>
+                    <span v-if="isAdmin && !isEditing && row.score !== null && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning-text">※ 차월 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>
                   </span>
                 </TableCell>
 
@@ -1943,7 +1950,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <TableCell class="text-center font-mono hidden sm:table-cell">
                   <!-- 읽기 셀: 스코어가 있으면 곧 참석(isPresent)이라 스코어·Net 칸은 스코어 유무만 본다. -->
                   <template v-if="isEditing && localNextHc[row.member_id] != null">{{ localNextHc[row.member_id] }}</template>
-                  <template v-else-if="!isEditing && row.score !== null">{{ row.next_hc }}</template>
+                  <template v-else-if="!isEditing && row.score !== null">{{ row.next_hc }}<span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning-text">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span></template>
                   <span v-else class="text-muted-foreground">-</span>
                 </TableCell>
 
@@ -2154,10 +2161,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <Button
           v-if="props.saveState === 'error' && props.saveRecovery === 'reload'"
           size="bar"
-          :class="BAR_TOUCH"
           variant="outline"
-          :disabled="props.reloading"
-          @click="emit('reload-keep-input')"
+          :aria-disabled="props.reloading || undefined"
+          :class="cn(BAR_TOUCH, SAVE_BLOCKED_CLASS)"
+          @click="!props.reloading && emit('reload-keep-input')"
         >{{ props.reloading ? '불러오는 중…' : '최신 기록 불러오기' }}</Button>
         <!-- 수정 기한 지남(관리자): 입력을 그대로 둔 채 사유만 적고 다시 저장한다. 취소 후 재입력을 시키지 않는다. -->
         <Button
@@ -2216,7 +2223,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <DetailItem label="차월 핸디">
           <span v-if="detailRow.score !== null && detailRow.next_hc !== null" class="font-mono">{{ detailRow.next_hc }}</span>
           <span v-else class="text-muted-foreground">-</span>
-          <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ 저장값 불일치(관리자 확인 필요)</Badge>
+          <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning-text font-normal">※ 저장값 불일치(관리자 확인 필요)</Badge>
         </DetailItem>
         <DetailItem label="스코어">
           <span v-if="detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
