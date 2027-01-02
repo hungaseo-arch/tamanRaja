@@ -1515,15 +1515,20 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <template v-else-if="isDirty">저장하지 않은 입력 있음</template>
           <template v-else>변경 없음</template>
         </p>
-        <!-- 참석으로 표시됐는데 스코어가 없는 회원. 저장은 막지 않는다(참석으로 저장). 응답만 하고 오지 않았다면
-             참석 칸을 끄라고 알린다. 주의라서 오류색이 아니라 warning 이다. -->
-        <p v-if="attendedNoScoreNames.length && props.saveState !== 'error'" class="m-0 text-warning">
-          참석·스코어 없음 {{ attendedNoScoreNames.length }}명({{ namesBrief(attendedNoScoreNames) }}) · 불참이면 참석 해제
-        </p>
-        <!-- 참석 칸 아래 '보관'은 편집 중에만 유효하다. 서버에 저장된 스코어가 이대로 저장하면 지워지는
-             회원 수를 여기 한 줄로 모은다. 확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다. -->
-        <p v-if="droppedScoreList.length && props.saveState !== 'error'" class="m-0 text-warning">
-          저장 시 스코어 삭제 {{ droppedScoreList.length }}명
+        <!-- 주의 한 줄. 좁은 화면에서 저장 줄이 3~4줄로 늘면 편집 표가 그만큼 줄어든다.
+             두 주의를 · 로 이어 한 줄(좁으면 자연 줄바꿈)로 둔다. 주의라서 오류색이 아니라 warning 이다.
+             - 참석·스코어 없음 : 저장은 막지 않는다(참석으로 저장). 오지 않았다면 참석 칸을 끄라고 알린다.
+             - 저장 시 스코어 삭제 : 서버에 저장된 스코어가 이대로 저장하면 지워지는 회원 수.
+               확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다. -->
+        <p
+          v-if="(attendedNoScoreNames.length || droppedScoreList.length) && props.saveState !== 'error'"
+          class="m-0 text-warning"
+        >
+          <template v-if="attendedNoScoreNames.length">
+            참석·스코어 없음 {{ attendedNoScoreNames.length }}명({{ namesBrief(attendedNoScoreNames) }}) · 불참이면 참석 해제
+          </template>
+          <template v-if="attendedNoScoreNames.length && droppedScoreList.length"> · </template>
+          <template v-if="droppedScoreList.length">저장 시 스코어 삭제 {{ droppedScoreList.length }}명</template>
         </p>
       </div>
       <Button

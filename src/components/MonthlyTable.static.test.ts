@@ -170,6 +170,8 @@ describe('월간 편집 흐름', () => {
     // 칸 아래는 짧게. 저장 시 삭제는 하단 저장 줄 한 줄로 옮긴다
     expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
     expect(table).toContain('저장 시 스코어 삭제 {{ droppedScoreList.length }}명');
+    // 저장 줄 주의는 한 줄(참석·스코어 없음 · 저장 시 스코어 삭제)로 모은다
+    expect(table.match(/class="m-0 text-warning"/g)?.length).toBe(1);
     // hover 전용 title 경고는 쓰지 않는다
     expect(table).not.toContain("'불참으로 바꾸면 스코어·조·시상 삭제'");
     // 달 전환·취소 때 보관값도 버린다
