@@ -1075,7 +1075,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <strong>확정값 변경</strong> : 2026-12-05 연말모임 확정 27년 기준 수정 · 이미 적용된 1월 월간 핸디는 자동 변경 안 됨
         </p>
         <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 변경 · 저장 후 서버 값으로 다시 표시</p>
-        <ul class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm">
+        <!-- 변경이 많으면 목록이 스크롤된다. 안에 초점 갈 곳이 없어 목록 자체를 초점 가능한 영역으로 둔다(키보드로 끝까지 확인). -->
+        <ul class="m-0 max-h-72 list-none overflow-y-auto p-0 text-sm" tabindex="0" aria-label="인간미 변경 목록">
           <li v-for="it in confirmItems" :key="it.id" class="space-y-0.5 border-b border-border py-2">
             <div class="flex items-baseline justify-between gap-3">
               <span class="font-bold">{{ it.name }}</span>
@@ -1114,7 +1115,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
 
     <!-- 상세 창은 산식 ①~⑨ 순서 그대로다. 단계마다 본문 산식 원문을 한 줄로 병기해 창 안에서 값과 산식을 대조한다.
          번호를 누르면 창을 닫고 2번 섹션의 같은 단계로 간다("읽던 곳으로"가 창을 같은 단계 위치로 다시 연다). -->
-    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정 근거 · 단계마다 산식 함께 표시 · 번호 누르면 산식 설명">
+    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정 근거 · 번호 누르면 산식 설명">
       <template v-if="selected">
         <HandicapDetailStep label="26년 기준 → 27년 기준" strong>
           <span>{{ selected.prev_std_hc ?? '—' }} → <span class="pp-std">{{ fmtFinal(selected) }}</span></span>
@@ -1317,12 +1318,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     color: var(--std-accent);
     font-weight: 700;
   }
-  .pp-up {
-    color: var(--delta-up);
-  }
-  .pp-down {
-    color: var(--delta-down);
-  }
+  /* 증감 부호색(.pp-up · .pp-down)은 정책 본문과 같은 뜻이라 handicap/policy.css 한 곳에 둔다. */
   /* 모바일 전용 캡션 : 숨은 증감 열을 27년 기준 칸에 합쳐 보여 준다. 640px 이상은 열이 보이므로 숨긴다. */
   .pp-sm-cap {
     display: block;

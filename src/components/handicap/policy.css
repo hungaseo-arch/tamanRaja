@@ -65,6 +65,15 @@
     font-family: inherit;
   }
 
+  /* 증감 부호색 : + 빨강(핸디 인상), − 파랑(핸디 인하). 정책 본문과 산정결과 표가 같이 쓴다. 부호 문자가 항상 함께 표시된다.
+     WHS 대조표 차이 열처럼 뜻이 다른 ±값에는 쓰지 않는다. */
+  .pp-up {
+    color: var(--delta-up);
+  }
+  .pp-down {
+    color: var(--delta-down);
+  }
+
   /* 한도 적용 같은 상태 배지. 색과 함께 문자 라벨을 항상 붙인다. */
   .policy-flag {
     display: inline-block;

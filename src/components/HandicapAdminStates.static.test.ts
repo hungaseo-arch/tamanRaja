@@ -273,8 +273,8 @@ describe('핸디 정책 re8 보강', () => {
   });
   it('모바일 보조 줄은 캡션 규격(13px·400·흐린 잉크)이다', () => {
     expect(policy).toMatch(/\.pw-only \{[^}]*font-size: 0\.8125rem;[^}]*font-weight: 400;[^}]*color: var\(--muted-foreground\);/);
-    // 부호 색(pp-up·pp-down)이 보조 줄 흐린 잉크를 덮도록 뒤에 선언한다.
-    expect(policy.indexOf('.pp-up {')).toBeGreaterThan(policy.indexOf('.pw-only {'));
+    // WHS 보조 줄 값은 부호색 없이 본문 잉크 600 (re11 P2).
+    expect(policy).toMatch(/\.pw-cap-val \{\s+color: var\(--foreground\);\s+font-weight: 600;/);
   });
   it('한도 적용자 목록은 "증감" 라벨·부호 색·적용 한도를 함께 보인다', () => {
     expect(policy).toMatch(/증감 <span class="font-mono" :class="signClass\(m\.before\)">/);
@@ -300,9 +300,9 @@ describe('핸디 정책 re8 보강', () => {
     expect(step).not.toContain('<span aria-hidden="true">{{ props.no }}</span>');
   });
   it('문구 : 확정 여부를 밝힌 접힌 제목, 퍼센트 한 형식, "병기" 대신 쉬운 말', () => {
-    expect(policy).toContain('산정상 3타 인상 2명 설명 (확정값은 인간미 반영)');
+    expect(policy).toContain('{{ RAISE_SUMMARY.names }} : 확정 26년 대비 {{ RAISE_SUMMARY.changes }}');
     expect(policy).not.toMatch(/위 60% /);
-    expect(table).toContain('단계마다 산식 함께 표시');
+    expect(table).toContain('subtitle="27년 기준핸디 산정 근거 · 번호 누르면 산식 설명"');
   });
 });
 
@@ -369,10 +369,9 @@ describe('핸디 정책 re10 P2·P3', () => {
     const caps = whs.match(/<small class="pw-only">[\s\S]*?<\/small>/g) ?? [];
     expect(caps).toHaveLength(4);
     for (const c of caps) {
-      expect(c).toMatch(/^<small class="pw-only"><span class="pw-cap-base">Index 차<\/span> <span class="pw-cap-val" :class="diffClass\(/);
+      expect(c).toMatch(/^<small class="pw-only"><span class="pw-cap-base">Index 차<\/span> <span class="pw-cap-val">/);
     }
-    expect(whs).not.toMatch(/<small class="pw-only" :class="diffClass/);
-    expect(policy).toMatch(/\.pw-cap-val \{\s+font-weight: 600;/);
+    expect(whs).not.toContain('diffClass');
   });
   it('이성남 안내 산정 줄은 "27로 산정"까지 완결', () => {
     expect(policy).toContain('<strong>+1.00</strong> 만 적용해 27로 산정 · 2회 기록만으로 6타 인상은 근거 부족');
@@ -393,5 +392,63 @@ describe('핸디 정책 re10 P2·P3', () => {
     expect(policy).toContain("meaning: 'Gross 최저타 → 핸디 인하(소폭)'");
     expect(policy).not.toContain('실력 입증');
     expect(policy).toContain('<li>기본 : 분모 12 (13명)</li>');
+  });
+});
+
+describe('핸디 정책 re11 P2·P3', () => {
+  const whs = policy.slice(policy.indexOf('id="sec-whs"'), policy.indexOf('id="sec-schedule"'));
+  const sec6 = policy.slice(policy.indexOf('id="sec-limits"'), policy.indexOf('id="sec-course"'));
+  it('WHS 차이 열은 증감 부호색(pp-up·pp-down)을 쓰지 않고 본문 잉크 + 부호만 둔다', () => {
+    expect(whs).not.toMatch(/pp-up|pp-down|diffClass|signClass/);
+    expect(policy).not.toContain('function diffClass');
+    expect(whs).toContain('증감 표의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시');
+    expect(whs).not.toContain('색은 부호 보조');
+  });
+  it('6번 사례 값은 확정 시점 인간미 상수와 WHS_ROWS 에서 계산하고, 본문에 숫자를 박지 않는다', () => {
+    expect(policy).toContain('const CONFIRMED_HUMANITY_2026_12_05: Record<string, number> = { 남정곤: -2, 정재욱: -4 };');
+    expect(policy).toMatch(/const final = w\.std2027 \+ humanity;/);
+    expect(policy).not.toContain('남정곤 16 (인간미');
+    expect(policy).not.toContain('정재욱 17 (인간미');
+    expect(sec6).toMatch(/<template v-for="\(c, i\) in RAISE_CASES"/);
+  });
+  it('확정 시점 인간미 상수는 p17 마이그레이션 27년 기준과 맞는다 (27년 제안 + 인간미)', () => {
+    const sql = readFileSync('supabase/migrations/20261206000200_p17_handicap_humanity_range5.sql', 'utf-8');
+    const rows: Record<string, number> = { 남정곤: 18, 정재욱: 21 };
+    const hum: Record<string, number> = { 남정곤: -2, 정재욱: -4 };
+    for (const name of Object.keys(rows)) {
+      expect(policy).toContain(`{ name: '${name}', index: `);
+      expect(policy).toMatch(new RegExp(`name: '${name}', index: [\\d.]+, std2026: \\d+, std2027: ${rows[name]} \\}`));
+      expect(sql).toContain(`('${name}', ${rows[name]! + hum[name]!})`);
+    }
+  });
+  it('6번 접힌 제목은 결론(확정 26년 대비) 먼저, 산정상 인상 설명은 괄호 보조', () => {
+    expect(sec6).toMatch(/<summary>\s*\{\{ RAISE_SUMMARY\.names \}\} : 확정 26년 대비 \{\{ RAISE_SUMMARY\.changes \}\}\s*<span class="text-muted-foreground">\(산정상 \{\{ RAISE_SUMMARY\.proposals \}\}타 인상 \{\{ RAISE_CASES\.length \}\}명 설명\)<\/span>/);
+    expect(policy).not.toContain('<summary>산정상 3타 인상 2명');
+    // 본문 첫 줄이 확정값
+    const body = sec6.slice(sec6.indexOf('</summary>'));
+    expect(body.indexOf('27년 기준(2026-12-05 확정 시점)')).toBeLessThan(body.indexOf('핸디 인상은 불이익이 아니라 혜택'));
+  });
+  it('휴면 포함 평균 절대차는 이름 붙은 상수 한 곳 (1.0타 고정)', () => {
+    expect(policy).toContain("const DORMANT_MEAN_ABS_DIFF_2026 = '1.0';");
+    expect(policy).toContain('평균 절대차 {{ DORMANT_MEAN_ABS_DIFF_2026 }}타');
+  });
+  it('참고 표 상자 10곳 모두 넘칠 때만 키보드 초점 영역이 된다', () => {
+    const tpl = policy.slice(policy.indexOf('<template>'), policy.indexOf('<style scoped>'));
+    const wraps = tpl.match(/<div [^>]*class="policy-table-wrap[^"]*"/g) ?? [];
+    expect(wraps.length).toBeGreaterThanOrEqual(10);
+    for (const w of wraps) expect(w).toContain('v-scroll-region');
+    expect(policy).toMatch(/function syncScrollRegion[\s\S]*?overflowX === 'auto' && el\.scrollWidth > el\.clientWidth[\s\S]*?setAttribute\('tabindex', '0'\)[\s\S]*?setAttribute\('role', 'region'\)[\s\S]*?removeAttribute\('tabindex'\)/);
+  });
+  it('인간미 저장 확인 창의 스크롤 목록은 키보드 초점과 이름을 가진다', () => {
+    const dlg = table.slice(table.indexOf('label="인간미 저장 확인"'), table.indexOf('label="인간미 변경 취소 확인"'));
+    expect(dlg).toMatch(/<ul class="[^"]*overflow-y-auto[^"]*" tabindex="0" aria-label="인간미 변경 목록">/);
+  });
+  it('증감 부호색은 policy.css 한 곳에서 정의한다', () => {
+    expect(policyCss).toMatch(/\.pp-up \{\s+color: var\(--delta-up\);\s+\}\s+\.pp-down \{\s+color: var\(--delta-down\);/);
+    expect(policy).not.toMatch(/^\s+\.pp-(up|down) \{/m);
+    expect(table).not.toMatch(/^\s+\.pp-(up|down) \{/m);
+  });
+  it('머리글 부제에 적용 시점을 함께 적는다', () => {
+    expect(policy).toContain('연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>');
   });
 });

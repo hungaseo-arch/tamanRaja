@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, type Directive } from 'vue';
 import { setPageTitle } from '@/lib/title';
 import { supabase } from '@/lib/supabase';
 import { describeError, errorCause } from '@/lib/errors';
@@ -248,10 +248,8 @@ function fmtDiff(d: number): string {
   if (d === 0) return '0.0';
   return (d > 0 ? '+' : '\u2212') + Math.abs(d).toFixed(1);
 }
-/** 차이 부호별 글자색 (+ 붉은색, − 파란색). 부호 문자가 항상 함께 표시된다. */
-function diffClass(d: number): string {
-  return d > 0 ? 'pp-up' : d < 0 ? 'pp-down' : '';
-}
+// 차이 열은 의미색을 쓰지 않는다. 증감 열의 빨강(+)은 "핸디 인상 = 받는 타수 증가(유리)"인데
+// 이 표의 +는 "기준핸디가 Index 보다 낮음 = 받는 타수 적음(불리)"이라 같은 색이 반대 뜻이 된다. 본문 잉크 + 부호만 둔다.
 /** 열 평균 (소수 첫째 자리 반올림). 차이 평균은 부호를 유지한 평균이다. */
 function mean(values: number[]): number {
   return Math.round((values.reduce((a, v) => a + v, 0) / values.length) * 10) / 10;
@@ -267,6 +265,68 @@ function meanAbsDiff(key: 'std2026' | 'std2027'): string {
   const sum = WHS_ROWS.reduce((acc, r) => acc + Math.abs(whsDiff(r.index, r[key])), 0);
   return (sum / WHS_ROWS.length).toFixed(1);
 }
+// 휴면 3명 포함 26년 기준 평균 절대차. 휴면 회원 Index 는 활동회원 표(WHS_ROWS)에 싣지 않아 계산 대신 정적 근거값으로 둔다.
+// 값이 바뀌면 HandicapAdminStates.static.test.ts 의 고정 시험도 함께 고친다.
+const DORMANT_MEAN_ABS_DIFF_2026 = '1.0';
+
+// 6번 섹션 사례 : 2026-12-05 확정 시점 인간미. 출처는 마이그레이션 p17(20261206000200) 검증 블록.
+// 26년 기준·27년 제안은 WHS_ROWS 한 곳에서 읽고, 27년 기준(확정)과 26년 대비는 여기서 계산한다.
+// 이후 관리자가 결과 표에서 인간미를 고쳐도 이 문장은 "확정 시점 값"으로 남고, 현재값은 1번 표가 맡는다.
+const CONFIRMED_HUMANITY_2026_12_05: Record<string, number> = { 남정곤: -2, 정재욱: -4 };
+const RAISE_CASES = Object.entries(CONFIRMED_HUMANITY_2026_12_05).map(([name, humanity]) => {
+  const w = WHS_ROWS.find((r) => r.name === name);
+  if (!w) throw new Error(`WHS_ROWS 에 ${name} 없음`);
+  const final = w.std2027 + humanity;
+  return { name, std2026: w.std2026, proposal: w.std2027, humanity, final, change: final - w.std2026 };
+});
+/** 6번 접힌 제목 : "남정곤 · 정재욱 : 확정 26년 대비 +1 · −1 (산정 +3 · 인간미 반영)". 산정 증감이 같으면 한 번만 적는다. */
+const RAISE_SUMMARY = (() => {
+  const proposals = [...new Set(RAISE_CASES.map((c) => fmtSignedInt(c.proposal - c.std2026)))];
+  return {
+    names: RAISE_CASES.map((c) => c.name).join(' · '),
+    changes: RAISE_CASES.map((c) => fmtSignedInt(c.change)).join(' · '),
+    proposals: proposals.join(' · '),
+  };
+})();
+/** 정수 부호 표기 (+1, −1, 0). */
+function fmtSignedInt(v: number): string {
+  return v > 0 ? `+${v}` : v < 0 ? `\u2212${Math.abs(v)}` : '0';
+}
+
+// 좁은 화면(640px 미만)의 참고 표 상자는 가로 스크롤된다. Safari 는 스크롤 상자에 초점을 주지 않아
+// 키보드로 넘친 열을 볼 수 없으므로, 실제로 넘칠 때만 tabindex·region·표 제목 이름을 붙인다.
+// 넓은 화면이나 표가 다 들어가는 상자에는 붙이지 않아 탭 순서가 늘지 않는다. 접힌 섹션을 열면 크기가 바뀌어 다시 판정한다.
+const scrollRegionObservers = new WeakMap<HTMLElement, ResizeObserver>();
+function syncScrollRegion(el: HTMLElement): void {
+  const overflowing = getComputedStyle(el).overflowX === 'auto' && el.scrollWidth > el.clientWidth + 1;
+  if (overflowing) {
+    const caption = el.querySelector('caption')?.textContent?.trim();
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', `${caption || '참고 표'} (가로 스크롤)`);
+  } else {
+    el.removeAttribute('tabindex');
+    el.removeAttribute('role');
+    el.removeAttribute('aria-label');
+  }
+}
+const vScrollRegion: Directive<HTMLElement> = {
+  mounted(el) {
+    syncScrollRegion(el);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncScrollRegion(el));
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    scrollRegionObservers.set(el, ro);
+  },
+  updated(el) {
+    syncScrollRegion(el);
+  },
+  beforeUnmount(el) {
+    scrollRegionObservers.get(el)?.disconnect();
+    scrollRegionObservers.delete(el);
+  },
+};
 
 // 구장별 Course Rating · Slope (참고). 2027년 산정에는 미사용.
 interface CourseRating {
@@ -423,7 +483,7 @@ function goBack(): void {
     <div class="container mx-auto px-4 max-w-5xl py-2 space-y-3">
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
-        <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디</p>
+        <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>
       </header>
 
       <!-- 목차 : 9개 섹션이 접혀 있어 어디에 무엇이 있는지 한 번에 보이지 않는다. 접어 두고 필요할 때 연다. -->
@@ -463,7 +523,7 @@ function goBack(): void {
 
       <PolicySection id="sec-weights" no="3" title="구간 가중">
         <p class="policy-lead">최근 라운드일수록 가중을 높이고, 오래된 라운드일수록 가중을 낮춤</p>
-        <div class="policy-table-wrap">
+        <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">구간별 기간과 가중</caption>
             <colgroup><col style="width:10%" /><col style="width:28%" /><col style="width:22%" /><col style="width:40%" /></colgroup>
@@ -493,7 +553,7 @@ function goBack(): void {
       </PolicySection>
 
       <PolicySection id="sec-awards" no="4" title="시상 가중치">
-        <div class="policy-table-wrap">
+        <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">시상별 계수와 의미</caption>
             <colgroup><col style="width:34%" /><col style="width:33%" /><col style="width:33%" /></colgroup>
@@ -525,7 +585,7 @@ function goBack(): void {
 
         <details class="policy-details mt-3">
           <summary>예시 : 박영진 (시상 8건, 원점수 −1.125)</summary>
-          <div class="policy-table-wrap mt-2">
+          <div v-scroll-region class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
               <caption class="sr-only">박영진 시상 원점수 계산 예시</caption>
               <!-- 좁은 화면은 4열 : 계수는 시상 아래 캡션으로, 구간·가중은 한 칸으로 합친다. -->
@@ -572,7 +632,7 @@ function goBack(): void {
             라운드 수와 무관해지나(박영진 −0.118) 값이 작아 핸디 영향 미미. 여기에 6을 곱해 타수 크기로
             환원(−0.71). 상수 6은 ±1.0타 한도에 과도하게 몰리지 않도록 조정한 값이며 기간을 뜻하지 않음
           </p>
-          <div class="policy-table-wrap mt-2">
+          <div v-scroll-region class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
               <caption class="sr-only">시상보정 상수별 한도 초과 인원과 판단</caption>
               <thead>
@@ -608,7 +668,7 @@ function goBack(): void {
           <strong>변동폭의 반영률</strong> 방식 적용. 참석이 적으면 표본 부족으로 평균값을 그대로
           신뢰하기 어려움
         </p>
-        <div class="policy-table-wrap">
+        <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all">
             <caption class="sr-only">연간 참석률별 반영률</caption>
             <colgroup><col style="width:50%" /><col style="width:50%" /></colgroup>
@@ -642,7 +702,7 @@ function goBack(): void {
       </PolicySection>
 
       <PolicySection id="sec-limits" no="6" title="증감 한도">
-        <div class="policy-table-wrap">
+        <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-fixed pp-center-all pp-limits">
             <caption class="sr-only">증감 한도</caption>
             <colgroup><col style="width:33%" /><col style="width:33%" /><col style="width:34%" /></colgroup>
@@ -675,13 +735,24 @@ function goBack(): void {
           </li>
         </ul>
 
+        <!-- 접힌 제목이 결론을 먼저 말한다 : 산정 +3 이 아니라 확정(인간미 반영) 26년 대비 값. 값은 RAISE_CASES 에서 계산. -->
         <details class="policy-details mt-3">
-          <summary>산정상 3타 인상 2명 설명 (확정값은 인간미 반영) : 남정곤 · 정재욱</summary>
+          <summary>
+            {{ RAISE_SUMMARY.names }} : 확정 26년 대비 {{ RAISE_SUMMARY.changes }}
+            <span class="text-muted-foreground">(산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명)</span>
+          </summary>
+          <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
+          <p class="policy-note">
+            <strong>27년 기준(2026-12-05 확정 시점)</strong> :
+            <template v-for="(c, i) in RAISE_CASES" :key="c.name">{{ i > 0 ? ' · ' : '' }}{{ c.name }} <span class="font-mono">{{ c.final }}</span>
+              (인간미 <span class="font-mono">{{ fmtSignedInt(c.humanity) }}</span>, 26년 대비 <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span>)</template>
+            · 이후 수정분 포함 현재값은 1번 산정결과 표 기준
+          </p>
           <p class="policy-note">
             <strong>핸디 인상은 불이익이 아니라 혜택</strong> : 핸디가 커질수록 받는 타수 증가
           </p>
           <p class="policy-note">두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태</p>
-          <div class="policy-table-wrap mt-2">
+          <div v-scroll-region class="policy-table-wrap mt-2">
             <table class="policy-table pp-whs">
               <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
               <thead>
@@ -709,10 +780,8 @@ function goBack(): void {
               시상보정 +0.50 · +0.49 도 인상 방향으로 작용
             </li>
           </ul>
-          <!-- 인간미 값 출처 : 마이그레이션 p17(20261206000200) 검증 블록. 남정곤 18 → 16, 정재욱 21 → 17. -->
           <p class="policy-note">
-            위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 <strong>27년 기준</strong> : 남정곤 16 (인간미 −2, 26년 대비 +1)
-            · 정재욱 17 (인간미 −4, 26년 대비 −1) · 이후 수정분 포함 현재값은 1번 산정결과 표 기준
+            위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
           </p>
         </details>
       </PolicySection>
@@ -725,7 +794,7 @@ function goBack(): void {
         <pre class="policy-formula">난이도지수 = 해당 골프장 평균 Net − 전체 평균 Net
 가중적용치 = 난이도지수 × (모임 수 ÷ 4, 최대 1.0)   ※ 표본 적은 골프장은 영향 축소</pre>
         <p class="policy-note">산출 창 : 2025-07 ~ 2026-12</p>
-        <div class="policy-table-wrap mt-2">
+        <div v-scroll-region class="policy-table-wrap mt-2">
           <table class="policy-table pp-fixed pp-center-all pp-course">
             <caption class="sr-only">골프장별 코스 난이도 지수</caption>
             <thead>
@@ -785,7 +854,7 @@ function goBack(): void {
           </p>
           <template v-if="!courseRatingsLoading && !courseRatingsError">
             <p v-if="courseRatings.length === 0" class="policy-note">등록된 Course Rating 없음 · 2028년 WHS 전환 전 수집 예정</p>
-            <div v-else class="policy-table-wrap">
+            <div v-else v-scroll-region class="policy-table-wrap">
               <table ref="courseTableEl" tabindex="-1" class="policy-table pp-fixed pp-center-all pp-rating">
                 <caption class="sr-only">골프장별 Course Rating · Slope</caption>
                 <thead>
@@ -823,7 +892,7 @@ function goBack(): void {
 
       <PolicySection id="sec-whs" no="8" title="참고: WHS Handicap Index 대조">
         <p class="policy-lead">외부 표준(WHS) 산출 결과와 기준핸디 비교 자료</p>
-        <div class="policy-table-wrap">
+        <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-whs">
             <caption class="sr-only">WHS Handicap Index 와 기준핸디 대조</caption>
             <thead>
@@ -842,14 +911,14 @@ function goBack(): void {
                 <td class="num">{{ w.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ w.std2026 }}
-                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</span></small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</span></small>
                 </td>
                 <td class="num">
                   {{ w.std2027 }}
-                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</span></small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</span></small>
                 </td>
-                <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2026))">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</td>
-                <td class="num pw-hide" :class="diffClass(whsDiff(w.index, w.std2027))">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</td>
+                <td class="num pw-hide">{{ fmtDiff(whsDiff(w.index, w.std2026)) }}</td>
+                <td class="num pw-hide">{{ fmtDiff(whsDiff(w.index, w.std2027)) }}</td>
               </tr>
             </tbody>
             <tfoot>
@@ -858,14 +927,14 @@ function goBack(): void {
                 <td class="num">{{ WHS_AVG.index.toFixed(1) }}</td>
                 <td class="num">
                   {{ WHS_AVG.std2026.toFixed(1) }}
-                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</span></small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val">{{ fmtDiff(WHS_AVG.diff2026) }}</span></small>
                 </td>
                 <td class="num">
                   {{ WHS_AVG.std2027.toFixed(1) }}
-                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</span></small>
+                  <small class="pw-only"><span class="pw-cap-base">Index 차</span> <span class="pw-cap-val">{{ fmtDiff(WHS_AVG.diff2027) }}</span></small>
                 </td>
-                <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2026)">{{ fmtDiff(WHS_AVG.diff2026) }}</td>
-                <td class="num pw-hide" :class="diffClass(WHS_AVG.diff2027)">{{ fmtDiff(WHS_AVG.diff2027) }}</td>
+                <td class="num pw-hide">{{ fmtDiff(WHS_AVG.diff2026) }}</td>
+                <td class="num pw-hide">{{ fmtDiff(WHS_AVG.diff2027) }}</td>
               </tr>
             </tfoot>
           </table>
@@ -874,14 +943,14 @@ function goBack(): void {
           <li><strong>산출</strong> : 최근 20라운드 Score Differential(라운드별 핸디 환산 점수) 중 최저 8개 평균 (2026-12 모임까지)</li>
           <li>
             <strong>차이</strong> : Handicap Index − 기준핸디 · + 는 기준핸디가 Index 보다 낮게 잡힌 것(받는 타수 적음),
-            − 는 높게 잡힌 것 · 색은 부호 보조
+            − 는 높게 잡힌 것 · 증감 표의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시
           </li>
           <li><strong>20라운드 미만</strong> : WHS 규칙 5.2a 표 적용 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0)</li>
           <li>
             <strong>평균 절대차</strong> : 26년 기준 {{ meanAbsDiff('std2026') }}타, 27년 제안 {{ meanAbsDiff('std2027') }}타
             (활동회원 {{ WHS_ROWS.length }}명 기준 · 27년 제안은 인간미 반영 전 산정값)
           </li>
-          <li>휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }}) 포함 시 26년 기준 평균 절대차 1.0타</li>
+          <li>휴면 {{ DORMANT_NAMES.length }}명({{ DORMANT_NAMES.join(' · ') }}) 포함 시 26년 기준 평균 절대차 {{ DORMANT_MEAN_ABS_DIFF_2026 }}타</li>
         </ul>
       </PolicySection>
 
@@ -988,18 +1057,20 @@ function goBack(): void {
     padding-left: 0.625rem;
   }
 
-  /* 좁은 화면에서 폭을 넘는 참고 표는 잘리지 않고 가로로 밀리게 한다 (화면 전용). */
+  /* 좁은 화면에서 폭을 넘는 참고 표는 잘리지 않고 가로로 밀리게 한다 (화면 전용).
+     실제로 넘칠 때만 v-scroll-region 이 tabindex·role·이름을 붙여 키보드로 밀 수 있게 한다(초점 링은 전역 :focus-visible). */
   @media (max-width: 639px) {
     .policy-table-wrap {
       overflow-x: auto;
     }
   }
+
   .policy-table.pp-whs th,
   .policy-table.pp-whs td {
     padding-left: 0.4rem;
     padding-right: 0.4rem;
   }
-  /* 합계·평균 줄 바탕은 머리글과 같은 --muted. 차이 값의 빨강(4.72:1)·파랑(4.56:1)이 AA 를 넘는다. */
+  /* 합계·평균 줄 바탕은 머리글과 같은 --muted. 차이 값은 본문 잉크라 대비 걱정 없음. */
   .policy-table.pp-whs tfoot th,
   .policy-table.pp-whs tfoot td {
     background: var(--muted);
@@ -1011,7 +1082,7 @@ function goBack(): void {
   }
   /* 375px 표 보정. 가로 스크롤 대신 넘치는 열은 숨기고 값은 캡션으로 합친다. */
   /* 좁은 화면 보조 줄은 캡션 규격(13px·400·흐린 잉크)으로 본 값보다 한 단계 낮춘다. 결과 표 .pp-sm-cap 과 같은 크기·색.
-     부호 값(pp-up·pp-down)은 아래에서 색을 덮어써 빨강·파랑을 유지한다. */
+     WHS 차이 값은 증감과 뜻이 달라 부호색을 쓰지 않고 본문 잉크 600 으로만 올린다. */
   .pw-only {
     display: block;
     margin-top: 0.125rem;
@@ -1022,12 +1093,13 @@ function goBack(): void {
     color: var(--muted-foreground);
   }
   /* WHS 표 보조 줄 : 숨은 차이 열의 비교 기준(Index − 기준핸디)을 값 앞에 붙인다. 결과 표 .pp-sm-cap 과 같은 구조로
-     기준은 흐린 400, 값은 부호색 600. 각자 한 덩어리로 줄바꿈한다. 기준 없는 ±값은 핸디 증감으로 읽힌다. */
+     기준은 흐린 400, 값은 본문 잉크 600. 각자 한 덩어리로 줄바꿈한다. 기준 없는 ±값은 핸디 증감으로 읽힌다. */
   .pw-cap-base,
   .pw-cap-val {
     white-space: nowrap;
   }
   .pw-cap-val {
+    color: var(--foreground);
     font-weight: 600;
   }
   .pw-only-cell {
@@ -1127,14 +1199,6 @@ function goBack(): void {
     .pp-rating .pr-slope { width: 9%; }
     .pp-rating .pr-var { width: 16%; }
     .pp-rating .pr-note { width: 28%; }
-  }
-
-  /* 부호 글자색 : + 빨강(인상), − 파랑(인하). 부호 문자가 항상 함께 표시된다. */
-  .pp-up {
-    color: var(--delta-up);
-  }
-  .pp-down {
-    color: var(--delta-down);
   }
 
   .policy-list {
