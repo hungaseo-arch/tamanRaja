@@ -95,6 +95,8 @@ function step(delta: -1 | 1): void {
   const next = allRounds.value[selectedIndex.value + delta];
   if (!next) return;
   selectedYm.value = next.ym;
+  // Tab 으로 그래프에 돌아오면 옛 막대가 아니라 지금 고른 막대에 멈추게 한다.
+  focusYm.value = next.ym;
   // 옆으로 밀리는 그래프면 고른 막대가 보이게 끌어온다.
   // 움직임 줄이기 설정이면 바로 이동한다 (behavior 가 CSS scroll-behavior 보다 우선한다).
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

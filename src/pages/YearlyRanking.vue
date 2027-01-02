@@ -240,7 +240,8 @@ function formatNet(v: number): string {
 }
 function netColorClass(v: number): string {
   if (!Number.isFinite(v)) return 'text-muted-foreground';
-  return v >= 0 ? 'text-net-plus' : 'text-net-minus';
+  // DESIGN.md 열 색 약속 : `+` 는 파랑·굵게 (나의 기록 표와 같음).
+  return v >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus';
 }
 
 // 순위는 표 정렬과 분리돼 있다. 어느 열로 정렬해도 순위는 그대로고,
@@ -694,6 +695,7 @@ watch(rankable, (ok) => {
             <li v-if="myRow" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
+            <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
           </ul>
         </div>
@@ -892,7 +894,7 @@ watch(rankable, (ok) => {
                       <!-- 본인 줄 : 바탕색 말고도 글자로 알린다 -->
                       <span
                         v-if="isSelf(entry.row)"
-                        class="ml-1.5 inline-flex items-center rounded-sm border border-primary px-1 text-[13px] font-bold leading-5 text-primary"
+                        class="ml-1.5 inline-flex items-center rounded-sm border border-primary-strong px-1 text-[13px] font-bold leading-5 text-primary-strong"
                       >나</span>
                       <!-- 모바일은 참석 열이 숨는다. 순위 제외의 유일한 기준이라 이름 아래에 남긴다. -->
                       <span class="block sm:hidden text-[13px] font-normal leading-tight text-muted-foreground">

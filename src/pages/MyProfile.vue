@@ -296,8 +296,10 @@ const derived = computed(() => {
   // 서버 집계를 받을 해인데 아직 도착 전이면 숫자를 비워 둔다. 로컬 평균을 먼저
   // 보이면 도착 뒤 반올림·집계 차이로 카드 숫자가 한 번 바뀐다.
   const year = historyYear.value;
+  // 지난 해(조회 창 밖)는 본인 기록이 도착하기 전이면 같은 이유로 비워 둔다.
   const avgPending =
-    !!year && isRankingBasisAvailable(year) && !hasYearlySummary(year) && !getYearlySummaryError(year);
+    !!year && isRankingBasisAvailable(year) && !hasYearlySummary(year) && !getYearlySummaryError(year) ||
+    archiveLoading.value;
   const server = myServerRow.value;
   const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
   const serverScore = server?.avg_score ?? null;
@@ -390,6 +392,18 @@ const showRankError = computed(
   () => myRank.value.kind === 'error' || (rankRetrying.value && myRank.value.kind === 'loading')
 );
 
+// 지난 해 기록이 도착 전이거나 실패하면 빈 배열로 센 "0회"가 실제 기록처럼 보인다.
+// 그동안 수상 횟수 카드는 숫자 대신 골격(받는 중)이나 `-`(실패)를 둔다.
+const awardCards = computed(() => [
+  { label: 'Winner', count: derived.value.winnerCount, cls: RANK_STYLE.Winner.text },
+  { label: 'Medalist', count: derived.value.medalistCount, cls: RANK_STYLE.Medalist.text },
+  { label: 'Host', count: derived.value.hostCount, cls: RANK_STYLE.Host.text },
+]);
+
+// 순위 "불러오는 중" 문장은 늘 있는 상태 영역에서 바꾼다. 영역이 문장과 함께
+// 생기면 낭독기가 첫 안내를 놓칠 수 있다. 다시 받는 중은 오류 묶음 안 영역이 맡는다.
+const rankLoadingShown = computed(() => myRank.value.kind === 'loading' && !showRankError.value);
+
 // 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이다.
 const currentHandicap = computed(() => {
   const memberId = currentMember.value?.id;
@@ -429,8 +443,17 @@ function attendLabel(row: HistoryRow): string {
 // 엑셀에서 정렬·필터를 걸면 합계 행이 섞여 들어가 계산을 망친다.
 const { exportMyRecords } = useRecordExport();
 
+// 지난 해 기록을 받는 중·실패·기록 없음이면 12개월 빈 줄 파일이 내려간다. 연간 랭킹과
+// 같이 버튼을 막고 이유를 낭독용으로 잇는다 (본문 표 상자가 같은 사실을 이미 보인다).
+const csvBlockedReason = computed(() => {
+  if (archiveLoading.value) return '지난 해 기록 받는 중 · 받은 뒤 CSV 가능';
+  if (archiveError.value) return '지난 해 기록 불러오기 실패 · CSV 불가';
+  if (!hasRecord.value) return '내려받을 기록 없음 · CSV 불가';
+  return '';
+});
+
 function handleExport(): void {
-  if (!currentMember.value) return;
+  if (!currentMember.value || csvBlockedReason.value) return;
   exportMyRecords(
     currentMember.value.name,
     historyYear.value,
@@ -479,11 +502,14 @@ function handleExport(): void {
             class="shrink-0 gap-1"
             :title="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             :aria-label="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
+            :aria-describedby="csvBlockedReason ? 'profile-csv-reason' : undefined"
+            :disabled="!!csvBlockedReason"
             @click="handleExport"
           >
             <Download class="w-3.5 h-3.5" aria-hidden="true" />
             <span class="hidden sm:inline">CSV</span>
           </Button>
+          <span v-if="csvBlockedReason" id="profile-csv-reason" class="sr-only">{{ csvBlockedReason }}</span>
         </div>
 
         <!-- 그해 요약 : 순위 한 줄 → 성적 카드. 카드가 어느 해 것인지 머리에 적는다. -->
@@ -538,15 +564,20 @@ function handleExport(): void {
                     다시 시도
                   </Button>
                 </div>
-                <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
-                <template v-else>
+                <!-- 불러오는 중은 이 묶음 아래 상시 상태 영역이 맡는다. -->
+                <template v-else-if="myRank.kind !== 'loading'">
+                  <!-- 지난 해 기록이 도착 전·실패면 참석 횟수를 0회로 단정하지 않는다.
+                       다시 시도는 아래 표 상자에 있다. -->
                   <p class="m-0 text-base text-foreground">
                     <strong class="font-semibold">순위 미산정</strong>
                     <span class="text-muted-foreground"> · </span>
-                    <span class="text-sm">참석 <span class="font-mono font-semibold">{{ derived.attendedCount }}</span>회</span>
+                    <span v-if="archiveLoading" class="text-sm text-muted-foreground">참석 횟수 받는 중</span>
+                    <span v-else-if="archiveError" class="text-sm text-muted-foreground">참석 횟수 불러오기 실패 · 아래 표에서 다시 시도</span>
+                    <span v-else class="text-sm">참석 <span class="font-mono font-semibold">{{ derived.attendedCount }}</span>회</span>
                   </p>
                   <p class="m-0 text-[13px] text-muted-foreground">순위 계산은 최근 2년({{ recordsFromYear() }}년~) 경기 기록으로만</p>
                 </template>
+                <p role="status" :class="rankLoadingShown ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankLoadingShown ? '순위 불러오는 중' : '' }}</p>
               </div>
               <RouterLink
                 v-if="myRank.kind === 'ranked' || myRank.kind === 'none'"
@@ -601,22 +632,15 @@ function handleExport(): void {
               </CardContent>
             </Card>
             <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
-            <Card>
+            <Card v-for="award in awardCards" :key="award.label">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-                <p class="text-sm text-muted-foreground mb-1">Winner</p>
-                <p :class="cn('text-xl font-bold', derived.winnerCount ? RANK_STYLE.Winner.text : 'text-muted-foreground font-medium')">{{ derived.winnerCount }}회</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-                <p class="text-sm text-muted-foreground mb-1">Medalist</p>
-                <p :class="cn('text-xl font-bold', derived.medalistCount ? RANK_STYLE.Medalist.text : 'text-muted-foreground font-medium')">{{ derived.medalistCount }}회</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
-                <p class="text-sm text-muted-foreground mb-1">Host</p>
-                <p :class="cn('text-xl font-bold', derived.hostCount ? RANK_STYLE.Host.text : 'text-muted-foreground font-medium')">{{ derived.hostCount }}회</p>
+                <p class="text-sm text-muted-foreground mb-1">{{ award.label }}</p>
+                <p v-if="archiveLoading" class="text-xl font-bold">
+                  <span class="inline-block h-7 w-10 rounded bg-muted animate-pulse motion-reduce:animate-none align-middle" aria-hidden="true" />
+                  <span class="sr-only">불러오는 중</span>
+                </p>
+                <p v-else-if="archiveError" class="text-xl font-bold"><span class="text-muted-foreground text-base">-</span></p>
+                <p v-else :class="cn('text-xl font-bold', award.count ? award.cls : 'text-muted-foreground font-medium')">{{ award.count }}회</p>
               </CardContent>
             </Card>
           </div>

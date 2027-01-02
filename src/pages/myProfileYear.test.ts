@@ -286,3 +286,47 @@ describe('마감 P3 (re6)', () => {
     expect(ranking).toContain("'연간 랭킹 불러오기 실패 · CSV 불가'");
   });
 });
+
+describe('지난 해 상태·마감 P3 (re7)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('지난 해 기록이 받는 중이면 평균 카드는 골격, 수상 카드는 골격·실패 시 "-" (0회로 단정하지 않음)', () => {
+    expect(vue).toMatch(/!getYearlySummaryError\(year\) \|\|\s*archiveLoading\.value;/);
+    const awards = vue.slice(vue.indexOf('<Card v-for="award in awardCards"'));
+    expect(awards).toMatch(/<p v-if="archiveLoading"/);
+    expect(awards).toMatch(/<p v-else-if="archiveError"/);
+    expect(vue).not.toMatch(/derived\.winnerCount \? RANK_STYLE/);
+  });
+
+  it('지난 해 순위 줄 참석 횟수는 받는 중·실패를 밝히고 숫자를 숨긴다', () => {
+    expect(vue).toContain('<span v-if="archiveLoading" class="text-sm text-muted-foreground">참석 횟수 받는 중</span>');
+    expect(vue).toContain('참석 횟수 불러오기 실패 · 아래 표에서 다시 시도');
+  });
+
+  it('나의 기록 CSV : 받는 중·실패·기록 없음이면 막고 이유를 낭독용으로 잇는다', () => {
+    expect(vue).toMatch(/const csvBlockedReason = computed/);
+    expect(vue).toContain("'지난 해 기록 받는 중 · 받은 뒤 CSV 가능'");
+    expect(vue).toContain("'지난 해 기록 불러오기 실패 · CSV 불가'");
+    expect(vue).toMatch(/if \(!currentMember\.value \|\| csvBlockedReason\.value\) return;/);
+    expect(vue).toMatch(/:disabled="!!csvBlockedReason"/);
+    expect(vue).toMatch(/:aria-describedby="csvBlockedReason \? 'profile-csv-reason' : undefined"/);
+    expect(vue).toContain('<span v-if="csvBlockedReason" id="profile-csv-reason" class="sr-only">');
+  });
+
+  it('순위 불러오는 중은 늘 있는 상태 영역에서 문장만 바꾼다', () => {
+    expect(vue).toContain(`<p role="status" :class="rankLoadingShown ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankLoadingShown ? '순위 불러오는 중' : '' }}</p>`);
+    expect(vue).not.toMatch(/v-else-if="myRank\.kind === 'loading'"[^>]*role="status"/);
+  });
+
+  it('그래프 앞뒤 버튼 이동이 Tab 진입 막대(focusYm)를 함께 옮긴다', () => {
+    const step = trend.slice(trend.indexOf('function step('), trend.indexOf('// ── 키보드'));
+    expect(step).toMatch(/focusYm\.value = next\.ym;/);
+  });
+
+  it('랭킹 "나" 배지는 row-self 위 primary-strong, 평균 Net + 는 굵게, 참석 횟수 정의를 규칙 목록에 둔다', () => {
+    expect(ranking).toMatch(/border-primary-strong px-1 text-\[13px\] font-bold leading-5 text-primary-strong"\s*>나<\/span>/);
+    expect(ranking).toContain("v >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus'");
+    expect(ranking).toContain('<li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>');
+  });
+});
