@@ -228,6 +228,24 @@ const CAPPED_MEMBERS = [
 const liveCapped = ref<CappedMember[] | null>(null);
 const cappedList = computed<readonly CappedMember[]>(() => liveCapped.value ?? CAPPED_MEMBERS);
 
+// 6번 사례 카드·이성남 안내의 한도 수치도 위 목록과 같은 출처(cappedList)에서 읽는다.
+// 목록에 없으면(한도 미적용으로 바뀐 경우) 스냅샷 값으로 둔다.
+function cappedOf(name: string): CappedMember {
+  const hit = cappedList.value.find((m) => m.name === name);
+  const snap = CAPPED_MEMBERS.find((m) => m.name === name);
+  if (hit) return hit;
+  if (!snap) throw new Error(`CAPPED_MEMBERS 에 ${name} 없음`);
+  return snap;
+}
+function signedNum(v: string): number {
+  return Number(v.replace('\u2212', '-'));
+}
+const cappedJaewook = computed(() => cappedOf('정재욱'));
+const jaewookCarry = computed(() =>
+  (signedNum(cappedJaewook.value.before) - signedNum(cappedJaewook.value.after)).toFixed(2)
+);
+const cappedSungnam = computed(() => cappedOf('이성남'));
+
 // 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-12 (전체 평균 Net 7.26)
 const COURSE_DIFFICULTY = [
   { name: '리버사이드', par: 72, meetings: 1, rounds: 12, over: '24.4', net: '11.0', index: '+3.7', applied: '+0.9' },
@@ -834,8 +852,8 @@ function goBack(): void {
             </div>
             <ul class="policy-list policy-list-note">
               <li>
-                <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 +3.89 → 남정곤은 한도와 같아 그대로 적용,
-                정재욱은 연 3타 한도로 +3.00 만 적용 (잔여분 0.89 는 2028년 산정에 이월)
+                <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 {{ cappedJaewook.before }} → 남정곤은 한도와 같아 그대로 적용,
+                정재욱은 연 3타 한도로 {{ cappedJaewook.after }} 만 적용 (잔여분 {{ jaewookCarry }} 는 2028년 산정에 이월)
               </li>
               <li>
                 <strong>Host(최하위) 가중 횟수</strong> : 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음 · 핸디 대비 고전했다는 뜻,
@@ -1032,8 +1050,8 @@ function goBack(): void {
           <ul class="policy-list policy-list-note m-0">
             <li><strong>현황</strong> : 2026년 4월부터 휴면 · 2026년 참석은 1 ~ 3월 중 2회, 가중 라운드 2.00</li>
             <li>
-              <strong>산정</strong> : 산출상 인상폭 <strong>+6.12</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
-              <strong>+1.00</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족
+              <strong>산정</strong> : 산출상 인상폭 <strong>{{ cappedSungnam.before }}</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
+              <strong>{{ cappedSungnam.after }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족
             </li>
             <li>
               <strong>적용</strong> : <strong>복귀 전까지 적용되지 않는 참고값</strong> · 복귀한 라운드부터 적용,

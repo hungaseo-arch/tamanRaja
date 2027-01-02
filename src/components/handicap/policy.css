@@ -7,7 +7,7 @@
     font-size: 0.875rem;
   }
 
-  /* "N번 섹션 참조" 버튼 : 본문 글자 안에서 링크처럼 보이고, ::after 로 눌리는 범위만 세로 44px 로 넓힌다. */
+  /* "N번 섹션 참조" 버튼 : 본문 글자 안에서 링크처럼 보이고, ::after 로 눌리는 범위를 줄 높이 안에서만 조금 넓힌다. */
   .policy-ref {
     position: relative;
     display: inline;
@@ -18,10 +18,13 @@
     text-underline-offset: 2px;
     cursor: pointer;
   }
+  /* 본문 줄 사이(line-height)에서 세로로 크게 넓히면 위아래 줄을 덮어, 옆 줄을 누른 손가락이
+     다른 섹션으로 이동했다. 줄 높이 안쪽(세로 0.25rem)으로만 넓히고, 44px 는 인라인 글자라
+     WCAG 2.5.8 의 문장 안 링크 예외로 둔다. */
   .policy-ref::after {
     content: '';
     position: absolute;
-    inset: -0.75rem -0.25rem;
+    inset: -0.25rem -0.25rem;
   }
   .policy-ref:focus-visible {
     outline: 2px solid var(--ring);

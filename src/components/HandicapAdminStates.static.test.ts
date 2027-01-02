@@ -376,7 +376,7 @@ describe('핸디 정책 re10 P2·P3', () => {
     expect(whs).not.toContain('diffClass');
   });
   it('이성남 안내 산정 줄은 "27로 산정"까지 완결', () => {
-    expect(policy).toContain('<strong>+1.00</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
+    expect(policy).toContain('<strong>{{ cappedSungnam.after }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
     expect(policy).not.toMatch(/적용해 27 ·/);
   });
   it('저장 줄 문구는 live 영역이 아니고, 행동 필요 상태만 별도 live 영역이 읽는다', () => {
@@ -630,3 +630,20 @@ describe('17차 핸디 이성남 안내', () => {
     expect(policy).toContain('<PolicySection id="sec-formula" no="2" title="산정 산식">');
   });
 });
+
+describe('19차 핸디 정리 (2027-01-02)', () => {
+  it('6번 사례 카드·이성남 안내 한도 수치는 cappedList 에서 읽는다', () => {
+    expect(policy).toContain("const cappedJaewook = computed(() => cappedOf('정재욱'));");
+    expect(policy).toContain('정재욱 {{ cappedJaewook.before }}');
+    expect(policy).toContain('(잔여분 {{ jaewookCarry }} 는 2028년 산정에 이월)');
+    expect(policy).toContain('<strong>{{ cappedSungnam.before }}</strong>');
+    expect(policy).not.toContain('잔여분 0.89');
+    expect(policy).not.toContain('<strong>+6.12</strong>');
+  });
+  it('본문 참조 버튼 눌리는 범위는 위아래 줄을 덮지 않는다', () => {
+    const css = readFileSync('src/components/handicap/policy.css', 'utf8');
+    expect(css).toContain('inset: -0.25rem -0.25rem;');
+    expect(css).not.toContain('inset: -0.75rem -0.25rem;');
+  });
+});
+
