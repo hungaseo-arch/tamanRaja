@@ -424,7 +424,7 @@ describe('9차 P2·P3 정리 (re9)', () => {
     expect(vue).toMatch(/avgNet: serverYear \? serverNet : localNet,/);
     expect(vue).not.toMatch(/const avgScore = server \? serverScore : localScore;/);
     expect(vue).toMatch(/const avgError =\s*serverYear && !hasYearlySummary\(year\) && !!getYearlySummaryError\(year\) && !isYearlySummaryLoading\(year\);/);
-    expect(vue.match(/<p v-if="derived\.avgError" class="m-0 text-\[13px\] text-muted-foreground">불러오기 실패<\/p>/g)?.length).toBe(2);
+    expect(vue.match(/<p v-if="derived\.avgError" class="m-0 text-\[13px\] text-muted-foreground">\{\{ avgErrorText \}\}<\/p>/g)?.length).toBe(2);
   });
 
   it('스코어는 있는데 당월 핸디가 없는 달의 Net 은 "-" 대신 "핸디 미정" (표·상세 창)', () => {
@@ -507,5 +507,72 @@ describe('re10 정리', () => {
 
   it('월별 표 첫 열 머리는 낭독용 "월"을 붙인다', () => {
     expect(vue).toMatch(/\{\{ historyYear \}\}년<\/Badge><span class="sr-only"> 월<\/span>/);
+  });
+});
+
+describe('11차 P2·P3 정리 (re11)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('순위 기준 열이 맨 앞에 오고 "기준" 표시·접근 이름에 기준을 밝힌다', () => {
+    expect(ranking).toMatch(/\.\.\.metricOrder\.value\.map\(\(k\) => METRIC_COLUMN\[k\]\),/);
+    expect(ranking).toContain("avg_score: { key: 'avg_score', label: '평균 스코어', short: '스코어', cls: '' },");
+    expect(ranking).toContain("avg_net_score: { key: 'avg_net_score', label: '평균 Net', short: 'Net', cls: '' },");
+    expect(ranking).toMatch(/return ranksOn\.value && key === rankBasis\.value;/);
+    expect(ranking).toContain("return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''} 순으로 정렬(순위는 그대로)`;");
+    expect(ranking).toContain(':aria-label="sortButtonLabel(col)"');
+  });
+
+  it('좁은 화면은 짧은 열 이름, 이름 아래 줄은 줄바꿈 허용(375px 넘침 방지)', () => {
+    expect(ranking).toContain('<span class="sm:hidden">{{ col.short }}</span>');
+    expect(ranking).toContain('<span class="block sm:hidden whitespace-normal text-[13px] font-normal leading-tight text-muted-foreground">');
+  });
+
+  it('순위 기준을 ?basis= 에 남기고 초기값으로 읽는다', () => {
+    expect(ranking).toMatch(/const rankBasis = ref<RankBasis>\(basisFromQuery\(\)\);/);
+    expect(ranking).toMatch(/return v === 'avg_net_score' \? 'avg_net_score' : DEFAULT_RANK_BASIS;/);
+    expect(ranking).toMatch(/if \(basis === DEFAULT_RANK_BASIS\) delete rest\.basis;/);
+  });
+
+  it('몇 월 경기까지 반영했는지 두 화면 모두 밝힌다', () => {
+    expect(ranking).toContain('{{ lastPlayedMonth }}월 경기까지 반영</p>');
+    expect(ranking).toContain('월 경기까지 반영 · ` : \'\'}순위는');
+    expect(vue).toContain(' · {{ lastPlayedMonth }}월 경기까지 반영</template>');
+  });
+
+  it('시상 0회는 "-"(낭독 0회), 수상은 수상색 굵은 고정폭 숫자', () => {
+    expect(ranking).toMatch(/return cn\(RANK_STYLE\[rank\]\.text, 'font-mono font-bold'\);/);
+    expect(ranking.match(/<span class="text-muted-foreground" aria-hidden="true">-<\/span><span class="sr-only">0회<\/span>/g)?.length).toBe(3);
+    expect(vue).toContain('<span class="text-base text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span>');
+    expect(vue).toContain("<p v-else-if=\"award.count\" :class=\"cn('text-xl font-bold font-mono', award.cls)\">");
+  });
+
+  it('연도가 비어도 CSV 버튼·표 제목이 "년"만 남지 않는다', () => {
+    expect(ranking).toContain(':aria-label="`${selectedYear ? `${selectedYear}년 ` : \'\'}연간 랭킹 CSV 다운로드(엑셀용)`"');
+    expect(ranking).toContain("{{ selectedYear ? `${selectedYear}년 ` : '' }}연간 랭킹 표</h2>");
+  });
+
+  it('골격 깜박임은 움직임 줄이기 설정에서 멈춘다', () => {
+    for (const src of [ranking, vue]) {
+      expect(src).not.toMatch(/animate-pulse(?! motion-reduce:animate-none)/);
+    }
+  });
+
+  it('현재 핸디 카드에 올해 기준핸디를 함께 보인다, 평균 카드 실패는 다시 시도 위치를 안내', () => {
+    expect(vue).toMatch(/const currentStdHc = computed\(\(\) => currentResolved\.value\?\.std_hc \?\? null\);/);
+    expect(vue).toContain('const currentStdLabel = computed(() => `${nowYM.value.slice(2, 4)}년 기준핸디`);');
+    expect(vue).toContain("showRankError.value ? '불러오기 실패 · 위 순위 줄에서 다시 시도' : '불러오기 실패'");
+  });
+
+  it('추이 그래프는 올해를 시계로 갱신하고, 위에서 고른 해를 굵게 보인다', () => {
+    expect(trend).toMatch(/useIntervalFn\(refreshThisYear, 60_000\);/);
+    expect(trend).toMatch(/useEventListener\(document, 'visibilitychange'/);
+    expect(trend).toMatch(/const thisYear = currentYear\.value;/);
+    expect(trend).toContain('selectedYear?: string');
+    expect(vue).toContain(':selected-year="historyYear"');
+  });
+
+  it('평균 Net 기준으로 본 CSV 는 파일에 기준을 남긴다', () => {
+    expect(ranking).toMatch(/ranksOn\.value && rankBasis\.value !== DEFAULT_RANK_BASIS \? rankBasisLabel\.value : null/);
   });
 });

@@ -121,8 +121,16 @@ export function useRecordExport() {
    * (여기서 다시 집계하면 화면과 파일이 어긋날 수 있다)
    * @param minRounds 순위를 매기는 최소 참석 수. null 이면 그해는 순위 미산정
    *   (조회 창 최근 2년 밖이라 치른 경기 수를 셀 수 없는 해)이라 모든 줄에 그 사유를 적는다.
+   * @param basisNote 기본(평균 스코어)이 아닌 기준으로 매긴 순위일 때 그 기준 이름(예: '평균 Net').
+   *   화면 순위 그대로 내보내므로, 파일만 돌려 봐도 공식 순위로 읽히지 않게 순위 줄 비고와
+   *   파일 이름에 기준을 남긴다. 열 순서는 엑셀에서 쓰기 좋게 늘 같다.
    */
-  function exportYearlyRanking(year: string, rows: RankingExportRow[], minRounds: number | null): number {
+  function exportYearlyRanking(
+    year: string,
+    rows: RankingExportRow[],
+    minRounds: number | null,
+    basisNote: string | null = null,
+  ): number {
     const body: CsvValue[][] = rows.map((r) => [
       r.rank,
       r.member_name,
@@ -139,10 +147,13 @@ export function useRecordExport() {
         ? '최근 2년 밖 연도 · 순위 미산정'
         : r.rank === null
           ? `50% 미만 참석(${minRounds}회 미만)`
-          : '',
+          : basisNote
+            ? `${basisNote} 기준 순위`
+            : '',
     ]);
 
-    return download(`따만라자_연간랭킹_${year}.csv`, RANKING_HEADERS, body, `${year}년 랭킹`);
+    const suffix = basisNote && minRounds !== null ? `_${safeName(basisNote.replace(/\s+/g, ''))}기준` : '';
+    return download(`따만라자_연간랭킹_${year}${suffix}.csv`, RANKING_HEADERS, body, `${year}년 랭킹`);
   }
 
   /** 로그인한 본인의 월별 기록 (한 해치). */

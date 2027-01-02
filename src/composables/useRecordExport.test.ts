@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   error: null as string | null,
   toasts: [] as { title?: string; description?: string; variant?: string }[],
   downloads: [] as string[],
+  bodies: [] as unknown[][][],
 }));
 
 vi.mock('@/data', () => ({
@@ -20,7 +21,10 @@ vi.mock('@/data', () => ({
   getYearlySummaryError: vi.fn(() => state.error),
 }));
 vi.mock('@/lib/csv', () => ({
-  toCsv: () => 'csv',
+  toCsv: (_headers: string[], body: unknown[][]) => {
+    state.bodies.push(body);
+    return 'csv';
+  },
   downloadCsv: (name: string) => state.downloads.push(name),
 }));
 vi.mock('@/composables/useToast', () => ({
@@ -50,5 +54,36 @@ describe('월간 CSV : 연간 랭킹 받기 실패', () => {
     const n = await useRecordExport().exportYearlyRecords('2026-05');
     expect(n).toBe(1);
     expect(state.downloads).toEqual(['따만라자_기록_2026.csv']);
+  });
+});
+
+describe('연간 랭킹 CSV : 순위 기준 표기 (re11)', () => {
+  const row = {
+    rank: 1, member_name: '홍길동', attended_count: 6, std_hc: 20,
+    avg_net_score: -1.234, avg_score: 95.25, winner_count: 1, medalist_count: 0, host_count: 0,
+  };
+  beforeEach(() => {
+    state.toasts = [];
+    state.downloads = [];
+    state.bodies = [];
+  });
+
+  it('기본 기준(평균 스코어)은 파일 이름·비고에 기준을 붙이지 않는다', () => {
+    useRecordExport().exportYearlyRanking('2026', [row], 3);
+    expect(state.downloads).toEqual(['따만라자_연간랭킹_2026.csv']);
+    expect(state.bodies[0][0].at(-1)).toBe('');
+  });
+
+  it('평균 Net 기준이면 파일 이름과 순위 줄 비고에 기준을 남긴다', () => {
+    useRecordExport().exportYearlyRanking('2026', [row, { ...row, rank: null, member_name: '김철수' }], 3, '평균 Net');
+    expect(state.downloads).toEqual(['따만라자_연간랭킹_2026_평균Net기준.csv']);
+    expect(state.bodies[0][0].at(-1)).toBe('평균 Net 기준 순위');
+    expect(state.bodies[0][1].at(-1)).toBe('50% 미만 참석(3회 미만)');
+  });
+
+  it('순위 미산정 해는 기준을 붙이지 않는다', () => {
+    useRecordExport().exportYearlyRanking('2023', [{ ...row, rank: null }], null, '평균 Net');
+    expect(state.downloads).toEqual(['따만라자_연간랭킹_2023.csv']);
+    expect(state.bodies[0][0].at(-1)).toBe('최근 2년 밖 연도 · 순위 미산정');
   });
 });

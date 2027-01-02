@@ -173,6 +173,18 @@ const rankable = computed(() => !!selectedYear.value && isRankingBasisAvailable(
 // 판정 규칙은 lib/ranking.ts (나의 기록과 같은 함수).
 const yearMeetingCount = computed(() => countPlayedMeetings(selectedYear.value, MEETINGS, MEETING_RESULTS));
 const minRoundsNum = computed(() => minRoundsFor(yearMeetingCount.value));
+// 순위가 몇 월 경기까지 반영됐는지. 라운드 직후 접속한 회원이 입력 전 순위를 최신으로 오인하지 않게.
+// "치렀다"의 판정은 위 countPlayedMeetings 를 그대로 쓴다 (경기 하나씩 넣어 센다).
+const lastPlayedMonth = computed<number | null>(() => {
+  const y = selectedYear.value;
+  if (!y) return null;
+  let last = '';
+  for (const m of MEETINGS) {
+    if (!m.year_month.startsWith(y) || m.year_month <= last) continue;
+    if (countPlayedMeetings(y, [m], MEETING_RESULTS) > 0) last = m.year_month;
+  }
+  return last ? parseInt(last.slice(5), 10) : null;
+});
 
 // 새해 첫 경기 전처럼 치른 경기가 0회인 해. 분모가 0 이라 기준도 0회가 되어
 // 누구나 순위를 받게 되므로 순위를 매기지 않는다 (분모 0 연도 순위 차단).
@@ -212,7 +224,14 @@ const unrankedAll = computed(() => (ranksOn.value ? [] : summary.value));
 // 바꾼다. 예전에는 열 제목을 누르면 정렬과 함께 기준이 바뀌어, 정렬만 하려던
 // 회원이 메달 주인이 바뀌는 것을 보고 "공식 순위가 바뀌었다"고 오인했다.
 // 기본값은 서버 yearly_ranking·나의 기록과 같은 평균 스코어.
-const rankBasis = ref<RankBasis>(DEFAULT_RANK_BASIS);
+// 기본이 아닌 기준은 주소(?basis=avg_net_score)에 남긴다. 연도(?year=)처럼 새로고침·공유에도 같은 기준이 열린다.
+// 모르는 값은 기본 기준으로 읽는다.
+function basisFromQuery(): RankBasis {
+  const raw = route.query.basis;
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return v === 'avg_net_score' ? 'avg_net_score' : DEFAULT_RANK_BASIS;
+}
+const rankBasis = ref<RankBasis>(basisFromQuery());
 // 순위 규칙 자세히 (펼침 버튼). 처음엔 접어 둔다.
 const ruleOpen = ref(false);
 const rankBasisLabel = computed(() => RANK_BASIS_LABEL[rankBasis.value]);
@@ -224,7 +243,7 @@ const rankBasisOptions: { value: RankBasis; label: string }[] = [
 const tableCaption = computed(() => {
   if (noGamesYet.value) return `${selectedYear.value}년 연간 성적 · 아직 치른 경기 없음`;
   return rankable.value
-    ? `${selectedYear.value}년 연간 랭킹 · 순위는 ${rankBasisLabel.value} 낮은 순, 치른 ${yearMeetingCount.value}회 모임 중 50% 이상(${minRoundsNum.value}회) 참석자 대상 · 열 정렬은 보기 순서만 바꿈`
+    ? `${selectedYear.value}년 연간 랭킹 · ${lastPlayedMonth.value ? `${lastPlayedMonth.value}월 경기까지 반영 · ` : ''}순위는 ${rankBasisLabel.value} 낮은 순, 치른 ${yearMeetingCount.value}회 모임 중 50% 이상(${minRoundsNum.value}회) 참석자 대상 · 열 정렬은 보기 순서만 바꿈`
     : `${selectedYear.value}년 연간 성적 · ${recordsFromYear()}년 이전 연도라 순위 미산정`;
 });
 
@@ -261,7 +280,7 @@ function rankAria(memberId: string, rank: number): string {
 type SortKey = 'attended_count' | 'std_hc' | 'avg_net_score' | 'avg_score';
 // 첫 화면은 랭킹 기준과 같은 열로 정렬해 둔다. 순위 열이 1,2,3… 으로
 // 내려가야 "이 기준으로 매긴 순위"가 한눈에 읽힌다.
-const sortKey = ref<SortKey>('avg_score');
+const sortKey = ref<SortKey>(rankBasis.value);
 const sortAsc = ref(true);
 
 function setSort(key: SortKey): void {
@@ -279,6 +298,10 @@ function setRankBasis(basis: RankBasis): void {
   rankBasis.value = basis;
   sortKey.value = basis;
   sortAsc.value = true;
+  const rest = { ...route.query };
+  if (basis === DEFAULT_RANK_BASIS) delete rest.basis;
+  else rest.basis = basis;
+  void router.replace({ query: rest });
 }
 
 // 라디오 그룹 키보드 : 화살표로 고르면 포커스도 고른 칸으로 옮긴다.
@@ -482,7 +505,9 @@ function handleExport(): void {
       medalist_count: e.row!.medalist_count,
       host_count: e.row!.host_count,
     }));
-  exportYearlyRanking(selectedYear.value, rows, ranksOn.value ? minRoundsNum.value : null);
+  // 기본이 아닌 기준으로 매긴 순위는 파일에도 기준을 남긴다 (상위 카드·내 순위 줄 꼬리표와 같은 이유).
+  const basisNote = ranksOn.value && rankBasis.value !== DEFAULT_RANK_BASIS ? rankBasisLabel.value : null;
+  exportYearlyRanking(selectedYear.value, rows, ranksOn.value ? minRoundsNum.value : null, basisNote);
 }
 
 // 1~4위는 메달 그림에 숫자를 붙인다. 그림 모양은 기기마다 달라 숫자가 뜻을 맡는다.
@@ -528,17 +553,39 @@ function rowClass(rank: number | null, self: boolean): string {
 
 // 정렬 가능한 열. 머리글 버튼 마크업은 한 벌만 쓰고 이 목록으로 돌린다.
 // 기준핸디는 순위를 매기지 않는 해에는 값이 없어 숨긴다.
+// 순위 기준 지표 열을 회원 바로 옆(앞)에 두고 머리에 '기준' 꼬리표를 단다. 상위 카드(metricOrder)와
+// 같은 규칙이다. 예전에는 늘 평균 Net → 평균 스코어 순서라 375px 에서 순위 옆 첫 숫자(파랑·굵은 Net)를
+// 순위 근거로 읽었다. 기준을 바꾸면 열 순서도 따라 바뀐다.
+// short : 375px 머리글. '평균 스코어'·'평균 Net' 전체 이름이면 본인 줄("나" 배지)이 가로로 넘친다.
+// 접근 이름(aria-label)은 전체 이름을 담아 보이는 글자를 포함한다(label-in-name).
 interface SortColumn {
   key: SortKey;
   label: string;
+  short: string;
   cls: string;
 }
+const METRIC_COLUMN: Record<RankBasis, SortColumn> = {
+  avg_score: { key: 'avg_score', label: '평균 스코어', short: '스코어', cls: '' },
+  avg_net_score: { key: 'avg_net_score', label: '평균 Net', short: 'Net', cls: '' },
+};
 const sortColumns = computed<SortColumn[]>(() => [
-  { key: 'attended_count', label: '참석 횟수', cls: 'hidden sm:table-cell' },
-  ...(rankable.value ? [{ key: 'std_hc' as const, label: '기준핸디', cls: 'hidden sm:table-cell' }] : []),
-  { key: 'avg_net_score', label: '평균 Net', cls: '' },
-  { key: 'avg_score', label: '평균 스코어', cls: '' },
+  ...metricOrder.value.map((k) => METRIC_COLUMN[k]),
+  { key: 'attended_count', label: '참석 횟수', short: '참석 횟수', cls: 'hidden sm:table-cell' },
+  ...(rankable.value ? [{ key: 'std_hc' as const, label: '기준핸디', short: '기준핸디', cls: 'hidden sm:table-cell' }] : []),
 ]);
+// 순위 기준 열인지. 순위를 매기는 해에만 '기준'이 뜻이 있다.
+function isBasisColumn(key: SortKey): boolean {
+  return ranksOn.value && key === rankBasis.value;
+}
+function sortButtonLabel(col: SortColumn): string {
+  return `${col.label}${isBasisColumn(col.key) ? ' 기준' : ''} 순으로 정렬(순위는 그대로)`;
+}
+
+// 시상 횟수. 0회는 표처럼 '-'(흐린 보통 굵기)로 두어 실제 수상과 모양이 갈린다.
+// Medalist 수상색(흐린 잉크, rank.ts)이 0회의 흐린 글자와 같아 색으로는 갈리지 않았다.
+function awardClass(rank: 'Winner' | 'Medalist' | 'Host'): string {
+  return cn(RANK_STYLE[rank].text, 'font-mono font-bold');
+}
 const columnCount = computed(() => 2 + sortColumns.value.length + 3);
 watch(rankable, (ok) => {
   if (!ok && sortKey.value === 'std_hc') {
@@ -553,7 +600,11 @@ watch(rankable, (ok) => {
     <div class="container mx-auto px-4 py-2 max-w-5xl space-y-3">
       <!-- 연도·기준 선택 -->
       <div class="flex flex-wrap items-center gap-2">
-        <h1 class="text-lg font-bold text-foreground mr-auto">연간 랭킹</h1>
+        <!-- 순위가 몇 월 경기까지 반영됐는지 제목 아래 한 줄로 밝힌다 ("이번 달 결과 들어갔나"). -->
+        <div class="mr-auto min-w-0">
+          <h1 class="m-0 text-lg font-bold text-foreground">연간 랭킹</h1>
+          <p v-if="ranksOn && lastPlayedMonth" class="m-0 text-[13px] leading-tight text-muted-foreground">{{ lastPlayedMonth }}월 경기까지 반영</p>
+        </div>
         <!-- 고를 연도가 하나뿐이면 드롭다운이 아니라 그냥 그 연도다.
              기록이 다음 해로 넘어가면 자동으로 선택 상자가 나타난다. -->
         <template v-if="yearOptions.length > 1">
@@ -579,8 +630,8 @@ watch(rankable, (ok) => {
           variant="outline"
           size="xs"
           class="shrink-0 gap-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
-          :title="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
-          :aria-label="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
+          :title="`${selectedYear ? `${selectedYear}년 ` : ''}연간 랭킹 CSV 다운로드(엑셀용)`"
+          :aria-label="`${selectedYear ? `${selectedYear}년 ` : ''}연간 랭킹 CSV 다운로드(엑셀용)`"
           :aria-describedby="csvBlockedReason ? 'ranking-csv-reason' : undefined"
           :aria-disabled="csvBlockedReason ? 'true' : undefined"
           @click="handleExport"
@@ -659,14 +710,14 @@ watch(rankable, (ok) => {
       >
         <Card v-for="i in 4" :key="i">
           <CardContent class="px-1 pt-2 pb-2 sm:px-3 sm:pb-3 text-center space-y-0.5">
-            <p class="flex justify-center leading-none"><span class="text-xl inline-block w-8 rounded bg-muted animate-pulse">&nbsp;</span></p>
-            <p class="text-sm sm:text-base"><span class="inline-block w-10 sm:w-16 rounded bg-muted animate-pulse">&nbsp;</span></p>
+            <p class="flex justify-center leading-none"><span class="text-xl inline-block w-8 rounded bg-muted animate-pulse motion-reduce:animate-none">&nbsp;</span></p>
+            <p class="text-sm sm:text-base"><span class="inline-block w-10 sm:w-16 rounded bg-muted animate-pulse motion-reduce:animate-none">&nbsp;</span></p>
             <p class="text-sm">
               <span class="block text-[13px] sm:hidden">&nbsp;</span>
-              <span class="inline-block w-8 sm:w-24 rounded bg-muted/60 animate-pulse">&nbsp;</span>
+              <span class="inline-block w-8 sm:w-24 rounded bg-muted/60 animate-pulse motion-reduce:animate-none">&nbsp;</span>
             </p>
-            <p class="hidden sm:block text-sm"><span class="inline-block w-24 rounded bg-muted/60 animate-pulse">&nbsp;</span></p>
-            <p class="hidden sm:block text-sm"><span class="inline-block w-14 rounded bg-muted/60 animate-pulse">&nbsp;</span></p>
+            <p class="hidden sm:block text-sm"><span class="inline-block w-24 rounded bg-muted/60 animate-pulse motion-reduce:animate-none">&nbsp;</span></p>
+            <p class="hidden sm:block text-sm"><span class="inline-block w-14 rounded bg-muted/60 animate-pulse motion-reduce:animate-none">&nbsp;</span></p>
           </CardContent>
         </Card>
       </div>
@@ -751,7 +802,7 @@ watch(rankable, (ok) => {
           class="flex items-center gap-x-3 rounded-lg border border-border bg-row-self px-3 py-1.5 text-sm"
           aria-hidden="true"
         >
-          <span class="inline-block w-40 rounded bg-muted animate-pulse">&nbsp;</span>
+          <span class="inline-block w-40 rounded bg-muted animate-pulse motion-reduce:animate-none">&nbsp;</span>
           <span class="ml-auto -mr-2 inline-block h-11 w-20 sm:h-9" />
         </div>
         <div
@@ -843,7 +894,7 @@ watch(rankable, (ok) => {
       <Card v-if="!hideEmptyTable" class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
           <!-- 제목 이동(H 키)으로 표 구역에 닿게 한다. 화면에는 위 머리줄이 같은 말을 한다. -->
-          <h2 id="ranking-table-title" class="sr-only">{{ selectedYear }}년 연간 랭킹 표</h2>
+          <h2 id="ranking-table-title" class="sr-only">{{ selectedYear ? `${selectedYear}년 ` : '' }}연간 랭킹 표</h2>
           <!-- 기록이 하나도 없으면 연도 목록 자체가 비어 selectedYear 도 빈 값이다.
                그대로 끼우면 "년 기록이 없습니다" 가 된다. -->
           <AsyncState
@@ -903,11 +954,16 @@ watch(rankable, (ok) => {
                     <button
                       type="button"
                       class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong focus-visible:-outline-offset-2"
-                      :aria-label="`${col.label} 순으로 정렬(순위는 그대로)`"
+                      :aria-label="sortButtonLabel(col)"
                       :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"
                     >
-                      {{ col.label }}
+                      <span class="sm:hidden">{{ col.short }}</span><span class="hidden sm:inline">{{ col.label }}</span>
+                      <!-- 순위 기준 열 표시. 정렬 화살표 색만으로는 어느 열이 순위 근거인지 읽히지 않는다. -->
+                      <span
+                        v-if="isBasisColumn(col.key)"
+                        class="rounded-sm bg-primary/10 px-1 text-[13px] font-semibold leading-5 text-primary-strong"
+                      >기준</span>
                       <component
                         :is="sortKey !== col.key ? ChevronsUpDown : sortAsc ? ArrowUp : ArrowDown"
                         class="w-3.5 h-3.5"
@@ -959,34 +1015,36 @@ watch(rankable, (ok) => {
                         class="ml-1.5 inline-flex items-center rounded-sm border border-primary-strong px-1 text-[13px] font-bold leading-5 text-primary-strong"
                       >나</span>
                       <!-- 모바일은 참석 열이 숨는다. 순위 제외의 유일한 기준이라 이름 아래에 남긴다. -->
-                      <span class="block sm:hidden text-[13px] font-normal leading-tight text-muted-foreground">
-                        참석 {{ entry.row.attended_count }}회<template v-if="ranksOn && entry.rank === null"> · 기준 {{ minRoundsNum }}회</template>
+                      <!-- 기준 미달 줄은 '참석 N회 · 기준 M회'가 이름보다 길어 375px 에서 표를 넓힌다.
+                           구분점에서만 줄을 바꿀 수 있게 묶음마다 nowrap 을 둔다. -->
+                      <span class="block sm:hidden whitespace-normal text-[13px] font-normal leading-tight text-muted-foreground">
+                        <span class="whitespace-nowrap">참석 <span class="font-mono">{{ entry.row.attended_count }}</span>회</span><template v-if="ranksOn && entry.rank === null"> · <span class="whitespace-nowrap">기준 <span class="font-mono">{{ minRoundsNum }}</span>회</span></template>
                       </span>
                     </TableCell>
-                    <TableCell class="text-center whitespace-nowrap hidden sm:table-cell">{{ entry.row.attended_count }}회</TableCell>
-                    <TableCell v-if="rankable" class="text-center font-mono whitespace-nowrap hidden sm:table-cell">{{ stdHcMap.get(entry.row.member_id) ?? '-' }}</TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap">
-                      <span :class="netColorClass(entry.row.avg_net_score)">
-                        {{ formatNet(entry.row.avg_net_score) }}
-                      </span>
+                    <!-- 숫자 칸은 머리글(sortColumns)과 같은 순서로 그린다. 순위 기준 열은 한 단계 큰 굵은 글자. -->
+                    <TableCell
+                      v-for="col in sortColumns"
+                      :key="col.key"
+                      :class="cn('text-center font-mono whitespace-nowrap', col.cls, isBasisColumn(col.key) ? 'text-base font-bold' : '')"
+                    >
+                      <template v-if="col.key === 'attended_count'">{{ entry.row.attended_count }}회</template>
+                      <template v-else-if="col.key === 'std_hc'">{{ stdHcMap.get(entry.row.member_id) ?? '-' }}</template>
+                      <span v-else-if="col.key === 'avg_net_score'" :class="cn(netColorClass(entry.row.avg_net_score), isBasisColumn(col.key) ? 'font-bold' : '')">{{ formatNet(entry.row.avg_net_score) }}</span>
+                      <template v-else>
+                        <span v-if="entry.row.avg_score !== null" :class="cn('text-avg-score', isBasisColumn(col.key) ? 'font-bold' : 'font-semibold')">{{ entry.row.avg_score.toFixed(1) }}</span>
+                        <span v-else class="text-muted-foreground">-</span>
+                      </template>
                     </TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap">
-                      <span
-                        v-if="entry.row.avg_score !== null"
-                        class="text-avg-score font-semibold"
-                      >{{ entry.row.avg_score.toFixed(1) }}</span>
+                    <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
+                      <span v-if="entry.row.winner_count" :class="awardClass('Winner')">{{ entry.row.winner_count }}회</span>
                       <span v-else class="text-muted-foreground">-</span>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
-                      <span v-if="entry.row.winner_count" :class="cn(RANK_STYLE.Winner.text, 'font-bold')">{{ entry.row.winner_count }}회</span>
+                      <span v-if="entry.row.medalist_count" :class="awardClass('Medalist')">{{ entry.row.medalist_count }}회</span>
                       <span v-else class="text-muted-foreground">-</span>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
-                      <span v-if="entry.row.medalist_count" :class="cn(RANK_STYLE.Medalist.text, 'font-bold')">{{ entry.row.medalist_count }}회</span>
-                      <span v-else class="text-muted-foreground">-</span>
-                    </TableCell>
-                    <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
-                      <span v-if="entry.row.host_count" :class="cn(RANK_STYLE.Host.text, 'font-bold')">{{ entry.row.host_count }}회</span>
+                      <span v-if="entry.row.host_count" :class="awardClass('Host')">{{ entry.row.host_count }}회</span>
                       <span v-else class="text-muted-foreground">-</span>
                     </TableCell>
                   </TableRow>
@@ -1014,7 +1072,7 @@ watch(rankable, (ok) => {
             <span v-else-if="noGamesYet" class="text-muted-foreground text-sm">순위 미산정 · 아직 치른 경기 없음</span>
             <span v-else class="text-muted-foreground text-sm">순위 미산정({{ recordsFromYear() }}년 이전 연도)</span>
           </DetailItem>
-          <DetailItem label="참석 횟수">{{ detailEntry.row.attended_count }}회</DetailItem>
+          <DetailItem label="참석 횟수"><span class="font-mono">{{ detailEntry.row.attended_count }}</span>회</DetailItem>
           <DetailItem v-if="rankable" label="기준핸디">
             <span class="font-mono">{{ stdHcMap.get(detailEntry.row.member_id) ?? '-' }}</span>
           </DetailItem>
@@ -1030,19 +1088,16 @@ watch(rankable, (ok) => {
             <span v-else class="text-muted-foreground">-</span>
           </DetailItem>
           <DetailItem label="Winner">
-            <span :class="cn(detailEntry.row.winner_count ? RANK_STYLE.Winner.text : 'text-muted-foreground', 'font-bold')">
-              {{ detailEntry.row.winner_count }}회
-            </span>
+            <span v-if="detailEntry.row.winner_count" :class="awardClass('Winner')">{{ detailEntry.row.winner_count }}회</span>
+            <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
           </DetailItem>
           <DetailItem label="Medalist">
-            <span :class="cn(detailEntry.row.medalist_count ? RANK_STYLE.Medalist.text : 'text-muted-foreground', 'font-bold')">
-              {{ detailEntry.row.medalist_count }}회
-            </span>
+            <span v-if="detailEntry.row.medalist_count" :class="awardClass('Medalist')">{{ detailEntry.row.medalist_count }}회</span>
+            <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
           </DetailItem>
           <DetailItem label="Host">
-            <span :class="cn(detailEntry.row.host_count ? RANK_STYLE.Host.text : 'text-muted-foreground', 'font-bold')">
-              {{ detailEntry.row.host_count }}회
-            </span>
+            <span v-if="detailEntry.row.host_count" :class="awardClass('Host')">{{ detailEntry.row.host_count }}회</span>
+            <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
           </DetailItem>
         </template>
       </RowDetailDialog>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { useResizeObserver } from '@vueuse/core';
+import { useEventListener, useIntervalFn, useResizeObserver } from '@vueuse/core';
 import { ChevronLeft, ChevronRight } from 'lucide-vue-next';
 import { getMemberScores, hasMemberScores, loadMemberScores, scoresError } from '@/data/history';
 import { nextRovingIndex } from '@/components/ui/roving';
@@ -16,7 +16,21 @@ import Button from '@/components/ui/Button.vue';
 //     (filter where scored)와 같은 기준이라 요약 카드·연간 랭킹의 평균 스코어와 맞는다.
 //     당월 핸디 조건은 평균 Net·참석 횟수에만 걸린다. 그 사실대로 글로 밝힌다.
 // 세로축은 하나다 (둘 다 같은 단위). 선택한 연도와 무관하게 올해 이하 스코어가 있는 최근 5개 해.
-const props = defineProps<{ memberId: string | number }>();
+// selectedYear : 나의 기록 위쪽 표·요약이 보고 있는 해. 그래프에서 그 해 연도 글자를 굵게 보인다.
+const props = defineProps<{ memberId: string | number; selectedYear?: string }>();
+
+// 올해. 화면을 연 채 새해 자정을 넘기면 갱신한다 (나의 기록 nowYM 과 같은 1분 주기·화면 복귀 시).
+// computed 안의 new Date() 는 반응형 의존성이 아니라 점수가 다시 오기 전까지 지난해에 머문다.
+const currentYear = ref(new Date().getFullYear());
+function refreshThisYear(): void {
+  const now = new Date().getFullYear();
+  if (now !== currentYear.value) currentYear.value = now;
+}
+useIntervalFn(refreshThisYear, 60_000);
+useEventListener(document, 'visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshThisYear();
+});
+const isSelectedYear = (year: number) => props.selectedYear === String(year);
 
 const YEARS = 5;
 const memberKey = computed(() => String(props.memberId));
@@ -49,7 +63,7 @@ interface YearGroup {
 }
 
 const groups = computed<YearGroup[]>(() => {
-  const thisYear = new Date().getFullYear();
+  const thisYear = currentYear.value;
   const byYear = new Map<number, Round[]>();
   for (const r of getMemberScores(memberKey.value)) {
     if (!r.attended || r.gross_over === null || r.gross_over <= 0) continue;
@@ -399,7 +413,13 @@ const ariaLabel = computed(
                   <text :x="(g.x0 + g.x1) / 2" :y="g.avgY - 6" text-anchor="middle" class="fill-foreground stroke-card text-[13px] font-bold font-mono" stroke-width="4" paint-order="stroke" pointer-events="none">{{ fmt(g.avg) }}</text>
                   <!-- 연도 글자 앞 색 견본 : 막대 색과 연도를 잇는다 -->
                   <rect :x="(g.x0 + g.x1) / 2 - 22" :y="H - 13" width="8" height="8" rx="1.5" :fill="yearColor(g.year)" />
-                  <text :x="(g.x0 + g.x1) / 2 + 4" :y="H - 5" text-anchor="middle" class="fill-muted-foreground text-[13px]">{{ g.year }}</text>
+                  <!-- 위 표·요약이 보는 해는 연도 글자를 진하고 굵게 (색 토큰은 그대로). -->
+                  <text
+                    :x="(g.x0 + g.x1) / 2 + 4"
+                    :y="H - 5"
+                    text-anchor="middle"
+                    :class="isSelectedYear(g.year) ? 'fill-foreground font-bold text-[13px]' : 'fill-muted-foreground text-[13px]'"
+                  >{{ g.year }}</text>
                 </g>
               </svg>
             </div>

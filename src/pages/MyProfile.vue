@@ -418,13 +418,34 @@ const awardCards = computed(() => [
 
 // 순위 "불러오는 중" 문장은 늘 있는 상태 영역에서 바꾼다. 영역이 문장과 함께
 // 생기면 낭독기가 첫 안내를 놓칠 수 있다. 다시 받는 중은 오류 묶음 안 영역이 맡는다.
+// 평균 카드 실패 문구. 다시 시도 버튼은 위 순위 줄에 있으므로 그 자리를 알린다.
+const avgErrorText = computed(() => (showRankError.value ? '불러오기 실패 · 위 순위 줄에서 다시 시도' : '불러오기 실패'));
+
 const rankLoadingShown = computed(() => myRank.value.kind === 'loading' && !showRankError.value);
 
 // 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이라 그해 요약 밖 카드에 둔다.
-const currentHandicap = computed(() => {
+const currentResolved = computed(() => {
   const memberId = currentMember.value?.id;
   if (memberId == null) return null;
-  return resolveHandicap(String(memberId), nowYM.value)?.app_hc ?? null;
+  return resolveHandicap(String(memberId), nowYM.value);
+});
+const currentHandicap = computed(() => currentResolved.value?.app_hc ?? null);
+// 375px 는 표의 기준핸디 열이 숨어 월 상세 창을 열어야 보였다. 지금 달에 적용되는 기준핸디를
+// 당월 핸디 옆에 보조 숫자로 둔다. 이름은 '27년 기준핸디' 약식.
+const currentStdHc = computed(() => currentResolved.value?.std_hc ?? null);
+const currentStdLabel = computed(() => `${nowYM.value.slice(2, 4)}년 기준핸디`);
+
+// 그해 순위가 몇 월 경기까지 반영됐는지 (연간 랭킹 제목 아래 문구와 같은 규칙).
+// "치렀다"의 판정은 countPlayedMeetings 를 경기 하나씩 넣어 그대로 쓴다.
+const lastPlayedMonth = computed<number | null>(() => {
+  const y = historyYear.value;
+  if (!y) return null;
+  let last = '';
+  for (const m of MEETINGS) {
+    if (!m.year_month.startsWith(y) || m.year_month <= last) continue;
+    if (countPlayedMeetings(y, [m], MEETING_RESULTS) > 0) last = m.year_month;
+  }
+  return last ? parseInt(last.slice(5), 10) : null;
 });
 const nowMonthLabel = computed(() => `${nowYM.value.slice(0, 4)}년 ${parseInt(nowYM.value.slice(5), 10)}월`);
 
@@ -550,10 +571,15 @@ function handleExport(): void {
                 <p class="m-0 text-[13px] text-muted-foreground">{{ nowMonthLabel }} 기준 · 연도 선택과 무관</p>
                 <p v-if="currentHandicap === null" class="m-0 text-[13px] text-muted-foreground">미정 사유: 전월 결과 저장 후 확정</p>
               </div>
-              <p class="m-0 shrink-0 text-xl font-bold font-mono">
-                <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
-                <span v-else class="text-base font-sans text-muted-foreground">미정</span>
-              </p>
+              <div class="shrink-0 text-right">
+                <p class="m-0 text-xl font-bold font-mono">
+                  <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
+                  <span v-else class="text-base font-sans text-muted-foreground">미정</span>
+                </p>
+                <p v-if="currentStdHc !== null" class="m-0 whitespace-nowrap text-[13px] text-muted-foreground">
+                  {{ currentStdLabel }} <span class="font-mono font-semibold text-foreground">{{ currentStdHc }}</span>
+                </p>
+              </div>
             </CardContent>
           </Card>
         </section>
@@ -569,7 +595,7 @@ function handleExport(): void {
               <!-- 다시 받기에 성공하면 초점이 여기로 온다 (사라진 다시 시도 버튼 대신). -->
               <div ref="rankBoxEl" tabindex="-1" class="min-w-0 flex-1">
                 <p class="m-0 text-sm text-muted-foreground">
-                  연간 순위 <span class="text-[13px]">· {{ rankBasisLabel }} 기준</span>
+                  연간 순위 <span class="text-[13px]">· {{ rankBasisLabel }} 기준<template v-if="(myRank.kind === 'ranked' || myRank.kind === 'none') && lastPlayedMonth"> · {{ lastPlayedMonth }}월 경기까지 반영</template></span>
                 </p>
                 <p v-if="myRank.kind === 'ranked'" class="m-0 text-base text-foreground">
                   <strong class="text-xl font-bold"><span v-if="myRank.tied" class="text-base font-semibold">공동 </span><span class="font-mono">{{ myRank.rank }}</span>위</strong>
@@ -657,7 +683,7 @@ function handleExport(): void {
                   <span v-else-if="derived.scoreAvg !== '-'" class="text-avg-score">{{ derived.scoreAvg }}</span>
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
-                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">불러오기 실패</p>
+                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">{{ avgErrorText }}</p>
               </CardContent>
             </Card>
             <Card class="col-span-3 sm:col-span-1">
@@ -675,7 +701,7 @@ function handleExport(): void {
                   </template>
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
-                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">불러오기 실패</p>
+                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">{{ avgErrorText }}</p>
               </CardContent>
             </Card>
             <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
@@ -687,7 +713,9 @@ function handleExport(): void {
                   <span class="sr-only">불러오는 중</span>
                 </p>
                 <p v-else-if="archiveError" class="text-xl font-bold"><span class="text-muted-foreground text-base">-</span></p>
-                <p v-else :class="cn('text-xl font-bold', award.count ? award.cls : 'text-muted-foreground font-medium')">{{ award.count }}회</p>
+                <!-- 0회는 '-'(작은 흐린 글자)로 둔다. Medalist 수상색이 흐린 잉크라 '0회'와 굵기만 달랐다. -->
+                <p v-else-if="award.count" :class="cn('text-xl font-bold font-mono', award.cls)">{{ award.count }}<span class="font-sans">회</span></p>
+                <p v-else class="text-xl"><span class="text-base text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></p>
               </CardContent>
             </Card>
           </div>
@@ -808,7 +836,7 @@ function handleExport(): void {
         </Card>
 
         <!-- 최근 5년 스코어: 월 막대 + 연간 평균선. 선택한 연도와 무관해 연도별 표 뒤에 둔다. -->
-        <MemberScoreTrend :member-id="currentMember.id" />
+        <MemberScoreTrend :member-id="currentMember.id" :selected-year="historyYear" />
 
         <!-- 그달 기록 전부 -->
         <RowDetailDialog
