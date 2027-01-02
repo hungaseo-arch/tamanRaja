@@ -313,9 +313,9 @@ describe('re10 셸·관리 UI 정리', () => {
   });
 
   it('복귀 안내가 떠 있으면 회원 표 열 제목이 안내 높이만큼 내려간다', () => {
-    // 20차 : sticky 묶음 안에 조치 실패(alert)·복귀 안내(status) 두 상시 틀
+    // 20차 : sticky 묶음 안에 조치 실패(alert) 상시 틀 · 21차 : 복귀 안내는 live 영역 없이 초점 이동만
     expect(members).toContain('<div ref="noticeBarEl" class="sticky top-0 z-40 flex flex-col gap-2">');
-    expect(members).toContain('<div role="status" aria-live="polite" class="empty:sr-only">');
+    expect(members).toContain('<p id="restore-notice-text" class="mr-auto min-w-0">');
     expect(members).toContain('[&_thead_th]:top-[var(--notice-h,0px)]');
     expect(members).toContain(":style=\"{ '--notice-h': `${noticeBarHeight}px` }\"");
   });
@@ -697,5 +697,22 @@ describe('20차 셸 정리 (2027-01-02)', () => {
     expect(members).toContain("via === 'add' ? '명단에는 추가됨'");
     expect(members).toContain("via === 'add' ? 'PIN 초기화로 새 임시 PIN 발급'");
     expect(members).toContain("(m) => showActionError(`${row.name} · ${m}`)");
+  });
+});
+
+describe('21차 셸 정리 (2027-01-02)', () => {
+  it('접속 기록 잠금은 채운 destructive + 자물쇠, PIN 실패는 외곽선으로 한 단계 낮춤', () => {
+    expect(logs).toContain("login_failed: { label: 'PIN 실패',     variant: 'outline', class: 'border-destructive text-destructive-strong' },");
+    expect(logs).toContain("locked:       { label: '잠금',         variant: 'destructive', icon: Lock },");
+    expect(logs).toContain("import { AlertCircle, Lock, RefreshCw } from 'lucide-vue-next';");
+    // 표·상세 두 배지 모두 아이콘을 글자 앞에 장식으로 붙인다
+    const iconTags = logs.match(/<component :is="rowMeta\((?:row|detailRow)\)\.icon"[^>]*aria-hidden="true" \/>/g) ?? [];
+    expect(iconTags).toHaveLength(2);
+  });
+  it('복귀 안내는 초점 이동 하나로 알린다 (live 영역 없음, 버튼이 문장을 설명으로 읽음)', () => {
+    expect(members).not.toContain('<div role="status" aria-live="polite" class="empty:sr-only">');
+    expect(members).toContain('aria-label="안내 닫기" aria-describedby="restore-notice-text"');
+    expect(members.match(/aria-describedby="restore-notice-text"/g) ?? []).toHaveLength(2);
+    expect(members).toMatch(/await load\(\);\s+await focusNotice\(\);/);
   });
 });

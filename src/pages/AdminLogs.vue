@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { AlertCircle, RefreshCw } from 'lucide-vue-next';
+import { AlertCircle, Lock, RefreshCw } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useCompactTable } from '@/composables/useCompactTable';
@@ -68,13 +68,16 @@ interface AuthEventRow {
 // 보이지 않도록 아래에서 기본값을 준다.
 // 자동 로그아웃(유휴)과 로그인 만료(세션 기한)는 둘 다 시스템이 끝낸 접속이라 outline 으로
 // 묶되, 만료에는 muted 바탕을 한 단계 얹어 훑어볼 때도 모양으로 갈린다(글자가 주 구분).
+// PIN 실패와 잠금은 둘 다 위험 사건이지만 무게가 다르다. 잠금은 회원이 로그인하지 못하는
+// 상태라 먼저 찾아야 하므로 채운 destructive + 자물쇠 아이콘, PIN 실패는 외곽선 + 위험 글자로
+// 한 단계 낮춘다. 색이 아니라 채움·아이콘·글자로 갈린다.
 const EVENT_META = {
   open:         { label: '접속 중',      variant: 'default'     },
   logout:       { label: '로그아웃',     variant: 'secondary'   },
   idle_timeout: { label: '자동 로그아웃', variant: 'outline'     },
   expired:      { label: '로그인 만료',  variant: 'outline', class: 'bg-muted' },
-  login_failed: { label: 'PIN 실패',     variant: 'destructive' },
-  locked:       { label: '잠금',         variant: 'destructive' },
+  login_failed: { label: 'PIN 실패',     variant: 'outline', class: 'border-destructive text-destructive-strong' },
+  locked:       { label: '잠금',         variant: 'destructive', icon: Lock },
   pin_reset:    { label: 'PIN 초기화',   variant: 'secondary'   },
 } as const;
 
@@ -84,6 +87,8 @@ interface EventMeta {
   label: string;
   variant: 'default' | 'secondary' | 'outline' | 'destructive';
   class?: string;
+  /** 글자 앞 아이콘(장식). 같은 색 사건 중 무거운 쪽을 모양으로 먼저 보이게 한다. */
+  icon?: Component;
 }
 
 function eventMeta(event: string): EventMeta {
@@ -470,7 +475,7 @@ function openDetail(row: AuthEventRow): void {
                     </TableCell>
                     <TableCell class="font-mono whitespace-nowrap hidden sm:table-cell">{{ formatEnd(row) }}</TableCell>
                     <TableCell class="text-center whitespace-nowrap">
-                      <Badge :variant="rowMeta(row).variant" class="px-2 text-sm" :class="rowMeta(row).class">{{ rowMeta(row).label }}</Badge>
+                      <Badge :variant="rowMeta(row).variant" class="gap-1 px-2 text-sm" :class="rowMeta(row).class"><component :is="rowMeta(row).icon" v-if="rowMeta(row).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{{ rowMeta(row).label }}</Badge>
                     </TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ formatDuration(row.duration_seconds) }}
@@ -512,7 +517,7 @@ function openDetail(row: AuthEventRow): void {
             <span class="font-mono">{{ formatWhenFull(detailRow.occurred_at) }}</span>
           </DetailItem>
           <DetailItem label="구분">
-            <Badge :variant="rowMeta(detailRow).variant" class="px-2 text-sm" :class="rowMeta(detailRow).class">{{ rowMeta(detailRow).label }}</Badge>
+            <Badge :variant="rowMeta(detailRow).variant" class="gap-1 px-2 text-sm" :class="rowMeta(detailRow).class"><component :is="rowMeta(detailRow).icon" v-if="rowMeta(detailRow).icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{{ rowMeta(detailRow).label }}</Badge>
           </DetailItem>
           <DetailItem v-if="detailRow.kind === 'session'" label="접속 시간">
             <span class="font-mono">{{ formatDuration(detailRow.duration_seconds) }}</span>

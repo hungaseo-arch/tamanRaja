@@ -607,7 +607,7 @@ async function restore(row: AdminMemberRow): Promise<void> {
     return;
   }
 
-  // 완료 알림은 안내 줄(role=status) 하나로 한다. 토스트까지 띄우면 같은 말을 두 번 읽는다.
+  // 완료 알림은 안내 줄 하나로 한다(초점 받는 버튼이 문장을 설명으로 읽음). 토스트까지 띄우면 같은 말을 두 번 읽는다.
   restoreNotice.value = {
     id: row.id,
     name: row.name,
@@ -879,7 +879,8 @@ watch(compact, (isCompact) => {
       </div>
 
       <!-- 휴면 해제 직후의 [되돌리기]. 닫을 때까지 남는다(시간 제한 없음).
-           알림 영역은 늘 DOM 에 두고 안의 줄만 바꾼다. 새로 생긴 status 는 무시되는 조합이 있다. -->
+           알림은 초점 이동 하나로 한다. 초점을 받는 버튼이 aria-describedby 로 안내 문장을 읽으므로
+           live 영역(role=status)을 두지 않는다. 둘 다 두면 안내 문장 + 버튼 이름이 두 번 읽힌다. -->
       <!-- sticky: 긴 명단 아래쪽에서 복귀를 눌러도 안내 줄이 보이는 자리에 붙어, 초점을 옮겨도 스크롤이 튀지 않는다. -->
       <div ref="noticeBarEl" class="sticky top-0 z-40 flex flex-col gap-2">
         <!-- 조치 실패(임시 PIN 수신·복귀·되돌리기). 복구 지시라 닫을 때까지 남긴다. 늘 있는 알림 틀. -->
@@ -899,25 +900,24 @@ watch(compact, (isCompact) => {
             </AlertDescription>
           </Alert>
         </div>
-        <div role="status" aria-live="polite" class="empty:sr-only">
-          <div
-            v-if="restoreNotice"
-            ref="noticeEl"
-            class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
-          >
-            <p class="mr-auto min-w-0">{{ restoreNotice.text }}</p>
-            <div class="flex items-center gap-2">
-              <Button
-                v-if="noticeUndoable"
-                variant="outline"
-                size="sm"
-                :disabled="busyId === restoreNotice.id"
-                @click="undoRestore()"
-              >{{ busyId === restoreNotice.id ? '되돌리는 중…' : '되돌리기' }}</Button>
-              <Button variant="ghost" size="icon" aria-label="안내 닫기" @click="closeNotice()">
-                <X class="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
+        <div
+          v-if="restoreNotice"
+          ref="noticeEl"
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-card px-3 py-2 text-sm"
+        >
+          <p id="restore-notice-text" class="mr-auto min-w-0">{{ restoreNotice.text }}</p>
+          <div class="flex items-center gap-2">
+            <Button
+              v-if="noticeUndoable"
+              variant="outline"
+              size="sm"
+              aria-describedby="restore-notice-text"
+              :disabled="busyId === restoreNotice.id"
+              @click="undoRestore()"
+            >{{ busyId === restoreNotice.id ? '되돌리는 중…' : '되돌리기' }}</Button>
+            <Button variant="ghost" size="icon" aria-label="안내 닫기" aria-describedby="restore-notice-text" @click="closeNotice()">
+              <X class="h-4 w-4" aria-hidden="true" />
+            </Button>
           </div>
         </div>
       </div>
