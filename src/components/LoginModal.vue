@@ -80,10 +80,13 @@ async function handleLogout(): Promise<void> {
   await logout();
   router.push(ROUTE_PATHS.HOME);
 }
+
+// 참석 저장·PIN 저장 중에는 창 닫기·로그아웃을 막는다 (저장 결과를 못 보고 닫히지 않게)
+const dialogBusy = computed(() => !!props.savingAttendance || pinSaving.value);
 </script>
 
 <template>
-  <Dialog v-model:open="isOpen" content-class="sm:max-w-sm" :close-on-outside="false" :busy="!!savingAttendance || pinSaving" :label="isLoggedIn ? '계정' : '로그인'">
+  <Dialog v-model:open="isOpen" content-class="sm:max-w-sm" :close-on-outside="false" :busy="dialogBusy" :label="isLoggedIn ? '계정' : '로그인'">
     <!-- 로그인 상태 → 이름 줄(로그아웃) + [참석 확인] / [PIN 변경]
          로그아웃은 탭 밖 이름 줄에 둔다. 창은 늘 참석 확인 탭으로 열리므로,
          PIN 변경 탭 안에 두면 로그아웃하려고 탭을 한 번 더 눌러야 했다. -->
@@ -93,7 +96,7 @@ async function handleLogout(): Promise<void> {
            로그아웃은 툴바가 아니라 창 안 주요 동작이라 모바일 44px(size sm). -->
       <div class="flex items-center gap-3 pr-12">
         <p class="min-w-0 truncate text-lg font-bold">{{ currentMember?.name }} 님</p>
-        <Button variant="outline" size="sm" class="shrink-0 gap-1.5" @click="handleLogout">
+        <Button variant="outline" size="sm" class="shrink-0 gap-1.5" :disabled="dialogBusy" @click="handleLogout">
           <LogOut class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           로그아웃
         </Button>
@@ -114,7 +117,7 @@ async function handleLogout(): Promise<void> {
             :current-attended="attendanceAttended"
             :saving="savingAttendance"
             @save="(attended: boolean | null) => emit('save-attendance', attended)"
-            @cancel="isOpen = false"
+            @cancel="!dialogBusy && (isOpen = false)"
           />
         </TabsContent>
 

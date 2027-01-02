@@ -113,18 +113,26 @@ export function describeLoginError(result: Exclude<LoginResult, { ok: true }>): 
 export const CHANGE_PIN_NETWORK_MESSAGE = '서버 연결 실패 · PIN은 바뀌지 않음 · 인터넷 연결 확인 후 다시 시도';
 
 /**
- * PIN 변경 실패 사유를 사용자 문구로 옮긴다.
- * oldLabel : 기존 PIN 칸 이름. "임시 PIN" 으로 들어온 회원에게만 임시 PIN 안내를 붙인다.
+ * PIN 변경 폼의 쓰임. temporary : 임시 PIN 으로 들어온 회원의 강제 변경 창.
+ * 칸 이름·오류 문구가 이 값 하나로 정해진다 (문자열 비교 대신).
  */
+export type PinChangeMode = 'normal' | 'temporary';
+
+/** 기존 PIN 칸의 이름 */
+export function oldPinLabel(mode: PinChangeMode): string {
+  return mode === 'temporary' ? '임시 PIN' : '기존 PIN';
+}
+
+/** PIN 변경 실패 사유를 사용자 문구로 옮긴다. */
 export function describeChangePinError(
   result: Exclude<ChangePinResult, { ok: true }>,
-  oldLabel = '기존 PIN'
+  mode: PinChangeMode = 'normal'
 ): string {
   switch (result.reason) {
     case 'invalid':
-      return oldLabel === '임시 PIN'
+      return mode === 'temporary'
         ? '임시 PIN 불일치 · 관리자에게 받은 4자리 확인'
-        : `${oldLabel} 불일치`;
+        : '기존 PIN 불일치';
     case 'same':
       return '새 PIN이 기존 PIN과 같음';
     case 'weak':

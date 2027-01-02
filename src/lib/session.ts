@@ -111,7 +111,7 @@ export function describeSessionEnd(reason: SessionEndReason, role?: MemberRole):
     case 'expired':
       return '로그인 유지 기간(30일) 만료 · 다시 로그인 필요';
     case 'revoked':
-      return '서버에서 로그인 해제됨 (다른 기기에서 PIN 변경·관리자 PIN 초기화·장기 미사용) · 다시 로그인 필요';
+      return '로그인 만료 (다른 기기에서 PIN 변경·관리자 PIN 초기화·장기 미사용) · 다시 로그인 필요';
   }
 }
 

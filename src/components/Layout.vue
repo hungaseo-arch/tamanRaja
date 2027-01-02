@@ -8,9 +8,12 @@ import DialogTitle from '@/components/ui/DialogTitle.vue';
 import { useAuth } from '@/composables/useAuth';
 import { ROUTE_PATHS } from '@/lib';
 import { cn } from '@/lib/utils';
+import logoUrl from '@/assets/logo.svg';
 
 interface Props {
   onLoginClick: () => void;
+  /** 본인의 대상 달 참석 응답 (참석·불참·미정·미응답). 모르면 비운다. */
+  attendanceStatus?: string;
 }
 
 defineProps<Props>();
@@ -114,7 +117,7 @@ function isActive(path: string): boolean {
             class="flex items-center gap-2 sm:gap-3 min-w-0 text-foreground no-underline hover:opacity-80"
             :aria-label="isLoggedIn ? '따만라자 골프모임 · 월간 기록으로 이동' : '따만라자 골프모임 · 홈으로 이동'"
           >
-            <span class="text-2xl sm:text-4xl shrink-0" aria-hidden="true">🏌️</span>
+            <img :src="logoUrl" alt="" class="h-8 w-8 sm:h-10 sm:w-10 shrink-0" width="40" height="40" />
             <span class="text-base sm:text-xl font-bold whitespace-nowrap truncate">따만라자 골프모임</span>
           </RouterLink>
 
@@ -150,19 +153,20 @@ function isActive(path: string): boolean {
                  자른다. 375px 에서 로고(약 130px)와 합쳐도 헤더 폭 351px 안이다. -->
             <!-- 참석 응답은 메뉴가 아니라 이 버튼 안(계정 창 첫 탭)에 있다. 이름만
                  두면 참석을 찾는 회원에게 단서가 없어 두 번째 줄에 '참석 응답'을
-                 적는다. 44px 높이 안에 14px·13px 두 줄이 들어간다. -->
+                 적는다. 44px 높이 안에 14px·13px 두 줄이 들어간다.
+                 응답 상태(참석·불참·미정·미응답)를 뒤에 붙여 창을 열지 않고도 확인하게 한다. -->
             <Button
               v-if="isLoggedIn && currentMember"
               variant="outline"
               size="sm"
-              class="h-11 sm:h-11 gap-2 max-w-40 px-2.5"
-              :aria-label="`${currentMember.name} 참석 응답 · 계정 창 열기(PIN 변경·로그아웃)`"
+              class="h-11 sm:h-11 gap-2 max-w-44 px-2.5"
+              :aria-label="`${currentMember.name} 참석 응답${attendanceStatus ? ` ${attendanceStatus}` : ''} · 계정 창 열기(PIN 변경·로그아웃)`"
               @click="onLoginClick"
             >
               <User class="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
               <span class="flex min-w-0 flex-col items-start leading-tight">
                 <span class="max-w-24 truncate font-medium sm:max-w-32">{{ currentMember.name }}</span>
-                <span class="text-[13px] font-normal text-muted-foreground">참석 응답</span>
+                <span class="max-w-28 truncate text-[13px] font-normal text-muted-foreground">참석 응답<template v-if="attendanceStatus"> · <span :class="attendanceStatus === '미응답' ? 'text-warning font-medium' : 'text-foreground'">{{ attendanceStatus }}</span></template></span>
               </span>
             </Button>
             <Button v-else variant="default" size="sm" class="gap-1.5" @click="onLoginClick">

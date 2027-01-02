@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { AlertCircle, CheckCircle2 } from 'lucide-vue-next';
-import { CHANGE_PIN_NETWORK_MESSAGE, describeChangePinError, useAuth } from '@/composables/useAuth';
+import { CHANGE_PIN_NETWORK_MESSAGE, describeChangePinError, oldPinLabel, useAuth, type PinChangeMode } from '@/composables/useAuth';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Label from '@/components/ui/Label.vue';
@@ -14,11 +14,12 @@ import AlertDescription from '@/components/ui/AlertDescription.vue';
  * 남기지 않는다 — 부모는 key 를 바꿔 새로 그리는 것으로 비운다.
  */
 interface Props {
-  /** 기존 PIN 칸의 이름. 임시 PIN 으로 들어온 경우 "임시 PIN" 으로 바꿔 부른다. */
-  oldLabel?: string;
+  /** temporary : 임시 PIN 으로 들어온 회원. 칸 이름이 "임시 PIN" 이 되고 오류 안내가 붙는다. */
+  mode?: PinChangeMode;
 }
 
-const props = withDefaults(defineProps<Props>(), { oldLabel: '기존 PIN' });
+const props = withDefaults(defineProps<Props>(), { mode: 'normal' });
+const oldLabel = computed(() => oldPinLabel(props.mode));
 const emit = defineEmits<{ (e: 'changed'): void; (e: 'busy', value: boolean): void }>();
 
 const { changePin } = useAuth();
@@ -67,7 +68,7 @@ async function handleSubmit(e: Event): Promise<void> {
   success.value = false;
 
   if (oldPin.value.length !== 4) {
-    await fail('old', `${props.oldLabel} 4자리 입력 필요`);
+    await fail('old', `${oldLabel.value} 4자리 입력 필요`);
     return;
   }
   if (newPin.value.length !== 4) {
@@ -98,12 +99,12 @@ async function handleSubmit(e: Event): Promise<void> {
       // 서버에 닿지 못했거나 서버 오류면 입력 칸 잘못이 아니다. 칸을 빨갛게 하지 않고
       // 입력도 그대로 둔다.
       if (result.reason === 'network' || result.reason === 'error') {
-        error.value = describeChangePinError(result, props.oldLabel);
+        error.value = describeChangePinError(result, props.mode);
         errorField.value = null;
         return;
       }
       const field: Field = result.reason === 'same' || result.reason === 'weak' ? 'new' : 'old';
-      await fail(field, describeChangePinError(result, props.oldLabel));
+      await fail(field, describeChangePinError(result, props.mode));
     }
   } catch {
     // 서버에 닿지 못했다. PIN 은 바뀌지 않았으니 입력을 그대로 두고 다시 누르게 한다.

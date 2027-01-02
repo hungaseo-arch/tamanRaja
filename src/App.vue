@@ -75,6 +75,15 @@ const attendanceAttended = computed((): boolean | null | undefined => {
 
 const ATTENDANCE_LABEL: Record<string, string> = { true: '참석', false: '불참', null: '미정' };
 
+// 헤더 계정 버튼에 보일 응답 상태. 기록이 없으면 '미응답'.
+// 데이터를 받기 전(또는 받기 실패)에는 기록이 비어 있어 응답한 회원도 '미응답'으로 보이므로
+// 상태를 넘기지 않는다 — 헤더는 "참석 응답"만 표시한다.
+const attendanceStatus = computed(() =>
+  currentMember.value && dataInitialized.value
+    ? (ATTENDANCE_LABEL[String(attendanceAttended.value)] ?? '미응답')
+    : undefined
+);
+
 // 저장이 끝나기 전에는 창을 닫지 않는다. 실패하면 창이 그대로 열려 있어
 // 사유를 보고 바로 다시 누를 수 있다.
 async function handleSaveAttendance(attended: boolean | null): Promise<void> {
@@ -181,7 +190,7 @@ onMounted(async () => {
   <!-- 홈(로그인) 페이지는 Layout 없이 렌더링 -->
   <RouterView v-if="route.path === ROUTE_PATHS.HOME" />
 
-  <Layout v-else :on-login-click="openLoginModal">
+  <Layout v-else :on-login-click="openLoginModal" :attendance-status="attendanceStatus">
     <!-- 초기화 전에만 로딩·오류를 그린다. 저장 후 백그라운드 리로드 때는
          이미 화면에 표가 있으므로 갈아엎지 않는다. -->
     <AsyncState
@@ -220,7 +229,7 @@ onMounted(async () => {
           <li>PIN 분실 시 관리자에게 초기화 요청</li>
         </ul>
       </div>
-      <PinChangeForm old-label="임시 PIN" @changed="onForcedPinChanged" @busy="(v: boolean) => (forcedPinSaving = v)" />
+      <PinChangeForm mode="temporary" @changed="onForcedPinChanged" @busy="(v: boolean) => (forcedPinSaving = v)" />
       <div class="border-t border-border pt-3">
         <Button variant="ghost" size="sm" class="w-full" :disabled="forcedPinSaving" @click="logoutFromPinChange">
           나중에 바꾸기 (로그아웃)
