@@ -132,6 +132,7 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
       out.humanity = humMap.get(r.member_id as number) ?? null;
       return out as unknown as Row;
     });
+  refreshFailed.value = false;
   return !hum.error;
 }
 onMounted(() => void load());
@@ -147,6 +148,9 @@ const humBlocked = computed(() => humError.value !== null);
 const humRetrying = ref(false);
 /** 다시 시도 결과를 읽어 주는 상시 live 영역 문구 (알림 상자는 성공하면 사라지므로 따로 둔다). */
 const humStatus = ref('');
+// 저장은 성공했지만 직후 재조회가 실패한 상태. 토스트는 몇 초 뒤 사라지므로 표 위 경고 줄로 남긴다.
+// 인간미 조회 실패(humError)는 자체 경고 상자가 있어 그때는 이 줄을 띄우지 않는다.
+const refreshFailed = ref(false);
 const HUM_ERROR_ID = 'pp-hum-load-error';
 const tableEl = ref<HTMLElement | null>(null);
 /** 인간미만 다시 읽는다. 표는 골격으로 바꾸지 않는다. 성공하면 알림 상자가 사라지므로
@@ -242,11 +246,17 @@ const sorted = computed(() => {
   return [...rows.value].sort((a, b) => {
     const av = sortValue(a, k);
     const bv = sortValue(b, k);
+    // 빈 값('—' : 25년·26년 기준 없음 등)은 0 이 아니다. 정렬 방향과 관계없이 항상 끝으로 보낸다.
+    const aNil = av === null || av === undefined;
+    const bNil = bv === null || bv === undefined;
     let c: number;
-    if (typeof av === 'string' || typeof bv === 'string') c = String(av).localeCompare(String(bv), 'ko');
-    else c = (av ?? 0) - (bv ?? 0);
-    // 같은 값이면 27년 제안, 이름 순으로 고정해 정렬이 흔들리지 않게 한다.
-    return c * dir || a.std_hc - b.std_hc || a.member_name.localeCompare(b.member_name, 'ko');
+    if (aNil || bNil) {
+      if (aNil !== bNil) return aNil ? 1 : -1;
+      c = 0;
+    } else if (typeof av === 'string' || typeof bv === 'string') c = String(av).localeCompare(String(bv), 'ko') * dir;
+    else c = (av - bv) * dir;
+    // 같은 값(둘 다 빈 값 포함)이면 27년 제안, 이름 순으로 고정해 정렬이 흔들리지 않게 한다.
+    return c || a.std_hc - b.std_hc || a.member_name.localeCompare(b.member_name, 'ko');
   });
 });
 
@@ -512,6 +522,20 @@ const dirtyRows = computed(() =>
 const dirty = computed(() => dirtyRows.value.length > 0);
 // 취소 : 바뀐 칸이 있으면 확인 창을 먼저 띄운다 (저장 버튼 옆이라 잘못 누르기 쉽다).
 const discardOpen = ref(false);
+/** 화면 이동 중 띄운 확인 창이면 답을 기다리는 라우터 가드의 resolve. 창 문구·버튼 이름도 이동용으로 바꾼다. */
+let leaveResolve: ((ok: boolean) => void) | null = null;
+const leavePending = ref(false);
+function settleLeave(ok: boolean): void {
+  const resolve = leaveResolve;
+  leaveResolve = null;
+  leavePending.value = false;
+  resolve?.(ok);
+}
+// 창을 "계속 수정"·Esc·바깥 클릭으로 닫으면 이동을 취소한다.
+watch(discardOpen, (open) => {
+  if (open) leavePending.value = leaveResolve !== null;
+  else settleLeave(false);
+});
 function cancelEdit(): void {
   if (saving.value) return;
   if (dirty.value) {
@@ -522,9 +546,30 @@ function cancelEdit(): void {
   focusEditButton();
 }
 function discardEdit(): void {
+  const leaving = leaveResolve !== null;
+  // 이동 허락을 창 닫힘(watch 의 취소 처리)보다 먼저 보낸다.
+  settleLeave(true);
   discardOpen.value = false;
   endEdit();
-  focusEditButton();
+  if (!leaving) focusEditButton();
+}
+const refreshRetrying = ref(false);
+async function retryRefresh(): Promise<void> {
+  if (refreshRetrying.value) return;
+  refreshRetrying.value = true;
+  humStatus.value = '';
+  const ok = await load({ silent: true });
+  refreshRetrying.value = false;
+  if (ok) {
+    refreshFailed.value = false;
+    humStatus.value = '다시 불러오기 완료 · 서버 값으로 표시';
+    void nextTick(() => {
+      const target = document.getElementById(EDIT_BUTTON_ID) ?? tableEl.value;
+      target?.focus({ preventScroll: true });
+    });
+  } else if (!humError.value) {
+    humStatus.value = '다시 불러오기 실패 · 잠시 뒤 다시 시도';
+  }
 }
 // 저장 버튼은 바로 보내지 않고 변경 건수와 이름을 보여 주는 확인 창을 먼저 연다.
 // 인간미는 27년 기준에 바로 더해지므로 잘못 누른 저장을 한 번 걸러 준다.
@@ -575,8 +620,14 @@ async function saveEdit(): Promise<boolean> {
     if (err) throw err;
     const res = data as { ok: boolean; message?: string; saved?: number };
     if (!res.ok) throw new Error(res.message ?? '');
+    // 저장이 끝난 값은 먼저 표에 반영한다. 재조회가 실패해도 표가 저장 전 값으로 남아
+    // 관리자가 저장이 안 된 줄 알고 다시 입력하지 않게 한다.
+    const savedMap = new Map(items.map((it) => [it.member_id, it.adj]));
+    rows.value = rows.value.map((r) => (savedMap.has(r.member_id) ? { ...r, humanity: savedMap.get(r.member_id) ?? null } : r));
     // 서버가 받은 값을 다시 읽어 화면과 DB 가 어긋나지 않게 한다. 표는 그대로 둔 채 값만 바꾼다.
     const reloaded = await load({ silent: true });
+    // 인간미만 못 읽은 경우(humError)는 산정결과를 새로 받았고 자체 경고 상자가 따로 뜬다.
+    refreshFailed.value = !reloaded && !humError.value;
     endEdit();
     toast({
       title: '인간미 저장 완료',
@@ -652,9 +703,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnloa
 // 앱 안에서 다른 화면으로 옮길 때도 미저장 입력을 확인한다 (beforeunload 는 새로고침·탭 닫기만 잡는다).
 // 라우터 밖(단위 테스트 렌더 등)에서는 가드를 걸 곳이 없으므로 건너뛴다.
 if (inject(matchedRouteKey, null)?.value) {
+  // 브라우저 기본 confirm 대신 취소 확인과 같은 앱 안 창을 띄우고, 고른 답으로 이동을 정한다.
   onBeforeRouteLeave(() => {
     if (!hasUnsaved.value) return true;
-    return window.confirm(`저장하지 않은 인간미 변경 ${dirtyRows.value.length}건 있음 · 이동 시 입력 내용 삭제\n(확인 : 이동, 취소 : 계속 수정)`);
+    settleLeave(false);
+    return new Promise<boolean>((resolve) => {
+      leaveResolve = resolve;
+      discardOpen.value = true;
+    });
   });
 }
 
@@ -706,6 +762,25 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           </Button>
         </div>
       </Alert>
+      <!-- 저장 성공 뒤 재조회 실패 : 표는 저장한 값으로 바꿔 두고, 서버 값 확인 수단을 표 위에 남긴다. -->
+      <Alert v-if="refreshFailed && !humError" variant="warning" class="pp-hum-alert">
+        <div class="pp-hum-alert-body">
+          <p class="m-0">
+            <strong>인간미 저장 완료</strong> : 화면 갱신 실패
+            <br />표는 저장한 값으로 표시 · 서버 값 확인은 다시 불러오기
+          </p>
+          <Button
+            variant="outline"
+            size="bar"
+            class="gap-1.5 shrink-0"
+            :aria-disabled="refreshRetrying || undefined"
+            @click="retryRefresh"
+          >
+            <RefreshCw class="h-4 w-4" aria-hidden="true" />
+            {{ refreshRetrying ? '다시 불러오는 중…' : '다시 불러오기' }}
+          </Button>
+        </div>
+      </Alert>
       <p class="sr-only" role="status" aria-live="polite">{{ humStatus }}</p>
       <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 수정 중 저장·취소는 표 아래 고정 줄에 있다. -->
       <div class="pp-head-row">
@@ -727,7 +802,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               :id="EDIT_BUTTON_ID"
               variant="outline"
               size="bar"
-              :disabled="humBlocked"
+              class="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+              :aria-disabled="humBlocked || undefined"
               :aria-describedby="humBlocked ? HUM_ERROR_ID : undefined"
               @click="startEdit()"
             >인간미 수정</Button>
@@ -790,7 +866,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                     autocomplete="off"
                     :maxlength="3"
                     :id="`hum-${r.member_id}`"
-                    :class="cn('mx-auto h-11 sm:h-8 sm:pointer-coarse:h-11 w-12 sm:w-14 px-1 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
+                    size="cell"
+                    :class="cn('mx-auto sm:pointer-coarse:h-11 w-12 sm:w-14 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
                     :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX} 정수)`"
                     :ariaInvalid="showInvalid(r)"
                     :ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"
@@ -954,18 +1031,18 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <div class="space-y-3 px-1 pt-1">
         <h2 class="text-base font-bold m-0">저장하지 않은 변경 {{ dirtyRows.length }}건 버리기</h2>
         <p class="text-sm text-muted-foreground m-0">
-          {{ dirtyRows.map((r) => r.member_name).join(' · ') }} 입력 삭제 · 저장된 값으로 되돌림
+          {{ dirtyRows.map((r) => r.member_name).join(' · ') }} 입력 삭제 · 저장된 값으로 되돌림<template v-if="leavePending"> · 다른 화면으로 이동</template>
         </p>
         <div class="flex justify-end gap-2 pt-1">
           <Button variant="outline" @click="discardOpen = false">계속 수정</Button>
-          <Button variant="destructive" @click="discardEdit">변경 버리기</Button>
+          <Button variant="destructive" @click="discardEdit">{{ leavePending ? '변경 버리고 이동' : '변경 버리기' }}</Button>
         </div>
       </div>
     </Dialog>
 
     <!-- 상세 창은 산식 ①~⑨ 순서 그대로다. 단계마다 본문 산식 원문을 한 줄로 병기해 창 안에서 값과 산식을 대조한다.
          번호를 누르면 창을 닫고 2번 섹션의 같은 단계로 간다("읽던 곳으로"가 창을 같은 단계 위치로 다시 연다). -->
-    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정 근거 · 단계마다 산식 병기 · 번호 누르면 산식 설명">
+    <RowDetailDialog v-model:open="dialogOpen" :title="selected?.member_name ?? ''" subtitle="27년 기준핸디 산정 근거 · 단계마다 산식 함께 표시 · 번호 누르면 산식 설명">
       <template v-if="selected">
         <HandicapDetailStep label="26년 기준 → 27년 기준" strong>
           <span>{{ selected.prev_std_hc ?? '—' }} → <span class="pp-std">{{ fmtFinal(selected) }}</span></span>
@@ -1166,10 +1243,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     vertical-align: bottom;
     line-height: 1.3;
   }
-  /* 숫자 열 머리글도 성명과 같은 본문 글꼴. .num 의 고정폭 글꼴은 본문 숫자 칸에만 쓴다. */
-  .pp-results thead th.num {
-    font-family: inherit;
-  }
+  /* 숫자 열 머리글 본문 글꼴은 policy.css(.policy-table thead th.num)가 공용으로 맡는다. */
   /* 본문 행은 모든 칸을 세로 가운데로 맞춘다. 입력 상자가 있어도 성명·숫자가 같은 줄에 놓인다. */
   .pp-results tbody th,
   .pp-results tbody td {

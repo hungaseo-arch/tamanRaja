@@ -35,7 +35,8 @@ describe('상태 표시 통일', () => {
 describe('임시 PIN 창', () => {
   it('바깥 클릭·Esc·X 로 닫히지 않고 버튼으로만 닫힌다', () => {
     expect(admin).toMatch(/v-model:open="tempPinOpen"[^>]*:dismissible="false"/);
-    expect(admin).toMatch(/<Button[^>]*@click="tempPinOpen = false">확인<\/Button>/);
+    // 닫기 버튼 이름은 복사 여부에 따라 '확인' 또는 '복사 안 하고 닫기' (AdminMembers re8).
+    expect(admin).toMatch(/<Button[^>]*@click="tempPinOpen = false">\s*\{\{ tempPinCopied \? '확인' : '복사 안 하고 닫기' \}\}/);
   });
 });
 
@@ -180,8 +181,8 @@ describe('핸디 정책 2027-01-01 3회차 보강', () => {
   });
   it('머리·저장 줄 버튼은 공용 size="bar" 규격을 쓰고 높이를 덮어쓰지 않는다', () => {
     expect(table).not.toContain('min-h-11 sm:min-h-0');
-    // 내 줄 보기 · 인간미 수정 · 저장 줄 취소·저장 · 인간미 조회 실패 다시 시도
-    expect(table.match(/size="bar"/g)?.length).toBe(5);
+    // 내 줄 보기 · 인간미 수정 · 저장 줄 취소·저장 · 인간미 조회 실패 다시 시도 · 저장 후 갱신 실패 다시 불러오기
+    expect(table.match(/size="bar"/g)?.length).toBe(6);
   });
   it('로그인 회원 행이 있을 때만 "내 줄 보기"를 보인다', () => {
     expect(table).toMatch(/<Button v-if="selfRow"[^>]*@click="goSelfRow">내 줄 보기<\/Button>/);
@@ -210,7 +211,9 @@ describe('핸디 정책 re7 보강', () => {
     expect(table).toContain("humBlocked ? '27년 기준 (표시 중지)'");
   });
   it('실패 중에는 인간미 수정·칸 버튼·저장을 막는다', () => {
-    expect(table).toMatch(/:id="EDIT_BUTTON_ID"[\s\S]*?:disabled="humBlocked"/);
+    // 잠금은 aria-disabled + 클릭 가드(startEdit) : 초점을 받아 사유(aria-describedby)를 낭독한다.
+    expect(table).toMatch(/:id="EDIT_BUTTON_ID"[\s\S]*?:aria-disabled="humBlocked \|\| undefined"[\s\S]*?:aria-describedby="humBlocked \? HUM_ERROR_ID : undefined"/);
+    expect(table).not.toContain(':disabled="humBlocked"');
     expect(table).toMatch(/v-else-if="humBlocked">—<span class="sr-only"> 조회 실패<\/span><\/template>\s+<button\s+v-else-if="isAdmin"/);
     expect(table).toMatch(/function startEdit[\s\S]*?if \(humBlocked\.value\) return;/);
     expect(table).toMatch(/function saveEdit[\s\S]*?\|\| humBlocked\.value\) return false;/);
@@ -236,5 +239,59 @@ describe('핸디 정책 re7 보강', () => {
     expect(policy).toMatch(/<div role="status" aria-live="polite">\s+<p v-if="courseRatingsLoading"/);
     expect(policy).toMatch(/\.policy-toc-link:hover \.policy-toc-no \{[^}]*color: var\(--primary-strong\);/);
     expect(table).toMatch(/\.pp-expand:focus-visible \{[^}]*outline-offset: 0;/);
+  });
+});
+
+describe('핸디 정책 re8 보강', () => {
+  const step = readFileSync('src/components/handicap/HandicapDetailStep.vue', 'utf-8');
+  it('정책 표 숫자 열 머리글과 한글 섞인 값 칸은 본문 글꼴이다 (공용 규칙)', () => {
+    expect(policyCss).toMatch(/\.policy-table thead th\.num,\s+\.policy-table \.num\.num-ko \{\s+font-family: inherit;/);
+    expect(table).not.toMatch(/\.pp-results thead th\.num \{\s+font-family/);
+    expect(policy).toContain('<td class="num num-ko">{{ l.limit }}</td>');
+    expect(policy).toContain('<td class="num num-ko pp-disadv">2.5타 불리</td>');
+    expect(policy).toContain('<td class="num num-ko">{{ c.over }}</td>');
+  });
+  it('결과 표 정렬은 빈 값을 0 으로 보지 않고 방향과 관계없이 끝으로 보낸다', () => {
+    expect(table).not.toContain('(av ?? 0) - (bv ?? 0)');
+    expect(table).toMatch(/if \(aNil !== bNil\) return aNil \? 1 : -1;/);
+  });
+  it('참고 표 문장 열(설명·의미·사유)은 머리글·칸 모두 왼쪽 정렬이다', () => {
+    for (const h of ['설명', '의미', '사유']) expect(policy).toContain(`<th scope="col" class="pp-left">${h}</th>`);
+    expect(policy).toContain('<td class="pp-left">{{ b.desc }}</td>');
+    expect(policy).toContain('<td class="pp-left">{{ a.meaning }}</td>');
+    expect(policy).toContain('<td class="pp-left">{{ l.reason }}</td>');
+  });
+  it('모바일 보조 줄은 캡션 규격(13px·400·흐린 잉크)이다', () => {
+    expect(policy).toMatch(/\.pw-only \{[^}]*font-size: 0\.8125rem;[^}]*font-weight: 400;[^}]*color: var\(--muted-foreground\);/);
+    // 부호 색(pp-up·pp-down)이 보조 줄 흐린 잉크를 덮도록 뒤에 선언한다.
+    expect(policy.indexOf('.pp-up {')).toBeGreaterThan(policy.indexOf('.pw-only {'));
+  });
+  it('한도 적용자 목록은 "증감" 라벨·부호 색·적용 한도를 함께 보인다', () => {
+    expect(policy).toMatch(/증감 <span class="font-mono" :class="signClass\(m\.before\)">/);
+    expect(policy).toContain(':class="signClass(m.after)"');
+    expect(policy).toContain("rule: '표본 부족 ±1타'");
+    expect(policy).toContain('({{ m.rule }})');
+  });
+  it('저장 성공 뒤 재조회 실패 : 저장값을 표에 반영하고 표 위 경고 줄과 다시 불러오기를 남긴다', () => {
+    expect(table).toMatch(/savedMap\.has\(r\.member_id\)[\s\S]*?await load\(\{ silent: true \}\);\s+\/\/[^\n]*\n\s+refreshFailed\.value = !reloaded && !humError\.value;/);
+    expect(table).toMatch(/<Alert v-if="refreshFailed && !humError" variant="warning"[\s\S]*?인간미 저장 완료[\s\S]*?@click="retryRefresh"/);
+  });
+  it('앱 안 이동 확인은 브라우저 confirm 대신 변경 버리기 창을 쓴다', () => {
+    expect(table).not.toContain('window.confirm');
+    expect(table).toMatch(/onBeforeRouteLeave\([\s\S]*?new Promise<boolean>[\s\S]*?discardOpen\.value = true/);
+    expect(table).toMatch(/function discardEdit[\s\S]*?settleLeave\(true\);[\s\S]*?discardOpen\.value = false;/);
+  });
+  it('인간미 입력 칸은 공용 size="cell" 규격을 쓴다', () => {
+    expect(table).toMatch(/v-model="draft\[r\.member_id\]"[\s\S]*?size="cell"/);
+    expect(table).not.toContain('h-11 sm:h-8');
+  });
+  it('상세 창 단계 번호 버튼 이름은 보이는 번호로 시작한다 (WCAG 2.5.3)', () => {
+    expect(step).toContain('{{ props.no }}<span class="sr-only"> 산식 {{ props.step }}단계 설명으로 이동</span>');
+    expect(step).not.toContain('<span aria-hidden="true">{{ props.no }}</span>');
+  });
+  it('문구 : 확정 여부를 밝힌 접힌 제목, 퍼센트 한 형식, "병기" 대신 쉬운 말', () => {
+    expect(policy).toContain('산정상 3타 인상 2명 설명 (확정값은 인간미 반영)');
+    expect(policy).not.toMatch(/위 60% /);
+    expect(table).toContain('단계마다 산식 함께 표시');
   });
 });

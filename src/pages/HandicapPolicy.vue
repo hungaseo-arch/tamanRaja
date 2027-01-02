@@ -196,11 +196,12 @@ const LIMITS = [
 ];
 
 // 2027년 한도 적용자 4명 (한도 적용 전 → 후). DB handicap_annual 2027 과 동일.
+// rule : 어느 한도에 걸렸는지. 신승민·이성남은 연 한도가 아니라 표본 부족(가중 라운드 3.00 미만) ±1타 한도.
 const CAPPED_MEMBERS = [
-  { name: '서종환', before: '−2.40', after: '−2.00' },
-  { name: '정재욱', before: '+3.89', after: '+3.00' },
-  { name: '신승민', before: '+2.20', after: '+1.00' },
-  { name: '이성남', before: '+6.12', after: '+1.00' },
+  { name: '서종환', before: '−2.40', after: '−2.00', rule: '연 인하 2타' },
+  { name: '정재욱', before: '+3.89', after: '+3.00', rule: '연 인상 3타' },
+  { name: '신승민', before: '+2.20', after: '+1.00', rule: '표본 부족 ±1타' },
+  { name: '이성남', before: '+6.12', after: '+1.00', rule: '표본 부족 ±1타' },
 ];
 
 // 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-12 (전체 평균 Net 7.26)
@@ -471,7 +472,7 @@ function goBack(): void {
                 <th scope="col">구간</th>
                 <th scope="col">기간</th>
                 <th scope="col" class="num">가중</th>
-                <th scope="col">설명</th>
+                <th scope="col" class="pp-left">설명</th>
               </tr>
             </thead>
             <tbody>
@@ -479,14 +480,14 @@ function goBack(): void {
                 <th scope="row">{{ b.band }}</th>
                 <td>{{ b.period }}</td>
                 <td class="num">{{ padPct(b.weight) }}</td>
-                <td>{{ b.desc }}</td>
+                <td class="pp-left">{{ b.desc }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <ul class="policy-list policy-list-note">
           <li><strong>가중 라운드 3.00 이상</strong> : A구간(최근 7개월) 비중 모두 60.0% 이상, 최근 기량 중심 결과</li>
-          <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 위 60% 비중 기준 적용 대상 아님</li>
+          <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 위 60.0% 비중 기준 적용 대상 아님</li>
           <li><strong>예시</strong> : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분</li>
         </ul>
       </PolicySection>
@@ -500,14 +501,14 @@ function goBack(): void {
               <tr>
                 <th scope="col">시상</th>
                 <th scope="col" class="num">계수</th>
-                <th scope="col">의미</th>
+                <th scope="col" class="pp-left">의미</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="a in AWARDS" :key="a.name">
                 <th scope="row">{{ a.name }}</th>
                 <td class="num">{{ a.weight }}</td>
-                <td>{{ a.meaning }}</td>
+                <td class="pp-left">{{ a.meaning }}</td>
               </tr>
             </tbody>
           </table>
@@ -583,7 +584,7 @@ function goBack(): void {
               <tbody>
                 <tr v-for="c in AWARD_CONSTANTS" :key="c.k">
                   <th scope="row">{{ c.k }}<span v-if="c.chosen" class="policy-flag policy-flag-ok">채택</span></th>
-                  <td class="num">{{ c.over }}</td>
+                  <td class="num num-ko">{{ c.over }}</td>
                   <td>{{ c.verdict }}</td>
                 </tr>
               </tbody>
@@ -648,14 +649,14 @@ function goBack(): void {
               <tr>
                 <th scope="col">구분</th>
                 <th scope="col" class="num">한도</th>
-                <th scope="col">사유</th>
+                <th scope="col" class="pp-left">사유</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="l in LIMITS" :key="l.kind">
                 <th scope="row">{{ l.kind }}</th>
-                <td class="num">{{ l.limit }}</td>
-                <td>{{ l.reason }}</td>
+                <td class="num num-ko">{{ l.limit }}</td>
+                <td class="pp-left">{{ l.reason }}</td>
               </tr>
             </tbody>
           </table>
@@ -667,12 +668,14 @@ function goBack(): void {
           <li v-for="m in CAPPED_MEMBERS" :key="m.name">
             <strong>{{ m.name }}</strong>
             <span class="policy-flag">한도 적용</span>
-            <span class="font-mono">{{ m.before }} → {{ m.after }}</span>
+            증감 <span class="font-mono" :class="signClass(m.before)">{{ m.before }}</span>
+            → <span class="font-mono" :class="signClass(m.after)">{{ m.after }}</span>
+            <span class="text-muted-foreground">({{ m.rule }})</span>
           </li>
         </ul>
 
         <details class="policy-details mt-3">
-          <summary>3타 인상 2명 설명 (산정 기준) : 남정곤 · 정재욱</summary>
+          <summary>산정상 3타 인상 2명 설명 (확정값은 인간미 반영) : 남정곤 · 정재욱</summary>
           <p class="policy-note">
             <strong>핸디 인상은 불이익이 아니라 혜택</strong>임. 핸디가 커진다는 것은 그만큼 타수를 더 받는다는
             뜻임.
@@ -691,8 +694,8 @@ function goBack(): void {
                 </tr>
               </thead>
               <tbody>
-                <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num pp-disadv">2.5타 불리</td></tr>
-                <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num pp-disadv">3.4타 불리</td></tr>
+                <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num num-ko pp-disadv">2.5타 불리</td></tr>
+                <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num num-ko pp-disadv">3.4타 불리</td></tr>
               </tbody>
             </table>
           </div>
@@ -1003,11 +1006,16 @@ function goBack(): void {
     white-space: normal;
   }
   /* 375px 표 보정. 가로 스크롤 대신 넘치는 열은 숨기고 값은 캡션으로 합친다. */
+  /* 좁은 화면 보조 줄은 캡션 규격(13px·400·흐린 잉크)으로 본 값보다 한 단계 낮춘다. 결과 표 .pp-sm-cap 과 같은 크기·색.
+     부호 값(pp-up·pp-down)은 아래에서 색을 덮어써 빨강·파랑을 유지한다. */
   .pw-only {
     display: block;
-    font-size: 0.875rem;
-    font-weight: 600;
-    line-height: 1.2;
+    margin-top: 0.125rem;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.25;
+    color: var(--muted-foreground);
   }
   .pw-only-cell {
     display: table-cell;
@@ -1063,7 +1071,8 @@ function goBack(): void {
   .policy-table.pp-fixed {
     table-layout: fixed;
   }
-  /* 모든 열을 가운데 정렬한다. 행 아래 설명(colspan 행)은 왼쪽 그대로 둔다. */
+  /* 숫자·짧은 코드 열은 가운데 정렬한다. 두세 줄로 접히는 문장 열(설명·의미·사유)은 pp-left 로 왼쪽에 둔다.
+     행 아래 설명(colspan 행)은 왼쪽 그대로 둔다. */
   .policy-table.pp-center-all th,
   .policy-table.pp-center-all td:not([colspan]) {
     text-align: center;

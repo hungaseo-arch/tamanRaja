@@ -57,6 +57,13 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  /* 고정폭 글꼴은 숫자 칸 값에만 쓴다. JetBrains Mono·Courier New 에 한글 글리프가 없어
+     한글 머리글("가중", "반영률")이나 한글이 섞인 값("연 2타", "2.5타 불리")이 기기마다 다른 monospace 한글로 폴백한다.
+     숫자 열 머리글과 .num-ko 칸은 본문 글꼴을 따르고 tabular-nums 로 자릿수만 맞춘다. */
+  .policy-table thead th.num,
+  .policy-table .num.num-ko {
+    font-family: inherit;
+  }
 
   /* 한도 적용 같은 상태 배지. 색과 함께 문자 라벨을 항상 붙인다. */
   .policy-flag {

@@ -32,8 +32,8 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
         class="hds-no"
         @click="emit('jump', props.step)"
       >
-        <span aria-hidden="true">{{ props.no }}</span>
-        <span class="sr-only">산식 {{ props.step }}단계 설명으로 이동</span>
+        <!-- 이름은 보이는 번호(①)로 시작한다(WCAG 2.5.3 label-in-name). 음성 조작으로 "①"을 불러도 눌린다. -->
+        {{ props.no }}<span class="sr-only"> 산식 {{ props.step }}단계 설명으로 이동</span>
       </button>
       <span v-else class="hds-no-space" aria-hidden="true"></span>
       <span>{{ props.label }}</span>
