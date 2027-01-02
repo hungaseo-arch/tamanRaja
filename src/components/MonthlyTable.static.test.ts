@@ -177,7 +177,7 @@ describe('월간 편집 흐름', () => {
     expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
     expect(table).toContain('`저장 시 스코어 삭제 ${droppedScoreList.value.length}명`');
     // 저장 줄 주의는 한 줄(가장 중요한 1건 + 외 N건)로 모은다
-    expect(table.match(/class="m-0 text-warning"/g)?.length).toBe(1);
+    expect(table.match(/class="m-0 text-warning-text"/g)?.length).toBe(1);
     // hover 전용 title 경고는 쓰지 않는다
     expect(table).not.toContain("'불참으로 바꾸면 스코어·조·시상 삭제'");
     // 달 전환·취소 때 보관값도 버린다
@@ -849,5 +849,15 @@ describe('16차 P2 : 결과 대기 기한 문구·입력 직렬화·빈칸 표�
   });
   it('수정 사유 기록 실패 토스트는 직접 닫을 때까지 남는다', () => {
     expect(page).toMatch(/title: '수정 사유 기록 실패',[\s\S]{0,300}duration: 0,/);
+  });
+});
+
+describe('17차 월간 저장 안내', () => {
+  it('저장 바 안내는 경고 글자색 토큰, 편집 중 요지는 live region 으로 한 번 읽음', () => {
+    expect(table).toContain('<p class="sr-only" aria-live="polite">{{ isEditing ? saveBarNotice.brief : \'\' }}</p>');
+  });
+  it('저장 확인 창 이름 목록은 줄여 보인다', () => {
+    expect(table).toContain('직접 지정한 조·시상 ${manualNames.length}명: ${namesBrief(manualNames)}');
+    expect(table).toContain('참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${namesBrief(attendedNoScoreNames.value)} (참석으로 저장)');
   });
 });

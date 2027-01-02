@@ -897,19 +897,20 @@ function saveSummaryLines(): ConfirmLine[] {
   if (deleted.length) {
     lines.splice(2, 0, { text: `저장 시 스코어 삭제 ${deleted.length}명: ${deleted.join(', ')}`, danger: true });
   }
-  // 회원 단위 변경 목록(저장값 이전→새 값). 8명을 넘으면 앞 8명 + '외 N명'.
+  // 회원 단위 변경 목록(저장값 이전→새 값). 삭제 경고가 묻히지 않게 앞 3명 + '외 N명'만 적는다.
   const changed = changedScores(props.monthlyData, localScores);
   if (changed.length) {
-    const shown = changed.slice(0, 8).join(', ');
-    const rest = changed.length > 8 ? ` 외 ${changed.length - 8}명` : '';
+    const shown = changed.slice(0, 3).join(', ');
+    const rest = changed.length > 3 ? ` 외 ${changed.length - 3}명` : '';
     lines.push(`스코어 변경 ${changed.length}명: ${shown}${rest}`);
   }
   const manualNames = props.monthlyData
     .filter((row) => manualGroups[row.member_id] || manualRanks[row.member_id])
     .map((row) => row.member_name);
-  if (manualNames.length) lines.push(`직접 지정한 조·시상: ${manualNames.join(', ')}`);
+  // 보조 줄은 이름 1명 + '외 N명'으로 줄인다. 전체 이름은 표(직접 지정 표시·참석 칸)에 있다.
+  if (manualNames.length) lines.push(`직접 지정한 조·시상 ${manualNames.length}명: ${namesBrief(manualNames)}`);
   if (attendedNoScoreNames.value.length) {
-    lines.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${attendedNoScoreNames.value.join(', ')} (참석으로 저장)`);
+    lines.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${namesBrief(attendedNoScoreNames.value)} (참석으로 저장)`);
   }
   if (unlockReason.value) lines.push(`수정 사유: ${unlockReason.value}`);
   return lines;
@@ -2138,11 +2139,14 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         >{{ rankMoveNote }}</p>
         <p
           v-if="saveBarNotice.brief"
-          class="m-0 text-warning"
+          class="m-0 text-warning-text"
         >
           <span aria-hidden="true">{{ saveBarNotice.brief }}</span>
           <span class="sr-only">{{ saveBarNotice.full }}</span>
         </p>
+        <!-- 주의가 새로 생기거나 바뀌면 낭독한다. 늘 DOM 에 있는 polite 영역에 요약(1건 + 외 N건)만 바꿔 넣어
+             스코어를 칠 때마다 끼어들지 않게 한다. 전체 문장은 위 sr-only 와 저장 확인 창에 있다. -->
+        <p class="sr-only" aria-live="polite">{{ isEditing ? saveBarNotice.brief : '' }}</p>
       </div>
       <!-- 버튼 줄. 복구 버튼은 글 칸 안이 아니라 취소·저장 옆에 둔다 — 글 칸 높이 상한에 밀려 가려지지 않고,
            좁은 화면에서도 별도 줄을 차지하지 않는다. 복구 안내 문구는 버튼 이름('최신 기록 불러오기' 등)으로 가리킨다. -->
