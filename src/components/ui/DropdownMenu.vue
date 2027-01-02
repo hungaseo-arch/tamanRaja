@@ -141,7 +141,7 @@ useEventListener(window, 'resize', () => close(false));
         :aria-disabled="item.disabled ? 'true' : undefined"
         :aria-describedby="item.disabled && item.hint ? `${hintBase}-${i}` : undefined"
         :class="cn(
-          'flex min-h-11 w-full flex-col items-start justify-center rounded-sm px-2 py-2 text-left text-sm sm:min-h-0',
+          'flex min-h-11 w-full flex-col items-start justify-center rounded-sm px-2 py-2 text-left text-sm sm:pointer-fine:min-h-0',
           'focus:outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
           item.disabled ? 'cursor-not-allowed' : 'hover:bg-accent',
           item.destructive && 'text-destructive'

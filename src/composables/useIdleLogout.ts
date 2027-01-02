@@ -37,6 +37,13 @@ const SERVER_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 export const IDLE_WARNING_MS = 2 * 60 * 1000;
 const IDLE_WARNING_LABEL = '2분';
 
+/** 예고에 적는 로그아웃 시각(HH:MM). 점검 주기(20초) 때문에 실제 남은 시간은 1분 40초~2분이라
+ *  '2분 안에' 고정 문구보다 시각이 정확하다. 토스트는 떠 있는 동안 바뀌지 않아도 맞는 말이 된다. */
+function formatLogoutAt(remainingMs: number): string {
+  const at = new Date(Date.now() + Math.max(0, remainingMs));
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
 /** 예고 토스트 안을 눌렀는지. Toaster 가 각 토스트에 id="toast-<id>" 를 단다. */
 function insideToast(target: EventTarget | null, id: string): boolean {
   return target instanceof Element && target.closest(`#toast-${id}`) !== null;
@@ -53,14 +60,14 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     warningId = null;
   }
 
-  function showWarning(): void {
+  function showWarning(remainingMs: number): void {
     // 닫기(×)로 직접 걷었으면 id 만 남아 있다. 목록에 없으면 새로 띄운다.
     if (warningId && toasts.value.some((t) => t.id === warningId)) return;
     // 닫기 시간 0 : 사용자가 조작하거나 만료될 때까지 남는다. 버튼을 누르면 그 조작
     // 자체가 유휴 시계를 되돌린다(onActivity). 버튼 없이 아무 곳이나 눌러도 연장된다.
     warningId = toast({
       title: '자동 로그아웃 예고',
-      description: `사용이 없어 ${IDLE_WARNING_LABEL} 안에 로그아웃 · 계속 쓰려면 키 입력·화면 조작`,
+      description: `사용이 없어 ${formatLogoutAt(remainingMs)} 로그아웃(${IDLE_WARNING_LABEL} 이내) · 계속 쓰려면 키 입력·화면 조작`,
       action: { label: '계속 사용', onClick: () => undefined },
       duration: 0,
     });
@@ -95,7 +102,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
       void expire();
       return;
     }
-    if (remaining <= IDLE_WARNING_MS) showWarning();
+    if (remaining <= IDLE_WARNING_MS) showWarning(remaining);
     else hideWarning();
   }
 

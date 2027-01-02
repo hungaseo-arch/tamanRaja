@@ -107,16 +107,17 @@ async function handleSaveAttendance(attended: boolean | null): Promise<void> {
     return;
   }
 
-  toast({
-    title: '저장 완료',
-    description: `${formatYearMonth(attendanceYM.value)} ${ATTENDANCE_LABEL[String(attended)]}으로 저장`,
-  });
+  // 알림에 쓸 달은 다시 읽기 전에 잡아 둔다(loadData 가 대상 달을 바꿀 수 있다).
+  const savedLabel = `${formatYearMonth(attendanceYM.value)} ${ATTENDANCE_LABEL[String(attended)]}으로 저장`;
 
   // 전체 페이지 리로드 대신 데이터만 다시 읽는다 (번들 재다운로드·세션 재검증 회피).
   // 다시 읽는 동안에도 저장 중으로 둔다 — 버튼이 먼저 풀리면 같은 응답을 또 누르게 된다.
   await loadData();
   savingAttendance.value = false;
   loginModalOpen.value = false;
+  // 완료 알림은 창이 닫힌 뒤에 띄운다. 먼저 띄우면 느린 망에서 '저장 완료'와 저장 중으로
+  // 잠긴 창이 함께 보인다.
+  toast({ title: '저장 완료', description: savedLabel });
   // 참석 확인 주소(링크로 연 창)에서 저장했으면 그 달 월간 기록으로 바꾼다.
   // push 가 아니라 replace — 뒤로가기로 확인 창이 다시 열리면 저장이 안 된 줄 알고
   // 또 누르게 된다. 계정 버튼으로 연 창이면 보던 화면(랭킹·나의 기록)에 그대로 둔다.

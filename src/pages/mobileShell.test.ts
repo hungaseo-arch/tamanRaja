@@ -191,9 +191,10 @@ describe('관리 화면 재조회 (re8 P2)', () => {
     expect(members).toContain("tempPinCopied ? '확인' : '복사 안 하고 닫기'");
   });
 
-  it('접속 기록 상세는 회원 이름(행 머리)에서 열고, 구분 필터 이름에 자동 로그아웃을 담는다', () => {
+  it('접속 기록 상세는 회원 이름(행 머리)에서 열고, 구분 필터는 짧은 한 이름(종료 방식은 배지)', () => {
     expect(logs).toMatch(/<TableCell row-header[^>]*>\s*<RowDetailButton/);
-    expect(logs).toContain("label: '접속 중·로그아웃·자동 로그아웃·만료'");
+    expect(logs).toContain("{ value: 'session', label: '접속 (로그인~종료)' }");
+    expect(logs).not.toContain('접속 중·로그아웃·자동 로그아웃·만료');
   });
 });
 
@@ -380,5 +381,66 @@ describe('re11 셸·관리 UI 보강', () => {
 
   it('회원 목록 상태 줄은 aria-label 로 안내 문구를 가리지 않는다', () => {
     expect(loginForm).not.toMatch(/role="status"\s*aria-label="회원 선택"/);
+  });
+});
+
+describe('re12 셸·관리 UI 정리', () => {
+  const toaster = read('components/ui/Toaster.vue');
+  const button = read('components/ui/Button.vue');
+  const dropdown = read('components/ui/DropdownMenu.vue');
+  const idle = read('composables/useIdleLogout.ts');
+
+  it('접속 기록 필터 결과 건수는 늘 DOM 에 있는 sr-only status 로 낭독한다(불러오는 중에는 비움)', () => {
+    expect(logs).toContain('<p class="sr-only" role="status" id="log-result-status">{{ resultAnnounce }}</p>');
+    expect(logs).toMatch(/const resultAnnounce = computed\(\(\) => \{\s*if \(loading\.value \|\| error\.value\) return '';/);
+    // 빈·오류 화면에서도 남도록 AsyncState(카드) 밖에 둔다
+    expect(logs.indexOf('id="log-result-status"')).toBeLessThan(logs.indexOf('<AsyncState'));
+  });
+
+  it('넓은 화면에서도 접속 기록 줄 상세(기기 원문)를 연다', () => {
+    expect(logs).not.toMatch(/<RowDetailButton[^>]*:enabled="compact"/);
+    expect(logs).not.toMatch(/watch\(compact/);
+    expect(logs).toContain('<DetailItem label="기기 원문">');
+  });
+
+  it('로그인 만료 배지는 자동 로그아웃과 모양이 한 단계 다르다', () => {
+    expect(logs).toContain("expired:      { label: '로그인 만료',  variant: 'outline', class: 'bg-muted' }");
+    expect(logs).toContain(':class="rowMeta(row).class"');
+  });
+
+  it('오류 토스트는 polite 영역과 형제인 alert 영역에서 낭독한다', () => {
+    expect(toaster).toContain("{ key: 'polite', role: 'status', live: 'polite', items: politeToasts.value }");
+    expect(toaster).toContain("{ key: 'alert', role: 'alert', live: 'assertive', items: alertToasts.value }");
+    expect(toaster).toContain('v-for="t in region.items"');
+    // 토스트 하나하나에는 role 을 달지 않는다(영역 중첩 방지)
+    expect(toaster).not.toMatch(/:id="`toast-\$\{t\.id\}`"[^>]*role=/);
+  });
+
+  it('Button sm 은 터치 태블릿에서 44px, secondary hover 는 토큰', () => {
+    expect(button).toContain("sm: 'h-11 rounded-md px-3 sm:h-9 sm:pointer-coarse:h-11'");
+    expect(button).not.toContain('hover:bg-secondary/80');
+    expect(button).toContain("secondary: 'bg-secondary text-secondary-foreground hover:bg-accent'");
+  });
+
+  it('⋯ 메뉴 항목은 정밀 포인터에서만 44px 을 풀어 준다', () => {
+    expect(dropdown).not.toMatch(/text-sm sm:min-h-0'/);
+    expect(dropdown).toContain('sm:pointer-fine:min-h-0');
+  });
+
+  it('회원 추가 기준핸디는 가입연도 약식 표기, 삭제 창은 개조식', () => {
+    expect(members).toContain('<Label for="add-std-hc">{{ addStdLabel }}</Label>');
+    expect(members).toContain('`${v.slice(2)}년 기준핸디`');
+    expect(members).not.toContain('삭제되며');
+    expect(members).toContain('· 로그인 정보·접속 기록 함께 삭제 · 되돌리기 불가');
+  });
+
+  it('자동 로그아웃 예고는 로그아웃 시각(HH:MM)을 적는다', () => {
+    expect(idle).toContain('${formatLogoutAt(remainingMs)} 로그아웃');
+    expect(idle).toContain('showWarning(remaining)');
+  });
+
+  it('참석 저장 완료 알림은 창이 닫힌 뒤에 띄운다', () => {
+    const body = app.slice(app.indexOf('await loadData();'));
+    expect(body.indexOf('loginModalOpen.value = false;')).toBeLessThan(body.indexOf("toast({ title: '저장 완료'"));
   });
 });

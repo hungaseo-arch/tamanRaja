@@ -13,13 +13,15 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground hover:bg-primary-strong',
         destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive-strong',
         outline: 'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
-        secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+        // secondary 도 투명도 대신 토큰으로 — 바탕색에 따라 hover 색이 달라지지 않게 accent 한 단계 진하게.
+        secondary: 'bg-secondary text-secondary-foreground hover:bg-accent',
         ghost: 'hover:bg-accent hover:text-accent-foreground',
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-11 px-4 py-2 sm:h-10',
-        sm: 'h-11 rounded-md px-3 sm:h-9',
+        // sm 이상 36px. 터치 태블릿(pointer: coarse)은 44px 을 지킨다(머리글 로그인·다시 시도 등).
+        sm: 'h-11 rounded-md px-3 sm:h-9 sm:pointer-coarse:h-11',
         // 화면 위쪽 툴바(엑셀·수정·저장 등)에 놓이는 규격. Select 의 size="xs" 와 짝이다.
         // 모바일(<sm)은 32px, sm 이상은 조밀한 28px. 글자는 어디서나 13px.
         xs: 'h-8 rounded-md px-2 text-[13px] sm:h-7 sm:px-2',

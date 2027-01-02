@@ -66,11 +66,13 @@ interface AuthEventRow {
 
 // 화면 문구와 색을 한 곳에 모은다. 서버가 새 값을 보내와도 뱃지가 비어
 // 보이지 않도록 아래에서 기본값을 준다.
+// 자동 로그아웃(유휴)과 로그인 만료(세션 기한)는 둘 다 시스템이 끝낸 접속이라 outline 으로
+// 묶되, 만료에는 muted 바탕을 한 단계 얹어 훑어볼 때도 모양으로 갈린다(글자가 주 구분).
 const EVENT_META = {
   open:         { label: '접속 중',      variant: 'default'     },
   logout:       { label: '로그아웃',     variant: 'secondary'   },
   idle_timeout: { label: '자동 로그아웃', variant: 'outline'     },
-  expired:      { label: '로그인 만료',  variant: 'outline'     },
+  expired:      { label: '로그인 만료',  variant: 'outline', class: 'bg-muted' },
   login_failed: { label: 'PIN 실패',     variant: 'destructive' },
   locked:       { label: '잠금',         variant: 'destructive' },
   pin_reset:    { label: 'PIN 초기화',   variant: 'secondary'   },
@@ -78,8 +80,14 @@ const EVENT_META = {
 
 type EventKey = keyof typeof EVENT_META;
 
-function eventMeta(event: string): { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' } {
-  return EVENT_META[event as EventKey] ?? { label: event, variant: 'outline' };
+interface EventMeta {
+  label: string;
+  variant: 'default' | 'secondary' | 'outline' | 'destructive';
+  class?: string;
+}
+
+function eventMeta(event: string): EventMeta {
+  return (EVENT_META[event as EventKey] as EventMeta | undefined) ?? { label: event, variant: 'outline' };
 }
 
 /** 줄의 구분: 세션은 종료 방식(없으면 접속 중), 그 외는 이벤트 자체. */
@@ -120,11 +128,12 @@ const memberOptions = computed(() => [
     .map((m) => ({ value: m.id, label: m.name })),
 ]);
 
-// 접속(로그인~종료)은 한 줄이라 구분 필터도 하나로 묶는다. 이름은 표의 구분
-// 배지(접속 중·로그아웃·자동 로그아웃·로그인 만료)와 같은 말로 적는다.
+// 접속(로그인~종료)은 한 줄이라 구분 필터도 하나로 묶는다. 종료 방식(접속 중·로그아웃·
+// 자동 로그아웃·로그인 만료)은 표의 구분 배지가 알린다 — 필터 이름에 넷을 다 적으면
+// 375px 선택 상자가 잘리고 다른 항목과 길이가 어긋난다.
 const eventOptions = [
   { value: '', label: '전체 구분' },
-  { value: 'session', label: '접속 중·로그아웃·자동 로그아웃·만료' },
+  { value: 'session', label: '접속 (로그인~종료)' },
   ...(['login_failed', 'locked', 'pin_reset'] as const).map((k) => ({ value: k, label: EVENT_META[k].label })),
 ];
 
@@ -213,6 +222,22 @@ watch([memberFilter, periodFilter, eventFilter], ([member, period, kind]) => {
 });
 onMounted(() => void load());
 
+/**
+ * 필터 결과 건수 낭독(WCAG 4.1.3). 회원 관리 검색과 같이 늘 DOM 에 있는 sr-only status 에
+ * 글자만 바꾼다. 불러오는 중에는 비워 두어 "불러오는 중"과 건수가 겹쳐 읽히지 않게 하고,
+ * 조건 이름을 앞에 붙여 건수가 같아도 필터를 바꾸면 새 문장으로 읽힌다.
+ */
+const resultAnnounce = computed(() => {
+  if (loading.value || error.value) return '';
+  const member = memberOptions.value.find((o) => String(o.value) === memberFilter.value)?.label ?? '전체 회원';
+  const period = PERIODS.find((o) => o.value === periodFilter.value)?.label ?? '';
+  const kind = eventOptions.find((o) => o.value === eventFilter.value)?.label ?? '';
+  const head = [member, period, kind].filter(Boolean).join(' · ');
+  const count = rows.value.length === 0 ? '기록 없음' : `${rows.value.length}건`;
+  const limit = rows.value.length >= ROW_LIMIT ? ` · 최근 ${ROW_LIMIT}건까지만 표시` : '';
+  return `${head} · ${count}${limit}`;
+});
+
 /** 재조회 실패 안내의 [다시 시도]. 성공하면 안내 줄이 사라지므로 초점을 첫 필터로 옮긴다. */
 async function retryRefresh(): Promise<void> {
   await load();
@@ -291,6 +316,8 @@ function formatDevice(ua: string | null): string {
 
 // ── 줄 상세 ──────────────────────────────────────────────────────────────────
 // 좁은 화면에서는 로그아웃·접속 시간·기기 열이 숨는다. 회원 이름을 누르면 그 줄을 통째로 본다.
+// 넓은 화면도 상세를 연다 — 표의 기기 칸은 요약('맥 · Chrome')뿐이라 의심 접속을 조사할 때
+// 필요한 기기 원문(user-agent 전체)과 연도 포함 시각(초 단위)은 상세 창에만 있다.
 const compact = useCompactTable('sm');
 const detailRow = ref<AuthEventRow | null>(null);
 const detailOpen = ref(false);
@@ -299,10 +326,6 @@ function openDetail(row: AuthEventRow): void {
   detailRow.value = row;
   detailOpen.value = true;
 }
-
-watch(compact, (isCompact) => {
-  if (!isCompact) detailOpen.value = false;
-});
 </script>
 
 <template>
@@ -379,6 +402,9 @@ watch(compact, (isCompact) => {
         </AlertDescription>
       </Alert>
 
+      <!-- 필터 결과 건수 낭독. AsyncState 의 빈·오류 화면에서도 남도록 카드 밖에 늘 둔다. -->
+      <p class="sr-only" role="status" id="log-result-status">{{ resultAnnounce }}</p>
+
       <Card class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
           <AsyncState
@@ -433,13 +459,12 @@ watch(compact, (isCompact) => {
                     <TableCell row-header class="font-medium whitespace-nowrap">
                       <RowDetailButton
                         :label="`${row.member_name} ${formatStart(row) === DASH ? '시작 시각 없음' : formatStart(row)}`"
-                        :enabled="compact"
                         @click="openDetail(row)"
                       >{{ row.member_name }}</RowDetailButton>
                     </TableCell>
                     <TableCell class="font-mono whitespace-nowrap hidden sm:table-cell">{{ formatEnd(row) }}</TableCell>
                     <TableCell class="text-center whitespace-nowrap">
-                      <Badge :variant="rowMeta(row).variant" class="px-2 text-sm">{{ rowMeta(row).label }}</Badge>
+                      <Badge :variant="rowMeta(row).variant" class="px-2 text-sm" :class="rowMeta(row).class">{{ rowMeta(row).label }}</Badge>
                     </TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
                       {{ formatDuration(row.duration_seconds) }}
@@ -456,7 +481,7 @@ watch(compact, (isCompact) => {
                 <template v-if="rows.length >= ROW_LIMIT">
                   (최근 {{ ROW_LIMIT }}건까지만 표시 · 기간 축소 필요)
                 </template>
-                · 기록 180일 보관<template v-if="compact"> · 이름을 누르면 로그아웃·기기 상세</template>
+                · 기록 180일 보관 · 이름을 누르면 {{ compact ? '로그아웃·기기 상세' : '기기 원문 등 상세' }}
               </p>
             </div>
           </AsyncState>
@@ -481,7 +506,7 @@ watch(compact, (isCompact) => {
             <span class="font-mono">{{ formatWhenFull(detailRow.occurred_at) }}</span>
           </DetailItem>
           <DetailItem label="구분">
-            <Badge :variant="rowMeta(detailRow).variant" class="px-2 text-sm">{{ rowMeta(detailRow).label }}</Badge>
+            <Badge :variant="rowMeta(detailRow).variant" class="px-2 text-sm" :class="rowMeta(detailRow).class">{{ rowMeta(detailRow).label }}</Badge>
           </DetailItem>
           <DetailItem v-if="detailRow.kind === 'session'" label="접속 시간">
             <span class="font-mono">{{ formatDuration(detailRow.duration_seconds) }}</span>

@@ -169,6 +169,7 @@ components:
 - **Variants:** destructive, outline(테두리+배경), secondary, ghost, link
 - **툴바 규격:** `size="xs"`(모바일 32px, sm 이상 28px, 글자 13px). 화면마다 h-7/h-8을 덮어쓰지 않음
 - **저장 줄 규격:** `size="bar"`(모바일 44px, sm 이상 28px, 글자 13px). 화면 아래 고정 저장 줄 버튼
+- **sm 규격:** `size="sm"`(모바일 44px, sm 이상 36px, 터치 기기 `pointer-coarse` 44px). secondary hover 는 `bg-accent` 토큰
 - **표 칸 규격:** `size="cell"`(모바일 44px, sm 이상 28px, 글자 14px). 표 칸 안 토글·부호 버튼
 - **행 메뉴(⋯):** `DropdownMenu size="cell"`(모바일 44px). 표 행 안 메뉴는 cell, 툴바는 기본 xs. 막힌 항목은 `aria-disabled` + 사유 `aria-describedby`로 초점·낭독 유지
 - **Focus:** `ring-2 ring-ring` + offset 2px. 전역 `:focus-visible`이 2px 아웃라인을 받침

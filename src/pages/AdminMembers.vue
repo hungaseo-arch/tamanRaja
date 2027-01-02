@@ -343,6 +343,13 @@ const addMonthError = computed(() =>
   MONTH_PATTERN.test(addMonth.value.trim()) ? null : 'YYYY-MM 형식으로 입력 (예: 2027-03)'
 );
 
+// 추가 창의 기준핸디는 가입연도의 값이다. 다른 화면과 같이 '27년 기준핸디' 약식으로 연도를 붙인다.
+// 가입연도를 비우면 서버가 올해로 저장하므로 올해를, 형식이 틀리면 연도 없이 둔다.
+const addStdLabel = computed(() => {
+  const v = addYear.value.trim() || String(new Date().getFullYear());
+  return /^\d{4}$/.test(v) ? `${v.slice(2)}년 기준핸디` : '기준핸디';
+});
+
 const addInvalid = computed(
   () => !!(addNameError.value || addStdHcError.value || addYearError.value || addMonthError.value)
 );
@@ -1081,7 +1088,7 @@ watch(compact, (isCompact) => {
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div class="space-y-1">
-              <Label for="add-std-hc">기준핸디</Label>
+              <Label for="add-std-hc">{{ addStdLabel }}</Label>
               <Input
                 id="add-std-hc"
                 v-model="addStdHc"
@@ -1253,8 +1260,8 @@ watch(compact, (isCompact) => {
         <div class="space-y-3">
           <DialogTitle class="mb-0 text-destructive">회원 삭제</DialogTitle>
           <p class="text-sm">
-            <span class="font-medium">{{ deleteRow?.name }}</span> 회원을 명단에서
-            완전히 삭제 · 로그인 정보와 접속 기록도 함께 삭제되며 되돌리기 불가
+            <span class="font-medium">{{ deleteRow?.name }}</span> 회원 명단에서 완전히 삭제
+            · 로그인 정보·접속 기록 함께 삭제 · 되돌리기 불가
           </p>
           <p class="text-sm text-muted-foreground">
             모임 기록이 있는 회원은 서버가 삭제 거절 · 이 경우 휴면 처리 사용

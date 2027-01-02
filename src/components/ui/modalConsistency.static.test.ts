@@ -95,7 +95,10 @@ describe('떠 있는 요소', () => {
   it('토스트·드롭다운은 그림자 대신 테두리, 토스트 안에 라이브 영역을 겹치지 않는다', () => {
     expect(toaster).not.toMatch(/shadow-(md|lg)/);
     expect(dropdown).not.toMatch(/shadow-(md|lg)/);
-    expect(toaster).not.toContain("'alert'");
+    // 오류 토스트는 polite 영역과 형제인 alert 영역에 담는다(re12). 토스트 하나하나·영역 안에는 role 을 두지 않는다.
+    expect(toaster).not.toMatch(/t\.variant === 'destructive' \? 'alert'/);
+    expect(toaster.match(/:role="region\.role"/g)?.length).toBe(1);
+    expect(toaster.match(/role=/g)?.length).toBe(1);
     expect(toaster).toContain('min-h-11');
   });
 
