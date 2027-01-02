@@ -452,3 +452,59 @@ describe('핸디 정책 re11 P2·P3', () => {
     expect(policy).toContain('연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>');
   });
 });
+
+describe('핸디 정책 re12 P2·P3', () => {
+  const sec6 = policy.slice(policy.indexOf('id="sec-limits"'), policy.indexOf('id="sec-course"'));
+  it('360px 증감 캡션 : 부모 td.num 의 nowrap 을 끊어 기준·값 사이에서 접힌다', () => {
+    expect(policyCss).toMatch(/\.policy-table \.num \{[^}]*white-space: nowrap;/);
+    expect(table).toMatch(/\.pp-sm-cap \{[^}]*white-space: normal;[^}]*\}/);
+    expect(table).toMatch(/\.pp-sm-cap-base,\s+\.pp-sm-cap-val \{\s+white-space: nowrap;/);
+  });
+  it('6번 : 확정 방향(인상·인하)을 데이터로 적고, 인상 근거는 "산정 근거 · 인간미 반영 전" 묶음 안에 둔다', () => {
+    expect(sec6).toContain('<strong>확정 방향</strong> : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상에 연말모임 인간미 반영');
+    expect(sec6).toContain('{{ changeWord(c.change) }}');
+    expect(policy).toMatch(/function changeWord\(v: number\): string \{\s+return v > 0 \? '인상' : v < 0 \? '인하' : '유지';/);
+    const group = sec6.slice(sec6.indexOf('산정(27년 제안) 근거 · 인간미 반영 전</h3>'));
+    expect(sec6.indexOf('<strong>확정 방향</strong>')).toBeLessThan(sec6.indexOf('산정(27년 제안) 근거 · 인간미 반영 전</h3>'));
+    expect(group).toContain('핸디 인상은 불이익이 아니라 혜택');
+    expect(group).toContain('두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태');
+    // 인간미 사유는 만들어 내지 않는다
+    const raise = sec6.slice(sec6.indexOf('{{ RAISE_SUMMARY.names }}'));
+    expect(raise.replace(/<!--[\s\S]*?-->/g, '')).not.toMatch(/사유/);
+  });
+  it('확정 후 수정 : 인간미 수정 시각·수정자를 읽고, 확정 시점 값(p17 검증 블록)과 비교해 판정한다', () => {
+    expect(table).toContain("const HUM_COLUMNS = 'member_id, adj, updated_at, updated_by';");
+    expect(table.match(/from\('handicap_humanity'\)\.select\(HUM_COLUMNS\)/g)?.length).toBe(2);
+    expect(table).toContain("const CONFIRMED_ON = '2026-12-05';");
+    expect(table).toMatch(/if \(updatedBy == null \|\| typeof updatedAt !== 'string'\) return null;/);
+    expect(table).toMatch(/return day > CONFIRMED_ON \? day : null;/);
+    const sql = readFileSync('supabase/migrations/20261206000200_p17_handicap_humanity_range5.sql', 'utf-8');
+    const block = table.slice(table.indexOf('const CONFIRMED_FINAL_2027'), table.indexOf('};', table.indexOf('const CONFIRMED_FINAL_2027')));
+    const pairs = [...block.matchAll(/([가-힣]+): (\d+)/g)];
+    expect(pairs.length).toBe(15);
+    for (const [, name, v] of pairs) expect(sql).toMatch(new RegExp(`\\('${name}',\\s+${v}\\)`));
+  });
+  it('확정 후 수정 : 표 성명 칸 배지·범례, 상세 ⑨ 라벨·보조 줄, 본인 요약, 정책 제목 아래 안내', () => {
+    expect(table).toContain('<span v-if="confirmEditOf(r)" class="policy-flag pp-flag-edited">확정 후 수정</span>');
+    expect(table).toContain('<span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨');
+    expect(table).toContain("confirmEditOf(selected) ? '27년 기준 (확정 후 수정)' : '27년 기준 (확정)'");
+    expect(table).toContain('· 1월 월간 핸디 자동 변경 안 됨</template></template>');
+    expect(table).toContain('edited: confirmEditOf(r),');
+    expect(table).toMatch(/\.pp-flag-edited \{\s+border-color: var\(--humanity\);\s+color: var\(--humanity\);/);
+    expect(table).toMatch(/watch\(confirmEdits, \(v\) => emit\('confirm-edits', v\), \{ immediate: true \}\);/);
+    expect(policy).toContain('@confirm-edits="confirmEdits = $event"');
+    expect(policy).toMatch(/<p v-if="confirmEdits\.count > 0" class="text-sm m-0">\s*<strong>확정 후 수정<\/strong> : \{\{ confirmEdits\.count \}\}명/);
+  });
+  it('쉬운 P3 : 인간미 "—" 뜻, ⑤ 부호색, 확인 창 주의 본문은 본문 잉크, 인간미 칸 버튼 커서', () => {
+    expect(table).toContain('· — : 미입력(0으로 계산)</li>');
+    expect(table).toContain('<span :class="deltaClass(selected.award_adj)">{{ fmtSigned2(selected.award_adj) }}</span>');
+    const dlg = table.slice(table.indexOf('label="인간미 저장 확인"'), table.indexOf('label="인간미 변경 취소 확인"'));
+    expect(dlg).toMatch(/role="note" class="[^"]*text-foreground"/);
+    expect(dlg).not.toMatch(/role="note" class="[^"]*text-warning"/);
+    expect(table).toMatch(/\.pp-hum-cell \{[^}]*cursor: pointer;/);
+  });
+  it('가까운 참조 이동 뒤 출발 버튼이 아직 보이면 "읽던 곳으로"를 거둔다', () => {
+    expect(policy).toMatch(/function goRef[\s\S]*?setTimeout\(\(\) => \{[\s\S]*?getBoundingClientRect\(\)[\s\S]*?clearReturn\(\);[\s\S]*?\}, REF_SETTLE_MS\);/);
+    expect(policy).toMatch(/onBeforeUnmount\(\(\) => \{[\s\S]*?clearTimeout\(refSettleTimer\);/);
+  });
+});

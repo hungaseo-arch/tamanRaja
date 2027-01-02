@@ -54,11 +54,35 @@ interface Row {
   dormant_from?: string | null;
   /** 인간미 보정 (정수 -5~+5, 미입력 null). handicap_humanity 에서 가져온다. */
   humanity?: number | null;
+  /** 관리자가 확정일(2026-12-05) 뒤에 인간미를 저장한 날짜 (KST, YYYY-MM-DD). 마이그레이션 저장·확정일 이전 저장은 null. */
+  hum_edited_on?: string | null;
 }
 
 // 인간미 보정 범위. 서버(handicap_humanity CHECK · save_handicap_humanity)도 같은 범위로 다시 검증한다.
 const HUMANITY_MIN = -5;
 const HUMANITY_MAX = 5;
+
+// ── 확정 후 수정 ─────────────────────────────────────────────────────────────
+// 27년 기준은 2026-12-05(토) 연말모임에서 확정돼 1월 월간 핸디로 옮겨졌다(p18). 그 뒤 관리자가 인간미를 고치면
+// 1월 월간 핸디는 자동으로 바뀌지 않으므로(알려진 과제) 회원 화면에도 "확정 후 수정"을 밝힌다.
+const CONFIRMED_ON = '2026-12-05';
+// 확정 시점 27년 기준. 출처 : 마이그레이션 p17(20261206000200) 검증 블록 15명.
+// p16·p17 은 확정 다음 날 마이그레이션으로 인간미를 넣어 updated_at 만으로는 확정 반영과 이후 수정을 가를 수 없다.
+// 그래서 이 목록에 있는 회원은 확정 시점 값과 비교하고, 없는 회원은 관리자 저장(updated_by 있음) 날짜로만 판정한다.
+const CONFIRMED_FINAL_2027: Readonly<Record<string, number>> = {
+  박영진: 9, 박재현: 9, 정인원: 10, 서종환: 10, 김재헌: 13,
+  유영보: 12, 장효익: 14, 고영춘: 16, 남정곤: 16, 조학영: 16,
+  정기혁: 17, 정재욱: 17, 손동현: 24, 신승민: 24, 이성남: 24,
+};
+const KST_DATE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+/** 관리자 저장(updated_by 있음)이 확정일 뒤(KST)면 그 날짜, 아니면 null. */
+function editedOnOf(updatedAt: unknown, updatedBy: unknown): string | null {
+  if (updatedBy == null || typeof updatedAt !== 'string') return null;
+  const t = new Date(updatedAt);
+  if (Number.isNaN(t.getTime())) return null;
+  const day = KST_DATE.format(t);
+  return day > CONFIRMED_ON ? day : null;
+}
 
 const YEAR = 2027;
 const COMPARE_YEAR = 2025;
@@ -88,6 +112,8 @@ const emit = defineEmits<{
   (e: 'ref-jump', targetId: string, returnTo: HTMLElement | null, reopen: (() => void) | null): void;
   /** 하단 저장 줄 높이(px). 줄이 없으면 0. 부모가 "읽던 곳으로" 알약을 그 위에 띄우는 데 쓴다. */
   (e: 'save-bar-resize', height: number): void;
+  /** 확정(2026-12-05) 뒤 인간미가 바뀐 회원 수와 가장 최근 수정 날짜. 정책 제목 아래 안내에 쓴다. */
+  (e: 'confirm-edits', info: { count: number; latest: string | null }): void;
 }>();
 
 const NUMERIC_KEYS = [
@@ -109,7 +135,7 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
   // humError 가 서면 27년 기준·증감·총합을 막고 인간미 수정도 잠근다(빈 칸을 보고 저장된 값을 덮어쓰지 않게).
   const [{ data, error: err }, hum] = await Promise.all([
     supabase.from('v_handicap_annual').select('*').in('year', [COMPARE_YEAR, YEAR]),
-    supabase.from('handicap_humanity').select('member_id, adj').eq('year', YEAR),
+    supabase.from('handicap_humanity').select(HUM_COLUMNS).eq('year', YEAR),
   ]);
   loading.value = false;
   if (err) {
@@ -129,7 +155,9 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
       const out: Record<string, unknown> = { ...r };
       for (const k of NUMERIC_KEYS) out[k] = r[k] === null || r[k] === undefined ? null : Number(r[k]);
       out.std_hc_2025 = std2025.get(r.member_id as number) ?? null;
-      out.humanity = humMap.get(r.member_id as number) ?? null;
+      const h = humMap.get(r.member_id as number);
+      out.humanity = h?.adj ?? null;
+      out.hum_edited_on = h?.editedOn ?? null;
       return out as unknown as Row;
     });
   refreshFailed.value = false;
@@ -137,8 +165,12 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
 }
 onMounted(() => void load());
 
-function humanityMap(list: { member_id: unknown; adj: unknown }[]): Map<number, number> {
-  return new Map<number, number>(list.map((h) => [h.member_id as number, Number(h.adj)]));
+const HUM_COLUMNS = 'member_id, adj, updated_at, updated_by';
+interface HumEntry { adj: number; editedOn: string | null }
+function humanityMap(list: { member_id: unknown; adj: unknown; updated_at?: unknown; updated_by?: unknown }[]): Map<number, HumEntry> {
+  return new Map<number, HumEntry>(
+    list.map((h) => [h.member_id as number, { adj: Number(h.adj), editedOn: editedOnOf(h.updated_at, h.updated_by) }]),
+  );
 }
 
 // ── 인간미 조회 실패 ─────────────────────────────────────────────────────────
@@ -159,7 +191,7 @@ async function retryHumanity(): Promise<void> {
   if (humRetrying.value) return;
   humRetrying.value = true;
   humStatus.value = '';
-  const { data, error: err } = await supabase.from('handicap_humanity').select('member_id, adj').eq('year', YEAR);
+  const { data, error: err } = await supabase.from('handicap_humanity').select(HUM_COLUMNS).eq('year', YEAR);
   humRetrying.value = false;
   if (err) {
     humError.value = errorCause(describeError(err, '인간미를 불러오지 못했음'));
@@ -167,7 +199,7 @@ async function retryHumanity(): Promise<void> {
     return;
   }
   const m = humanityMap(data ?? []);
-  rows.value = rows.value.map((r) => ({ ...r, humanity: m.get(r.member_id) ?? null }));
+  rows.value = rows.value.map((r) => ({ ...r, humanity: m.get(r.member_id)?.adj ?? null, hum_edited_on: m.get(r.member_id)?.editedOn ?? null }));
   humError.value = null;
   humStatus.value = '인간미 불러오기 완료 · 27년 기준 표시';
   void nextTick(() => {
@@ -208,6 +240,25 @@ function fmtFinal(r: Row): string {
 function savedFinalOf(r: Row): number {
   return r.std_hc + (savedHumanity(r) ?? 0);
 }
+/** 확정 후 수정 여부(저장된 값 기준). 수정이면 { on: 저장 날짜 또는 null(날짜 모름) }, 아니면 null.
+ *  인간미를 못 읽었으면 판정하지 않는다. */
+function confirmEditOf(r: Row): { on: string | null } | null {
+  if (humBlocked.value) return null;
+  const confirmed = CONFIRMED_FINAL_2027[r.member_name];
+  const edited = confirmed === undefined ? r.hum_edited_on != null : savedFinalOf(r) !== confirmed;
+  return edited ? { on: r.hum_edited_on ?? null } : null;
+}
+/** 확정 시점 27년 기준 (목록에 없으면 null). 상세 창 ⑨ 보조 줄에 쓴다. */
+function confirmedFinalOf(r: Row): number | null {
+  return CONFIRMED_FINAL_2027[r.member_name] ?? null;
+}
+/** 확정 후 수정 요약 : 회원 수와 가장 최근 날짜. 정책 제목 아래 한 줄에 쓴다. */
+const confirmEdits = computed(() => {
+  const list = rows.value.map(confirmEditOf).filter((e): e is { on: string | null } => e !== null);
+  const dates = list.map((e) => e.on).filter((d): d is string => d !== null).sort();
+  return { count: list.length, latest: dates.at(-1) ?? null };
+});
+watch(confirmEdits, (v) => emit('confirm-edits', v), { immediate: true });
 /** 증감 = 27년 기준 − 26년 기준 (인간미 포함 최종 변동). 비교값이 없거나 입력이 틀리면 null. */
 function finalChange(r: Row): number | null {
   if (r.prev_std_hc === null || humBlocked.value) return null;
@@ -413,6 +464,7 @@ const selfSummary = computed(() => {
     final: humBlocked.value ? null : final,
     change: humBlocked.value || r.prev_std_hc === null ? null : final - r.prev_std_hc,
     dormant: Boolean(r.dormant_from),
+    edited: confirmEditOf(r),
   };
 });
 // 도착한 본인 행을 짧게(1초) 바탕 펄스로 짚는다. 스크롤이 끝난 뒤(scrollend, 없으면 0.6초 뒤) 시작해야 눈에 들어온다.
@@ -827,6 +879,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template v-else-if="selfSummary.change !== null"> · 26년 대비
             <span :class="deltaClass(selfSummary.change)">{{ fmtChange(selfSummary.change) }} {{ deltaLabel(selfSummary.change) }}</span></template>
           <template v-if="selfSummary.dormant"> · 휴면 중 참고값</template>
+          <template v-if="selfSummary.edited"> · 확정 후 수정<template v-if="selfSummary.edited.on"> {{ selfSummary.edited.on }}</template></template>
         </p>
         <div class="pp-self-sum-actions">
           <Button variant="outline" size="bar" class="sm:pointer-coarse:h-11" @click="selectedId = selfSummary.id">산정 근거 보기</Button>
@@ -895,6 +948,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                   <!-- 휴면 회원은 휴면만 표시한다. 한도·부족은 휴면에 포함되므로 따로 보이지 않는다. -->
                   <span v-if="r.capped && !r.dormant_from" class="policy-flag pp-flag-cap">한도 적용</span>
                   <span v-if="r.low_sample && !r.dormant_from" class="policy-flag pp-flag-low">표본 부족</span>
+                  <!-- 2026-12-05 확정 뒤 인간미를 바꾼 행. 1월 월간 핸디와 값이 다를 수 있어 회원에게도 밝힌다. -->
+                  <span v-if="confirmEditOf(r)" class="policy-flag pp-flag-edited">확정 후 수정</span>
                 </th>
                 <td class="num pp-hide-md">{{ r.std_hc_2025 ?? '—' }}</td>
                 <td class="num pp-hide-sm">{{ r.prev_std_hc ?? '—' }}</td>
@@ -1012,12 +1067,13 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
 
       <!-- 표 읽는 법 : 배지는 해당 행이 보일 때 뜻이 생기므로 표 앞이 아니라 표 바로 아래에 둔다. -->
       <ul class="pp-legend pp-legend-after" aria-label="표 읽는 법">
-        <li>인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>)</li>
+        <li>인간미는 관리자가 −5 ~ +5 정수로 가감하는 보정값 (<span class="pp-hum-legend">청록 글자</span>) · — : 미입력(0으로 계산)</li>
         <li><strong>증감</strong> : 26년 기준 대비 27년 기준 변동 (인간미 포함) · 좁은 화면은 27년 기준 칸 아래 「26년 대비」로 표시</li>
         <li class="pp-legend-flags">
           <span class="pp-legend-item"><span class="policy-flag pp-flag-cap">한도 적용</span>산정 증감 한도 초과</span>
           <span class="pp-legend-item"><span class="policy-flag pp-flag-low">표본 부족</span>가중 라운드 3.00 미만</span>
           <span class="pp-legend-item"><span class="policy-flag pp-flag-dormant">휴면</span>복귀 전 참고값</span>
+          <span class="pp-legend-item"><span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨</span>
         </li>
       </ul>
 
@@ -1071,7 +1127,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <h2 class="text-base font-bold m-0">인간미 {{ confirmItems.length }}건 저장</h2>
         <!-- 27년 기준은 2026-12-05 연말모임에서 확정돼 2027-01 월간 핸디로 이미 옮겨졌다(p18).
              save_handicap_humanity 는 인간미만 바꾸고 월간 핸디는 다시 계산하지 않으므로, 확정값 변경이라는 점과 함께 알린다. -->
-        <p role="note" class="m-0 rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-sm text-warning">
+        <p role="note" class="m-0 rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground">
           <strong>확정값 변경</strong> : 2026-12-05 연말모임 확정 27년 기준 수정 · 이미 적용된 1월 월간 핸디는 자동 변경 안 됨
         </p>
         <p class="text-sm text-muted-foreground m-0">아래 값으로 27년 기준 변경 · 저장 후 서버 값으로 다시 표시</p>
@@ -1141,7 +1197,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template #sub>가중 시상 W {{ fmt(selected.w_win ?? null, 2) }} · M {{ fmt(selected.w_med ?? null, 2) }} · H {{ fmt(selected.w_host ?? null, 2) }}</template>
         </HandicapDetailStep>
         <HandicapDetailStep no="⑤" :step="5" label="시상보정" :formula="formulaOf(5)" @jump="goFormulaStep">
-          {{ fmtSigned2(selected.award_adj) }}
+          <span :class="deltaClass(selected.award_adj)">{{ fmtSigned2(selected.award_adj) }}</span>
         </HandicapDetailStep>
         <HandicapDetailStep no="⑥" :step="6" label="산출핸디" :formula="formulaOf(6)" @jump="goFormulaStep">
           {{ fmt(selected.calc_hc) }}
@@ -1161,10 +1217,13 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           </template>
         </HandicapDetailStep>
         <!-- 수정 중이면 값·인간미 모두 입력 중인 값(humanityOf)이고, 이름도 "(입력 중)"으로 바꿔 확정값으로 읽히지 않게 한다. -->
-        <HandicapDetailStep no="⑨" :step="9" :label="humBlocked ? '27년 기준 (표시 중지)' : editing ? '27년 기준 (입력 중)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
+        <!-- 확정 뒤 수정한 행은 "(확정)" 대신 "(확정 후 수정)"으로 적고, 보조 줄에 날짜·확정 시점 값·1월 월간 핸디 안내를 붙인다. -->
+        <HandicapDetailStep no="⑨" :step="9" :label="humBlocked ? '27년 기준 (표시 중지)' : editing ? '27년 기준 (입력 중)' : confirmEditOf(selected) ? '27년 기준 (확정 후 수정)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
           <span class="pp-std">{{ fmtFinal(selected) }}</span>
           <template v-if="humBlocked" #sub>인간미 조회 실패 · 27년 제안 {{ selected.std_hc }} 에 인간미 미반영</template>
-          <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
+          <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span><template v-if="confirmEditOf(selected)">
+            · 확정 후 수정<template v-if="confirmEditOf(selected)?.on"> {{ confirmEditOf(selected)?.on }}</template><template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template>
+            · 1월 월간 핸디 자동 변경 안 됨</template></template>
         </HandicapDetailStep>
         <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
         <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
@@ -1328,6 +1387,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     font-weight: 600;
     line-height: 1.25;
     color: var(--muted-foreground);
+    /* 부모 td.num(policy.css)의 nowrap 을 끊는다. 그래야 360px 이하에서 기준·값 사이 공백에서 두 줄로 접힌다. */
+    white-space: normal;
   }
   /* 기준과 값은 각자 한 덩어리로 줄바꿈한다. 기준은 흐린 400, 값은 부호색 600. */
   .pp-sm-cap-base,
@@ -1455,7 +1516,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     background: transparent;
     color: inherit;
     font: inherit;
-    cursor: text;
+    cursor: pointer;
   }
   /* 인간미 색 : 값이 있으면(±) 청록, 없음·0 은 흐린 회색. 증감 열의 빨강·파랑과 겹치지 않는다. 부호 글자가 본체이고 색은 보조다. */
   /* 인간미 전용 클래스(pp-hum-set)만 쓴다. 증감 클래스(pp-up/pp-down)를 빌리면 선택자 순서가 바뀔 때 빨강·파랑이 샌다. */
@@ -1493,6 +1554,11 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   .pp-flag-dormant {
     border-color: var(--muted-foreground);
     color: var(--muted-foreground);
+  }
+  /* 확정 후 수정 : 바뀐 것이 인간미라 인간미 청록(--humanity, 흰 바탕·본인 행 바탕 4.5:1 이상)을 쓴다. */
+  .pp-flag-edited {
+    border-color: var(--humanity);
+    color: var(--humanity);
   }
   .pp-flag-low-text {
     color: var(--warning);

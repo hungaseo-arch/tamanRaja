@@ -288,6 +288,10 @@ const RAISE_SUMMARY = (() => {
     proposals: proposals.join(' · '),
   };
 })();
+/** 26년 대비 변동 낱말. 6번 "확정 방향" 줄에 쓴다. */
+function changeWord(v: number): string {
+  return v > 0 ? '인상' : v < 0 ? '인하' : '유지';
+}
 /** 정수 부호 표기 (+1, −1, 0). */
 function fmtSignedInt(v: number): string {
   return v > 0 ? `+${v}` : v < 0 ? `\u2212${Math.abs(v)}` : '0';
@@ -401,6 +405,8 @@ async function loadCourseRatings(): Promise<void> {
 // 결과 표 수정 중 하단 저장 줄의 실제 높이(px, 없거나 화면 밖이면 0). 표가 ResizeObserver·IntersectionObserver 로 재서 알려 준다.
 // "읽던 곳으로" 알약을 그 위에 띄워 저장 버튼을 가리지 않게 한다 (문구 줄바꿈·글자 확대에도 맞는다).
 const saveBarHeight = ref(0);
+/** 결과 표가 알려 주는 확정(2026-12-05) 뒤 인간미 수정 요약. 제목 아래 한 줄에 쓴다. */
+const confirmEdits = ref<{ count: number; latest: string | null }>({ count: 0, latest: null });
 
 // 참조 버튼으로 다른 섹션에 간 뒤 읽던 자리로 돌아올 수단. 누른 버튼을 기억해 두었다가 되돌린다.
 // 사용자가 손으로 스크롤해 그 자리로 돌아오면(복귀 지점이 화면 밖으로 나갔다가 다시 보이면) 버튼을 스스로 거둔다.
@@ -431,9 +437,20 @@ function setReturn(el: HTMLElement | null, reopen: (() => void) | null = null): 
   returnObserver.observe(el);
 }
 
+// 이동(부드러운 스크롤 포함)이 끝났다고 보는 시간. 이때 출발 버튼이 아직 화면 안이면 복귀할 곳이 없다.
+const REF_SETTLE_MS = 900;
+let refSettleTimer: ReturnType<typeof setTimeout> | undefined;
 function goRef(targetId: string, e: Event): void {
-  setReturn(e.currentTarget as HTMLElement);
+  const from = e.currentTarget as HTMLElement;
+  setReturn(from);
   openPolicySection(targetId);
+  // 같은 섹션 몇 줄 아래처럼 가까운 참조는 출발 버튼이 계속 보여 알약이 남는다. 이동이 끝난 뒤에도 보이면 거둔다.
+  clearTimeout(refSettleTimer);
+  refSettleTimer = setTimeout(() => {
+    if (returnEl.value !== from || !from.isConnected) return;
+    const r = from.getBoundingClientRect();
+    if (r.bottom > 0 && r.top < window.innerHeight) clearReturn();
+  }, REF_SETTLE_MS);
 }
 
 // 목차에서의 이동은 읽던 자리가 없으므로 복귀 버튼을 남기지 않는다.
@@ -462,7 +479,10 @@ function onReturnKey(e: KeyboardEvent): void {
   goBack();
 }
 onMounted(() => document.addEventListener('keydown', onReturnKey));
-onBeforeUnmount(() => document.removeEventListener('keydown', onReturnKey));
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onReturnKey);
+  clearTimeout(refSettleTimer);
+});
 
 function goBack(): void {
   const el = returnEl.value;
@@ -484,6 +504,11 @@ function goBack(): void {
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
         <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>
+        <!-- 확정 뒤 인간미를 고친 회원이 있으면 제목의 "(확정)"만 보고 확정 시점 값으로 읽지 않게 밝힌다. 값은 결과 표가 알려 준다. -->
+        <p v-if="confirmEdits.count > 0" class="text-sm m-0">
+          <strong>확정 후 수정</strong> : {{ confirmEdits.count }}명<template v-if="confirmEdits.latest"> · 최근 {{ confirmEdits.latest }}</template>
+          · 1번 표 「확정 후 수정」 표시 · 1월 월간 핸디 자동 변경 안 됨
+        </p>
       </header>
 
       <!-- 목차 : 9개 섹션이 접혀 있어 어디에 무엇이 있는지 한 번에 보이지 않는다. 접어 두고 필요할 때 연다. -->
@@ -502,7 +527,7 @@ function goBack(): void {
       </details>
 
       <PolicySection id="sec-results" no="1" title="회원별 산정결과" default-open>
-        <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" />
+        <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" @confirm-edits="confirmEdits = $event" />
       </PolicySection>
 
       <PolicySection id="sec-formula" no="2" title="산정 산식" default-open>
@@ -748,41 +773,49 @@ function goBack(): void {
               (인간미 <span class="font-mono">{{ fmtSignedInt(c.humanity) }}</span>, 26년 대비 <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span>)</template>
             · 이후 수정분 포함 현재값은 1번 산정결과 표 기준
           </p>
+          <!-- 확정 결과는 산정(인상)에 연말모임 인간미를 더한 값이라 인하로 바뀐 회원도 있다. 인간미 사유는 적지 않고 반영 사실만 적는다. -->
           <p class="policy-note">
-            <strong>핸디 인상은 불이익이 아니라 혜택</strong> : 핸디가 커질수록 받는 타수 증가
+            <strong>확정 방향</strong> : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상에 연말모임 인간미 반영 ·
+            <template v-for="(c, i) in RAISE_CASES" :key="c.name">{{ i > 0 ? ' · ' : '' }}{{ c.name }} <span class="font-mono" :class="signClass(fmtSignedInt(c.change))">{{ fmtSignedInt(c.change) }}</span> {{ changeWord(c.change) }}</template>
           </p>
-          <p class="policy-note">두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태</p>
-          <div v-scroll-region class="policy-table-wrap mt-2">
-            <table class="policy-table pp-whs">
-              <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
-              <thead>
-                <tr>
-                  <th scope="col">성명</th>
-                  <th scope="col" class="num">26년 기준</th>
-                  <th scope="col" class="num">가중평균 오버파</th>
-                  <th scope="col" class="num">실질 Net</th>
-                  <th scope="col" class="num">목표 6.2 대비</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num num-ko pp-disadv">2.5타 불리</td></tr>
-                <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num num-ko pp-disadv">3.4타 불리</td></tr>
-              </tbody>
-            </table>
+          <div class="policy-card mt-3">
+            <h3 class="policy-card-title">산정(27년 제안) 근거 · 인간미 반영 전</h3>
+            <p class="policy-note">
+              <strong>핸디 인상은 불이익이 아니라 혜택</strong> : 핸디가 커질수록 받는 타수 증가
+            </p>
+            <p class="policy-note">두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태</p>
+            <div v-scroll-region class="policy-table-wrap mt-2">
+              <table class="policy-table pp-whs">
+                <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">성명</th>
+                    <th scope="col" class="num">26년 기준</th>
+                    <th scope="col" class="num">가중평균 오버파</th>
+                    <th scope="col" class="num">실질 Net</th>
+                    <th scope="col" class="num">목표 6.2 대비</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num num-ko pp-disadv">2.5타 불리</td></tr>
+                  <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num num-ko pp-disadv">3.4타 불리</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <ul class="policy-list policy-list-note">
+              <li>
+                <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 +3.89 → 남정곤은 한도와 같아 그대로 적용,
+                정재욱은 연 3타 한도로 +3.00 만 적용 (잔여분 0.89 는 2028년 산정에 이월)
+              </li>
+              <li>
+                <strong>Host(최하위) 가중 횟수</strong> : 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음 · 핸디 대비 고전했다는 뜻,
+                시상보정 +0.50 · +0.49 도 인상 방향으로 작용
+              </li>
+            </ul>
+            <p class="policy-note">
+              위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
+            </p>
           </div>
-          <ul class="policy-list policy-list-note">
-            <li>
-              <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 +3.89 → 남정곤은 한도와 같아 그대로 적용,
-              정재욱은 연 3타 한도로 +3.00 만 적용 (잔여분 0.89 는 2028년 산정에 이월)
-            </li>
-            <li>
-              <strong>Host(최하위) 가중 횟수</strong> : 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음 · 핸디 대비 고전했다는 뜻,
-              시상보정 +0.50 · +0.49 도 인상 방향으로 작용
-            </li>
-          </ul>
-          <p class="policy-note">
-            위 인상폭은 산정(27년 제안) 기준 · 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
-          </p>
         </details>
       </PolicySection>
 
