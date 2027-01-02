@@ -237,3 +237,18 @@ describe('마감 P3 (re5)', () => {
     expect(box).toMatch(/@click="retryNoGames"/);
   });
 });
+
+describe('보류 정리 (re5 후속)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+
+  it('375px 순위 기준은 한 줄 : 라벨은 낭독용, 참석 기준은 내 순위 줄이 있으면 규칙 목록으로', () => {
+    expect(ranking).toContain('id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only"');
+    expect(ranking).toContain(`:class="myRow ? 'hidden sm:block' : ''"`);
+    expect(ranking).toMatch(/<li v-if="myRow" class="sm:hidden">치른 \{\{ yearMeetingCount \}\}회 중/);
+    expect(ranking).toContain('<span class="sm:hidden">규칙 보기</span>');
+  });
+
+  it('0회 해·순위 카드 원인 줄은 공용 errorCause 로 접두를 뗀다', () => {
+    expect(ranking).toMatch(/errorCause\(rankingError\.value \?\? ''\)/);
+  });
+});

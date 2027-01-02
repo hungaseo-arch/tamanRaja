@@ -623,10 +623,14 @@ watch(rankable, (ok) => {
         <!-- 기준 토글 · 참석 기준 · 규칙 접기를 한 줄에 둔다. 좁으면 묶음 단위로 줄바꿈된다.
              참석 기준은 순위 제외를 가르므로 접지 않고 늘 보인다.
              규칙 목록은 줄 아래 전체 폭으로 펼쳐야 해서 details 대신 펼침 버튼을 쓴다
-             (details 는 요약과 내용이 한 상자라 요약만 줄에 두고 내용을 줄 아래로 뺄 수 없다). -->
+             (details 는 요약과 내용이 한 상자라 요약만 줄에 두고 내용을 줄 아래로 뺄 수 없다).
+             375px 에서는 표 머리가 첫 화면에 닿도록 한 줄(토글 + 규칙 보기)로 줄인다.
+             - '순위 기준' 글자는 낭독용으로만 둔다(토글 두 칸 이름이 기준을 말한다).
+             - 참석 기준 문장은 내 순위 줄이 "참석 N회(기준 M회)"로 같은 내용을 말하므로 숨기고,
+               규칙 목록 첫 줄로 옮긴다. 내 순위 줄이 없으면(명단에 없는 계정) 그대로 보인다. -->
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span id="rank-basis-label" class="text-sm font-semibold text-foreground">순위 기준</span>
+            <span id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only">순위 기준</span>
             <div
               role="radiogroup"
               aria-labelledby="rank-basis-label"
@@ -655,7 +659,7 @@ watch(rankable, (ok) => {
               </button>
             </div>
           </div>
-          <p class="m-0 text-sm text-muted-foreground">
+          <p class="m-0 text-sm text-muted-foreground" :class="myRow ? 'hidden sm:block' : ''">
             치른 {{ yearMeetingCount }}회 중
             <strong class="text-foreground">{{ minRoundsNum }}회(50%) 이상</strong> 참석 회원에게만 순위
           </p>
@@ -671,13 +675,14 @@ watch(rankable, (ok) => {
               :class="ruleOpen ? 'rotate-90' : ''"
               aria-hidden="true"
             />
-            순위 규칙 자세히
+            <span class="sm:hidden">규칙 보기</span><span class="hidden sm:inline">순위 규칙 자세히</span>
           </button>
           <ul
             v-show="ruleOpen"
             id="rank-rule-list"
             class="m-0 basis-full list-disc space-y-0.5 pl-6 text-sm text-muted-foreground"
           >
+            <li v-if="myRow" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
