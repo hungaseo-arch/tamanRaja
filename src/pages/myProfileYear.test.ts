@@ -93,7 +93,7 @@ describe('순위 규칙 일치 (re1)', () => {
     expect(ranking).not.toContain('경기별 기록이 없어');
   });
   it('조 배지는 월간 기록과 같은 GroupBadge 한 곳에서 색을 정한다', () => {
-    expect(vue).toMatch(/import GroupBadge from '@\/components\/monthly\/GroupBadge\.vue'/);
+    expect(vue).toMatch(/import GroupBadge from '@\/components\/ui\/GroupBadge\.vue'/);
     expect(vue.match(/<GroupBadge /g)?.length).toBe(2);
     expect(vue).not.toMatch(/bg-group-first/);
     expect(vue).not.toMatch(/'1등조' \? 'default'/);
@@ -134,7 +134,9 @@ describe('경계·실패 상태 (re3)', () => {
     expect(vue).toMatch(/avgNet: server \? serverNet : localNet/);
   });
   it('순위 규칙은 참석 기준 한 줄 + 접기', () => {
-    expect(ranking).toMatch(/<details[^>]*>/);
+    // 기준 토글·참석 기준·접기 버튼을 한 줄에 두고, 규칙 목록은 그 줄 아래 전체 폭으로 펼친다
+    expect(ranking).toMatch(/:aria-expanded="ruleOpen"\s*aria-controls="rank-rule-list"/);
+    expect(ranking).toMatch(/v-show="ruleOpen"\s*id="rank-rule-list"\s*class="[^"]*basis-full/);
     expect(ranking).toContain('순위 규칙 자세히');
   });
   it('"순위 순으로 보기"를 누르면 사라지는 버튼 대신 기준 열 정렬 버튼으로 포커스를 옮긴다', () => {
@@ -181,7 +183,7 @@ describe('마감 P3 (re4)', () => {
   });
 
   it('0회 해는 안내 상자 하나만 : 보일 줄이 없으면 표 카드(빈 상태)를 그리지 않는다', () => {
-    expect(ranking).toMatch(/const hideEmptyTable = computed\(\s*\(\) => noGamesYet\.value && summary\.value\.length === 0 && !rankingError\.value/);
+    expect(ranking).toMatch(/const hideEmptyTable = computed\(\(\) => noGamesYet\.value && summary\.value\.length === 0\);/);
     expect(ranking).toMatch(/<Card v-if="!hideEmptyTable"/);
   });
 
@@ -205,5 +207,40 @@ describe('마감 P3 (re4)', () => {
   it('그래프 막대 호버 바탕은 Tailwind group-hover (v4 는 hover:hover 기기 한정)', () => {
     expect(trend).toContain('group-hover:fill-muted');
     expect(trend).toContain('@media (hover:hover)');
+  });
+});
+
+describe('마감 P3 (re5)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+
+  it('나의 기록 순위 실패 : 제목은 "순위 불러오기 실패"만, 보조 줄은 원인만 (실패·재시도 반복 없음)', () => {
+    expect(vue).toContain('<p class="m-0 text-sm text-destructive">순위 불러오기 실패</p>');
+    expect(vue).not.toContain('순위 불러오기 실패 · 잠시 후 다시 시도');
+    expect(vue).toMatch(/message: rankErrorCause\(error\)/);
+    // 접두를 떼는 규칙을 그대로 돌려 본다
+    const re = /^연간 랭킹 불러오기 실패(?:\s*·\s*)?/;
+    const cause = (m: string) => m.replace(re, '').trim() || '잠시 후 다시 시도';
+    expect(cause('연간 랭킹 불러오기 실패 · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의'))
+      .toBe('서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의');
+    expect(cause('서버 연결 실패 · 네트워크 상태 확인 후 다시 시도')).toBe('서버 연결 실패 · 네트워크 상태 확인 후 다시 시도');
+    expect(cause('연간 랭킹 불러오기 실패')).toBe('잠시 후 다시 시도');
+    expect(vue).toContain(String(re));
+  });
+
+  it('CSV : 내보낼 줄이 없으면(받는 중·실패·0건) 버튼을 막고 이유를 aria-describedby 로 잇는다', () => {
+    expect(ranking).toMatch(/const csvBlockedReason = computed/);
+    expect(ranking).toMatch(/if \(summary\.value\.length > 0\) return '';/);
+    expect(ranking).toMatch(/if \(csvBlockedReason\.value\) return;/);
+    expect(ranking).toMatch(/:disabled="!!csvBlockedReason"/);
+    expect(ranking).toMatch(/:aria-describedby="csvBlockedReason \? 'ranking-csv-reason' : undefined"/);
+    expect(ranking).toMatch(/id="ranking-csv-reason"/);
+  });
+
+  it('0회 해 받기 실패는 안내 상자 안에서 오류·다시 시도 (표 카드가 나타나지 않음)', () => {
+    const box = ranking.slice(ranking.indexOf('v-else-if="noGamesYet"'), ranking.indexOf('<!-- 조회 창 밖의 해'));
+    expect(box).toMatch(/v-else-if="hideEmptyTable && rankingError"/);
+    expect(box).toContain('role="alert"');
+    expect(box).toContain('{{ noGamesErrorCause }}');
+    expect(box).toMatch(/@click="retryNoGames"/);
   });
 });

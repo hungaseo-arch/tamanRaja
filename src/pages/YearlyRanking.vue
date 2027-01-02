@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowUp, ArrowDown, ChevronRight, ChevronsUpDown, Download, Info, ListOrdered } from 'lucide-vue-next';
+import { ArrowUp, ArrowDown, ChevronRight, ChevronsUpDown, Download, Info, ListOrdered, RefreshCw } from 'lucide-vue-next';
 import {
   getYearlySummary,
   hasYearlySummary,
@@ -122,6 +122,15 @@ function retryRanking(): void {
   void loadYearlySummary(selectedYear.value, true);
 }
 
+// 0회 해 안내 상자에서 다시 시도를 누른 경우. 누른 버튼이 사라지는 동안 같은 자리에
+// "다시 불러오는 중"을 두어 눌린 것이 보이게 한다. 연도를 바꾸면 풀린다.
+const noGamesRetrying = ref(false);
+function retryNoGames(): void {
+  noGamesRetrying.value = true;
+  retryRanking();
+}
+watch(selectedYear, () => { noGamesRetrying.value = false; });
+
 // 아직 한 번도 못 받은 연도는 "기록 없음"이 아니라 "불러오는 중"이다.
 // 단 받기에 실패했으면 불러오는 중이 아니다. 실패한 해는 캐시가 비어 있어
 // 오류 조건이 없으면 골격만 영구히 남고 오류·다시 시도에 닿지 못한다.
@@ -168,9 +177,13 @@ const noGamesYet = computed(() => rankable.value && yearMeetingCount.value === 0
 const ranksOn = computed(() => rankable.value && !noGamesYet.value);
 // 치른 경기가 없는 해는 위 안내 상자 하나로 알린다. 표에 보일 줄이 없으면 표 카드의
 // 빈 상태("기록 없음")까지 같은 사실을 두 번 말하므로 표 카드를 그리지 않는다.
-// 받기에 실패했으면 오류·다시 시도는 표 카드에서 보인다.
-const hideEmptyTable = computed(
-  () => noGamesYet.value && summary.value.length === 0 && !rankingError.value
+// 받는 중·받기 실패도 마찬가지다. 실패했다고 숨었던 표 카드가 갑자기 나타나면
+// 화면이 튀므로, 오류와 다시 시도는 안내 상자 안에 둔다.
+const hideEmptyTable = computed(() => noGamesYet.value && summary.value.length === 0);
+// 안내 상자의 오류 제목이 이미 "연간 랭킹 불러오기 실패"라서 보조 줄에는 원인·조치만 남긴다.
+watch(rankingPending, (p) => { if (!p) noGamesRetrying.value = false; });
+const noGamesErrorCause = computed(
+  () => (rankingError.value ?? '').replace(/^연간 랭킹 불러오기 실패(?:\s*·\s*)?/, '').trim() || '잠시 후 다시 시도'
 );
 
 // 순위를 매기지 않는 해는 모두 한 구역(기준 미달 구분 없음)에 둔다.
@@ -189,6 +202,8 @@ const unrankedAll = computed(() => (ranksOn.value ? [] : summary.value));
 // 회원이 메달 주인이 바뀌는 것을 보고 "공식 순위가 바뀌었다"고 오인했다.
 // 기본값은 서버 yearly_ranking·나의 기록과 같은 평균 스코어.
 const rankBasis = ref<RankBasis>(DEFAULT_RANK_BASIS);
+// 순위 규칙 자세히 (펼침 버튼). 처음엔 접어 둔다.
+const ruleOpen = ref(false);
 const rankBasisLabel = computed(() => RANK_BASIS_LABEL[rankBasis.value]);
 const rankBasisOptions: { value: RankBasis; label: string }[] = [
   { value: 'avg_score', label: '평균 스코어' },
@@ -417,7 +432,17 @@ watch(compact, (isCompact) => {
 // 여기서 다시 집계하면 화면과 파일이 어긋나 어느 쪽이 맞는지 알 수 없게 된다.
 const { exportYearlyRanking } = useRecordExport();
 
+// 내보낼 줄이 없으면 머리줄뿐인 파일이 내려간다. 그럴 때는 버튼을 막고 이유를 붙인다.
+// 받아 둔 표가 있으면 다시 받는 중이어도 화면에 보이는 그대로 내보낸다.
+const csvBlockedReason = computed(() => {
+  if (summary.value.length > 0) return '';
+  if (rankingPending.value) return '집계 받는 중 · 받은 뒤 CSV 가능';
+  if (rankingError.value) return '집계 불러오기 실패 · CSV 불가';
+  return '내려받을 기록 없음';
+});
+
 function handleExport(): void {
+  if (csvBlockedReason.value) return;
   const rows = tableRows.value
     .filter((e) => e.row !== null)
     .map((e) => ({
@@ -524,11 +549,19 @@ watch(rankable, (ok) => {
           class="shrink-0 gap-1"
           :title="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
           :aria-label="`${selectedYear}년 연간 랭킹 CSV 다운로드(엑셀용)`"
+          :aria-describedby="csvBlockedReason ? 'ranking-csv-reason' : undefined"
+          :disabled="!!csvBlockedReason"
           @click="handleExport"
         >
           <Download class="w-3.5 h-3.5" aria-hidden="true" />
           <span class="hidden sm:inline">CSV</span>
         </Button>
+        <!-- 막힌 이유. 받는 중은 곧 풀리므로 낭독용으로만 두어 머리줄이 연도마다 튀지 않게 한다. -->
+        <span
+          v-if="csvBlockedReason"
+          id="ranking-csv-reason"
+          :class="rankingPending ? 'sr-only' : 'basis-full text-right text-[13px] text-muted-foreground sm:basis-auto'"
+        >{{ csvBlockedReason }}</span>
       </div>
 
       <!-- 상위 4명 하이라이트 카드. 모바일에서는 한 줄 4칸에 이름과 기준 지표만 둔다.
@@ -586,55 +619,69 @@ watch(rankable, (ok) => {
       <!-- 순위 기준·부여 조건. 표를 읽기 전에 기준부터 보이도록 표 위에 둔다.
            순위 기준은 이 토글로만 바뀌고, 열 제목은 보기 순서만 바꾼다. -->
       <section v-if="ranksOn && selectedYear" aria-label="순위 기준" class="space-y-2">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span id="rank-basis-label" class="text-sm font-semibold text-foreground">순위 기준</span>
-          <div
-            role="radiogroup"
-            aria-labelledby="rank-basis-label"
-            class="inline-flex rounded-md border border-input bg-background p-0.5"
-          >
-            <button
-              v-for="opt in rankBasisOptions"
-              :key="opt.value"
-              type="button"
-              role="radio"
-              :aria-checked="rankBasis === opt.value"
-              :tabindex="rankBasis === opt.value ? 0 : -1"
-              :class="cn(
-                'min-h-11 sm:min-h-8 rounded-[calc(var(--radius)-4px)] px-3 text-sm font-medium transition-colors',
-                rankBasis === opt.value
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )"
-              @click="setRankBasis(opt.value)"
-              @keydown.left.prevent="moveBasis($event, 0)"
-              @keydown.up.prevent="moveBasis($event, 0)"
-              @keydown.right.prevent="moveBasis($event, 1)"
-              @keydown.down.prevent="moveBasis($event, 1)"
+        <!-- 기준 토글 · 참석 기준 · 규칙 접기를 한 줄에 둔다. 좁으면 묶음 단위로 줄바꿈된다.
+             참석 기준은 순위 제외를 가르므로 접지 않고 늘 보인다.
+             규칙 목록은 줄 아래 전체 폭으로 펼쳐야 해서 details 대신 펼침 버튼을 쓴다
+             (details 는 요약과 내용이 한 상자라 요약만 줄에 두고 내용을 줄 아래로 뺄 수 없다). -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span id="rank-basis-label" class="text-sm font-semibold text-foreground">순위 기준</span>
+            <div
+              role="radiogroup"
+              aria-labelledby="rank-basis-label"
+              class="inline-flex rounded-md border border-input bg-background p-0.5"
             >
-              {{ opt.label }}<span v-if="opt.value === DEFAULT_RANK_BASIS" class="font-normal">(기본)</span>
-            </button>
+              <button
+                v-for="opt in rankBasisOptions"
+                :key="opt.value"
+                type="button"
+                role="radio"
+                :aria-checked="rankBasis === opt.value"
+                :tabindex="rankBasis === opt.value ? 0 : -1"
+                :class="cn(
+                  'min-h-11 sm:min-h-8 rounded-[calc(var(--radius)-4px)] px-3 text-sm font-medium transition-colors',
+                  rankBasis === opt.value
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )"
+                @click="setRankBasis(opt.value)"
+                @keydown.left.prevent="moveBasis($event, 0)"
+                @keydown.up.prevent="moveBasis($event, 0)"
+                @keydown.right.prevent="moveBasis($event, 1)"
+                @keydown.down.prevent="moveBasis($event, 1)"
+              >
+                {{ opt.label }}<span v-if="opt.value === DEFAULT_RANK_BASIS" class="font-normal">(기본)</span>
+              </button>
+            </div>
           </div>
-        </div>
-        <!-- 순위 규칙 : 순위 제외를 가르는 참석 기준만 한 줄로 두고 나머지는 접는다.
-             375px 에서 한 문단 4줄이면 기준 횟수가 묻힌다. -->
-        <p class="m-0 text-sm text-muted-foreground">
-          치른 {{ yearMeetingCount }}회 중
-          <strong class="text-foreground">{{ minRoundsNum }}회(50%) 이상</strong> 참석 회원에게만 순위
-        </p>
-        <details class="group/rule text-sm text-muted-foreground">
-          <summary
-            class="inline-flex min-h-11 sm:min-h-8 cursor-pointer select-none items-center gap-1 rounded-md -ml-1 px-1 font-medium text-foreground hover:text-primary-strong focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden list-none"
+          <p class="m-0 text-sm text-muted-foreground">
+            치른 {{ yearMeetingCount }}회 중
+            <strong class="text-foreground">{{ minRoundsNum }}회(50%) 이상</strong> 참석 회원에게만 순위
+          </p>
+          <button
+            type="button"
+            class="inline-flex min-h-11 sm:min-h-8 cursor-pointer select-none items-center gap-1 rounded-md -mx-1 px-1 text-sm font-medium text-foreground hover:text-primary-strong focus-visible:outline-2 focus-visible:outline-ring"
+            :aria-expanded="ruleOpen"
+            aria-controls="rank-rule-list"
+            @click="ruleOpen = !ruleOpen"
           >
-            <ChevronRight class="size-4 transition-transform group-open/rule:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+            <ChevronRight
+              class="size-4 transition-transform motion-reduce:transition-none"
+              :class="ruleOpen ? 'rotate-90' : ''"
+              aria-hidden="true"
+            />
             순위 규칙 자세히
-          </summary>
-          <ul class="m-0 mt-1 list-disc space-y-0.5 pl-6">
+          </button>
+          <ul
+            v-show="ruleOpen"
+            id="rank-rule-list"
+            class="m-0 basis-full list-disc space-y-0.5 pl-6 text-sm text-muted-foreground"
+          >
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
           </ul>
-        </details>
+        </div>
         <!-- 내 순위 한 줄. 표에서 내 줄을 찾지 않아도 된다. -->
         <div
           v-if="myRow"
@@ -662,10 +709,32 @@ watch(rankable, (ok) => {
         class="flex items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground"
       >
         <Info class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <p class="m-0 leading-relaxed">
-          <strong>{{ selectedYear }}년은 아직 치른 경기 없음</strong><br />
-          첫 경기 스코어 저장 후 참석 기준·순위 표시
-        </p>
+        <div class="min-w-0 space-y-2">
+          <p class="m-0 leading-relaxed">
+            <strong>{{ selectedYear }}년은 아직 치른 경기 없음</strong><br />
+            첫 경기 스코어 저장 후 참석 기준·순위 표시
+          </p>
+          <!-- 표 카드가 숨은 해라 받기 실패도 이 상자 안에서 알린다 (표 카드가 갑자기 나타나지 않게). -->
+          <p
+            v-if="hideEmptyTable && rankingPending && noGamesRetrying"
+            class="m-0 text-[13px] text-muted-foreground"
+            role="status"
+          >연간 랭킹 다시 불러오는 중</p>
+          <div
+            v-else-if="hideEmptyTable && rankingError"
+            class="flex flex-wrap items-center gap-x-2 gap-y-1"
+            role="alert"
+          >
+            <div class="min-w-0">
+              <p class="m-0 text-destructive">연간 랭킹 불러오기 실패</p>
+              <p class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ noGamesErrorCause }}</p>
+            </div>
+            <Button variant="outline" size="sm" class="gap-1.5" @click="retryNoGames">
+              <RefreshCw class="w-4 h-4" aria-hidden="true" />
+              다시 시도
+            </Button>
+          </div>
+        </div>
       </div>
       <!-- 조회 창 밖의 해 : 참석 기준을 셀 수 없어 순위를 매기지 않는다 -->
       <div

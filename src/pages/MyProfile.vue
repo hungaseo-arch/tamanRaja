@@ -49,7 +49,7 @@ import Card from '@/components/ui/Card.vue';
 import CardContent from '@/components/ui/CardContent.vue';
 import Badge from '@/components/ui/Badge.vue';
 import RankBadge from '@/components/ui/RankBadge.vue';
-import GroupBadge from '@/components/monthly/GroupBadge.vue';
+import GroupBadge from '@/components/ui/GroupBadge.vue';
 import MemberScoreTrend from '@/components/MemberScoreTrend.vue';
 import Table from '@/components/ui/Table.vue';
 import TableHeader from '@/components/ui/TableHeader.vue';
@@ -334,6 +334,14 @@ type RankSummary =
   | { kind: 'none'; attended: number; min: number }
   | { kind: 'ranked'; rank: number; tied: boolean; total: number; attended: number; min: number };
 
+// 순위 카드 제목이 이미 "순위 불러오기 실패"라고 말한다. 랭킹 오류 문구(describeError 의
+// "연간 랭킹 불러오기 실패 · …")를 그대로 붙이면 실패를 두 번 읽게 되므로 접두를 떼고
+// 원인·조치만 남긴다. 네트워크 문구와 서버가 준 한국어 안내는 접두가 없어 그대로 나간다.
+const RANK_ERROR_PREFIX = /^연간 랭킹 불러오기 실패(?:\s*·\s*)?/;
+function rankErrorCause(message: string): string {
+  return message.replace(RANK_ERROR_PREFIX, '').trim() || '잠시 후 다시 시도';
+}
+
 const myRank = computed<RankSummary>(() => {
   const year = historyYear.value;
   const memberId = currentMember.value?.id;
@@ -345,7 +353,7 @@ const myRank = computed<RankSummary>(() => {
     // 실패하면 "불러오는 중"에 멈추지 않고 오류와 다시 시도를 보인다.
     const error = getYearlySummaryError(year);
     if (error && !isYearlySummaryLoading(year)) {
-      return { kind: 'error', message: error };
+      return { kind: 'error', message: rankErrorCause(error) };
     }
     return { kind: 'loading' };
   }
@@ -492,10 +500,10 @@ function handleExport(): void {
                   <p class="m-0 text-[13px] text-muted-foreground">첫 경기 스코어 저장 후 순위 표시</p>
                 </template>
                 <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
-                <!-- 원인 문구를 보조 줄로 붙인다. 연간 랭킹 화면(AsyncState)과 같은 수준의 진단. -->
+                <!-- 제목은 무엇이 실패했는지만, 보조 줄은 원인과 할 일만 말한다 (rankErrorCause). -->
                 <div v-else-if="myRank.kind === 'error'" class="flex flex-wrap items-center gap-x-2 gap-y-1" role="alert">
                   <div class="min-w-0">
-                    <p class="m-0 text-sm text-destructive">순위 불러오기 실패 · 잠시 후 다시 시도</p>
+                    <p class="m-0 text-sm text-destructive">순위 불러오기 실패</p>
                     <p v-if="myRank.message" class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ myRank.message }}</p>
                   </div>
                   <Button variant="outline" size="sm" class="gap-1.5" @click="retryRank">
