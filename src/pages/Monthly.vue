@@ -403,10 +403,11 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
     const attendedCount = rows.filter((r) => r.attended || r.score.trim() !== '').length;
     const scoredCount = rows.filter((r) => r.score.trim() !== '').length;
     // 재조회가 실패했으면 토스트에도 적는다. 배너를 못 보고 지나쳐도 표가 옛 값일 수 있음을 알 수 있다.
+    // 토스트 영역이 항상 있는 live 영역이라 낭독 알림도 이 한 번이 맡는다. 다음 행동은 배너 버튼과 같은 말이다.
     toast({
       title: '저장 완료',
       description: `${formatYearMonth(selectedMonth.value)} 참석 ${attendedCount}명 · 스코어 ${scoredCount}명${
-        reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 새로고침' : ''
+        reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 다시 불러오기 필요' : ''
       }`,
     });
   } catch (err) {
@@ -423,18 +424,24 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
   <div class="w-full bg-background">
     <div class="container mx-auto px-4 py-2 max-w-5xl">
       <!-- 저장은 끝났고 재조회만 실패한 상태라 오류가 아니라 주의다. 오류색이면 저장 실패로 읽힌다.
-           낭독기 알림은 항상 있는 빈 live 영역에 문구만 넣어 보낸다. role=status 를 가진 노드를 내용과
-           함께 새로 넣으면 일부 낭독기(iOS VoiceOver 등)가 읽지 않는다. 보이는 배너는 role 없이 두고
-           같은 문구를 낭독기에서 숨겨 두 번 읽히지 않게 한다. -->
-      <p role="status" class="sr-only">{{ reloadFailed ? RELOAD_FAILED_TEXT : '' }}</p>
+           낭독 알림은 저장 완료 토스트(항상 있는 live 영역) 한 번이 맡는다. 배너까지 live 영역이면 같은
+           내용을 두 번 읽으므로 배너는 role 없이 둔다. 배너 문구는 낭독기에서 숨기지 않고 버튼의
+           aria-describedby 로 이어, 알림이 지나간 뒤 버튼에 닿아도 무엇을 다시 불러오는지 읽힌다. -->
       <Alert
         v-if="reloadFailed"
         role="none"
         variant="warning"
         class="mb-3 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm"
       >
-        <span class="min-w-0 flex-1" aria-hidden="true">{{ RELOAD_FAILED_TEXT }}</span>
-        <Button type="button" size="xs" variant="outline" :disabled="reloading" @click="retryReload">
+        <span id="monthly-reload-failed" class="min-w-0 flex-1">{{ RELOAD_FAILED_TEXT }}</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-describedby="monthly-reload-failed"
+          :disabled="reloading"
+          @click="retryReload"
+        >
           {{ reloading ? '불러오는 중…' : '다시 불러오기' }}
         </Button>
       </Alert>

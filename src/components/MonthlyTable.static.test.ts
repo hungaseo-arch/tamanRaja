@@ -6,7 +6,7 @@ import { mapSaveErrorText } from './monthly/saveErrors';
 const table = readFileSync('src/components/MonthlyTable.vue', 'utf8');
 const page = readFileSync('src/pages/Monthly.vue', 'utf8');
 const detailButton = readFileSync('src/components/ui/RowDetailButton.vue', 'utf8');
-const groupBadge = readFileSync('src/components/monthly/GroupBadge.vue', 'utf8');
+const groupBadge = readFileSync('src/components/ui/GroupBadge.vue', 'utf8');
 const panel = readFileSync('src/components/AttendancePanel.vue', 'utf8');
 
 describe('월간 기록 표 가드', () => {
@@ -169,7 +169,7 @@ describe('월간 편집 흐름', () => {
     expect(table).toMatch(/:aria-describedby="attendanceNote\(row\.member_id\) \? `monthly-cleared-/);
     // 칸 아래는 짧게. 저장 시 삭제는 하단 저장 줄 한 줄로 옮긴다
     expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
-    expect(table).toContain('불참 전환 {{ heldScoreCount }}명 · 저장 시 스코어 삭제');
+    expect(table).toContain('저장 시 스코어 삭제 {{ droppedScoreList.length }}명');
     // hover 전용 title 경고는 쓰지 않는다
     expect(table).not.toContain("'불참으로 바꾸면 스코어·조·시상 삭제'");
     // 달 전환·취소 때 보관값도 버린다
@@ -236,21 +236,29 @@ describe('월간 기록 re4 P3 정리', () => {
   });
 
   it('참석으로 되돌렸는데 시상을 못 되살리면 참석 칸 아래에 적는다', () => {
-    expect(table).toMatch(/else if \(c\.manualRank && rankTaken\) \{\s*rankNotRestored\[memberId\] = true/);
+    expect(table).toMatch(/else if \(c\.manualRank && c\.rank && rankTaken\) \{\s*rankNotRestored\[memberId\] = c\.rank/);
     expect(table).toContain("'시상 미복원 · 다른 회원 지정됨'");
     expect(table).toMatch(/function clearLocal\(\)[\s\S]*?delete rankNotRestored\[k\]/);
   });
 
   it('읽기 셀의 참석 판정은 isPresent 하나로 쓴다', () => {
     expect(table).not.toMatch(/v-else-if="(!isEditing && )?row\.attended && row\.(score|net_score) !== null"/);
-    expect(table).toMatch(/v-else-if="isPresent\(row\) && row\.score !== null">\{\{ row\.score \}\}/);
-    expect(table).toMatch(/v-else-if="isPresent\(row\) && row\.net_score !== null"/);
+    // 스코어가 있으면 곧 참석이라 isPresent 와 겹치는 조건을 두지 않는다
+    expect(table).not.toMatch(/isPresent\(row\) && row\.(score|net_score) !== null/);
+    expect(table).toMatch(/v-else-if="row\.score !== null">\{\{ row\.score \}\}/);
+    expect(table).toMatch(/v-else-if="row\.net_score !== null"/);
   });
 
-  it('재조회 실패 알림은 항상 있는 live 영역에 문구만 넣고, 저장 토스트에도 덧붙인다', () => {
-    expect(page).toMatch(/<p role="status" class="sr-only">\{\{ reloadFailed \? RELOAD_FAILED_TEXT : '' \}\}<\/p>/);
+  it('재조회 실패는 저장 토스트 한 번으로 알리고, 배너 문구는 버튼 설명으로 이어 둔다', () => {
+    // 토스트(항상 있는 live 영역)와 sr-only status 가 같은 내용을 두 번 읽지 않는다
+    expect(page).not.toMatch(/role="status" class="sr-only">\{\{ reloadFailed/);
     expect(page).toMatch(/<Alert\s+v-if="reloadFailed"\s+role="none"/);
-    expect(page).toContain("reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 새로고침' : ''");
+    // 다음 행동 용어는 배너 버튼과 같은 '다시 불러오기'
+    expect(page).toContain("reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 다시 불러오기 필요' : ''");
+    expect(page).not.toContain('· 새로고침\'');
+    // 배너 문구는 낭독기에서 숨기지 않고 버튼 aria-describedby 로 연결한다
+    expect(page).toContain('<span id="monthly-reload-failed" class="min-w-0 flex-1">{{ RELOAD_FAILED_TEXT }}</span>');
+    expect(page).toContain('aria-describedby="monthly-reload-failed"');
   });
 
   it('모바일 편집 표 높이는 고정 상수가 아니라 저장 줄 실측 높이를 뺀다', () => {
@@ -258,5 +266,36 @@ describe('월간 기록 re4 P3 정리', () => {
     expect(table).toContain("'max-h-(--monthly-table-max-h)'");
     expect(table).toMatch(/useResizeObserver\(saveBarEl/);
     expect(table).toMatch(/ref="saveBarEl"/);
+  });
+});
+
+describe('월간 기록 re5 P3 정리', () => {
+  it('표 칸 버튼(참석 토글·± 부호)은 Button size="cell" 을 쓰고 높이를 직접 쓰지 않는다', () => {
+    expect(table).not.toContain('h-11 sm:h-7');
+    expect(table.match(/<Button\s+size="cell"\s+variant="outline"/g)?.length).toBe(2);
+    // 참석 토글 접근 이름: aria-pressed 없이 sr-only 이름 + 보이는 참석/불참
+    const toggle = table.match(/<Button\s+size="cell"\s+variant="outline"\s+:aria-describedby="attendanceNote[\s\S]*?<\/Button>/)?.[0] ?? '';
+    expect(toggle).not.toBe('');
+    expect(toggle).not.toContain('aria-pressed');
+    expect(table).toContain('<span class="sr-only">{{ row.member_name }} 참석 여부 </span>');
+    expect(table).toMatch(/ATTENDANCE_TOGGLE_ON_CLASS = `[^`]*border-primary bg-primary\/10 text-primary-strong/);
+    expect(table).toMatch(/ATTENDANCE_TOGGLE_OFF_CLASS = `[^`]*font-normal text-muted-foreground/);
+  });
+
+  it('저장 줄과 확인 창의 스코어 삭제 인원은 같은 목록(서버 저장값 기준)을 쓴다', () => {
+    expect(table).not.toContain('heldScoreCount');
+    expect(table).toMatch(/const droppedScoreList = computed\(\(\) => droppedScores\(/);
+    expect(table).toMatch(/function droppedScoreNames\(\): string\[\] \{\s*return droppedScoreList\.value/);
+  });
+
+  it('시상 미복원 안내는 지금 상태로 판정하고, 생길 때 상주 live 영역으로 한 번 알린다', () => {
+    expect(table).toMatch(/if \(rankHeldByOther\(memberId, rankNotRestored\[memberId\], localRanks\)\)/);
+    expect(table).toContain('<p role="status" class="sr-only">{{ liveNote }}</p>');
+    expect(table).toMatch(/rankNotRestored\[memberId\] = c\.rank;[\s\S]{0,200}announce\(/);
+  });
+
+  it('삭제 포함 저장 판정은 줄 모양이 아니라 danger 뜻으로 한다', () => {
+    expect(table).toContain('const hasDelete = hasDangerLine(lines);');
+    expect(table).not.toMatch(/typeof l !== 'string'\)/);
   });
 });
