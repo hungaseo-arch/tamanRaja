@@ -19,7 +19,7 @@ describe('인간미 저장 확인', () => {
     expect(dlg).toContain('아래 값으로 27년 기준 변경');
   });
   it('정책 6번 인간미 결과 문장은 확정 시점 값이고 현재값은 표를 따른다', () => {
-    expect(policy).toContain('2026-12-05 확정 시점 인간미를 더한');
+    expect(policy).toContain('<strong>27년 기준(2026-12-05 확정 시점)</strong>');
     expect(policy).toContain('이후 수정분 포함 현재값은 1번 산정결과 표 기준');
   });
   it('저장 버튼과 Enter 는 확인 창을 먼저 연다', () => {
@@ -403,7 +403,7 @@ describe('핸디 정책 re11 P2·P3', () => {
   it('WHS 차이 열은 증감 부호색(pp-up·pp-down)을 쓰지 않고 본문 잉크 + 부호만 둔다', () => {
     expect(whs).not.toMatch(/pp-up|pp-down|diffClass|signClass/);
     expect(policy).not.toContain('function diffClass');
-    expect(whs).toContain('증감 표의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시');
+    expect(whs).toContain('1번 표 「26년 대비」의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시');
     expect(whs).not.toContain('색은 부호 보조');
   });
   it('6번 사례 값은 확정 시점 27년 기준(공용 스냅샷)과 WHS_ROWS 에서 계산하고, 본문에 숫자를 박지 않는다', () => {
@@ -608,5 +608,15 @@ describe('15차 P2 : 경고 글자 토큰·관리 실패 안내', () => {
   });
   it('회원 관리 실패 5종 모두 다음 행동 안내(UNKNOWN_REASON)로 끝난다', () => {
     expect(admin.match(/실패 · \$\{UNKNOWN_REASON\}/g)?.length).toBe(5);
+  });
+});
+
+describe('16차 P2 : 산정 단계 이름·반복 안내 정리', () => {
+  it('⑦ 단계 이름은 상세 창과 같은 \'산정 증감\'', () => {
+    expect(policy).toContain("name: '산정 증감',");
+    expect(policy).not.toContain("name: '증감',");
+  });
+  it('사례 끝의 인간미 순서 반복 문단을 두지 않는다', () => {
+    expect(policy).not.toContain('위 인상폭은 산정(27년 제안) 기준');
   });
 });

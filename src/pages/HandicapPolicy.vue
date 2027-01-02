@@ -105,7 +105,7 @@ const FORMULA_STEPS: readonly FormulaStep[] = [
   },
   {
     no: '⑦',
-    name: '증감',
+    name: '산정 증감',
     formula: '(산출핸디 − 26년 기준핸디) × 참석률 반영률',
     note: '참석이 적으면 변동폭 축소 반영. 반영률은 {ref} 참조',
     ref: { id: 'sec-attend', label: '5번 섹션' },
@@ -834,9 +834,6 @@ function goBack(): void {
                 시상보정 +0.50 · +0.49 도 인상 방향으로 작용
               </li>
             </ul>
-            <p class="policy-note">
-              위 인상폭은 산정(27년 제안) 기준 · 한도 적용 뒤 2026-12-05 확정 시점 인간미를 더한 값이 맨 위 27년 기준
-            </p>
           </div>
         </details>
       </PolicySection>
@@ -998,7 +995,7 @@ function goBack(): void {
           <li><strong>산출</strong> : 최근 20라운드 Score Differential(라운드별 핸디 환산 점수) 중 최저 8개 평균 (2026-12 모임까지)</li>
           <li>
             <strong>차이</strong> : Handicap Index − 기준핸디 · + 는 기준핸디가 Index 보다 낮게 잡힌 것(받는 타수 적음),
-            − 는 높게 잡힌 것 · 증감 표의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시
+            − 는 높게 잡힌 것 · 1번 표 「26년 대비」의 빨강·파랑과 뜻이 달라 색 없이 부호만 표시
           </li>
           <li><strong>20라운드 미만</strong> : WHS 규칙 5.2a 표 적용 (남정곤 13라운드 최저 4개, 신승민 3라운드 최저 1개 − 2.0)</li>
           <li>
