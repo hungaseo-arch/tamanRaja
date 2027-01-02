@@ -69,6 +69,11 @@ const groups = computed<YearGroup[]>(() => {
 
 const fmt = (v: number) => v.toFixed(1);
 
+// 막대 접근 이름·마우스 툴팁. 선택 칩과 같이 골프장이 없으면 "골프장 미기록"으로 읽는다.
+// 두 곳이 같은 문자열이라 aria-label 과 <title>(설명)이 달리 두 번 읽히지 않는다.
+const barLabel = (b: Pick<Round, 'year' | 'month' | 'course' | 'score'>) =>
+  `${b.year}년 ${b.month}월 · ${b.course ?? '골프장 미기록'} · 스코어 ${b.score}`;
+
 // 연도별 색 (범주형). 색은 index.css 의 --year-0..4 토큰이 정한다 (흰 바탕 3:1 이상,
 // Net 파랑·주황과 다른 색상대). 연도 값으로 고른다 (year % 5): 5년 창이 밀려도 같은 해는 같은 색이다.
 // 막대는 늘 불투명하게 그린다. 흐리게 하면 그래픽 대비 3:1 을 잃는다.
@@ -339,14 +344,14 @@ const ariaLabel = computed(
                     role="button"
                     :tabindex="tabYm === b.ym ? 0 : -1"
                     :aria-pressed="selectedYm === b.ym"
-                    :aria-label="`${b.year}년 ${b.month}월 ${b.course ?? ''} 스코어 ${b.score}`"
+                    :aria-label="barLabel(b)"
                     @click="toggle(b.ym)"
                     @focus="focusYm = b.ym"
                     @keydown.enter.prevent="toggle(b.ym)"
                     @keydown.space.prevent="toggle(b.ym)"
                     @keydown="onBarKeydown($event, b.ym)"
                   >
-                    <title>{{ b.year }}년 {{ b.month }}월 · {{ b.score }}{{ b.course ? ` · ${b.course}` : '' }}</title>
+                    <title>{{ barLabel(b) }}</title>
                     <!-- 막대 칸 호버 바탕. Tailwind v4 는 hover·group-hover 를 @media (hover:hover)
                          안에서만 만든다(생성 CSS 확인). 터치 기기에서는 탭 뒤 회색 잔상이 남지 않는다. -->
                     <rect

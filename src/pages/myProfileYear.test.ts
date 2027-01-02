@@ -131,7 +131,8 @@ describe('경계·실패 상태 (re3)', () => {
   it('표 평균 행을 두지 않고 평균은 서버 집계 값을 우선한다', () => {
     expect(vue).not.toContain('<!-- 평균 행 -->');
     expect(vue).toMatch(/const myServerRow = computed/);
-    expect(vue).toMatch(/avgNet: server \? serverNet : localNet/);
+    // re9: 조회 창 안의 해는 서버 집계만 (실패해도 로컬로 바꾸지 않음)
+    expect(vue).toMatch(/avgNet: serverYear \? serverNet : localNet/);
   });
   it('순위 규칙은 참석 기준 한 줄 + 접기', () => {
     // 기준 토글·참석 기준·접기 버튼을 한 줄에 두고, 규칙 목록은 그 줄 아래 전체 폭으로 펼친다
@@ -200,7 +201,8 @@ describe('마감 P3 (re4)', () => {
   });
 
   it('서버 요약을 받을 해는 도착 전까지 평균 카드에 숫자 대신 골격을 둔다', () => {
-    expect(vue).toMatch(/const avgPending =\s*!!year && isRankingBasisAvailable\(year\) && !hasYearlySummary\(year\) && !getYearlySummaryError\(year\)/);
+    expect(vue).toMatch(/const serverYear = !!year && isRankingBasisAvailable\(year\);/);
+    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !avgError/);
     expect(vue.match(/v-if="derived\.avgPending"/g)?.length).toBe(2);
   });
 
@@ -292,7 +294,7 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
   const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
 
   it('지난 해 기록이 받는 중이면 평균 카드는 골격, 수상 카드는 골격·실패 시 "-" (0회로 단정하지 않음)', () => {
-    expect(vue).toMatch(/!getYearlySummaryError\(year\) \|\|\s*archiveLoading\.value;/);
+    expect(vue).toMatch(/!avgError \|\| archiveLoading\.value;/);
     const awards = vue.slice(vue.indexOf('<Card v-for="award in awardCards"'));
     expect(awards).toMatch(/<p v-if="archiveLoading"/);
     expect(awards).toMatch(/<p v-else-if="archiveError"/);
@@ -385,7 +387,7 @@ describe('8차 P2·P3 정리 (re8)', () => {
   });
 
   it('정렬 머리글 호버는 primary-strong, 참석 횟수는 많은 순부터', () => {
-    expect(ranking).toContain('select-none hover:text-primary-strong"');
+    expect(ranking).toContain('select-none hover:text-primary-strong focus-visible:-outline-offset-2"');
     expect(ranking).toMatch(/sortAsc\.value = key !== 'attended_count';/);
   });
 
@@ -394,5 +396,64 @@ describe('8차 P2·P3 정리 (re8)', () => {
     expect(vue).toContain('<h2 class="sr-only">{{ historyYear }}년 월별 기록</h2>');
     expect(vue).toContain('<span aria-hidden="true">-</span><span class="sr-only">결과 없음</span>');
     expect(ranking).toContain('<li>스코어: 파 대비 오버 타수</li>');
+  });
+});
+
+describe('9차 P2·P3 정리 (re9)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('기준 미달이면 현재 기준까지 남은 참석 횟수를 잇는다 (기준 계산은 minRoundsFor 그대로)', () => {
+    expect(vue).toContain('현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ Math.max(0, myRank.min - myRank.attended) }}</span>회 부족 · 치른 경기 늘면 기준도 상승');
+    expect(vue).toMatch(/const min = minRoundsFor\(played\);/);
+    expect(ranking).toMatch(/function roundsShort\(attended: number\): number \{\s*return Math\.max\(0, minRoundsNum\.value - attended\);/);
+    expect(ranking).toContain('현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ roundsShort(myRow.attended_count) }}</span>회 부족');
+    expect(ranking).toContain('현재 기준까지 {{ roundsShort(detailEntry.row.attended_count) }}회 부족');
+    expect(ranking).toContain('const minRoundsNum = computed(() => minRoundsFor(yearMeetingCount.value));');
+  });
+
+  it('차월 핸디 저장값 불일치는 넓은 화면 표 칸에도 보인다 (관리자 한정, 상세 창과 같은 문장)', () => {
+    expect(vue).toContain('<span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>');
+    expect(vue).toContain("const NEXT_HC_MISMATCH = '저장값 불일치(관리자 확인 필요)';");
+    expect(vue).toContain('<Badge v-if="isAdmin && detailRow.next_hc_mismatch"');
+  });
+
+  it('조회 창 안의 해는 랭킹 받기 실패 시 평균 카드를 로컬 집계로 바꾸지 않고 실패를 밝힌다', () => {
+    expect(vue).toMatch(/const avgScore = serverYear \? serverScore : localScore;/);
+    expect(vue).toMatch(/avgNet: serverYear \? serverNet : localNet,/);
+    expect(vue).not.toMatch(/const avgScore = server \? serverScore : localScore;/);
+    expect(vue).toMatch(/const avgError =\s*serverYear && !hasYearlySummary\(year\) && !!getYearlySummaryError\(year\) && !isYearlySummaryLoading\(year\);/);
+    expect(vue.match(/<p v-if="derived\.avgError" class="m-0 text-\[13px\] text-muted-foreground">불러오기 실패<\/p>/g)?.length).toBe(2);
+  });
+
+  it('스코어는 있는데 당월 핸디가 없는 달의 Net 은 "-" 대신 "핸디 미정" (표·상세 창)', () => {
+    expect(vue).toContain("const NET_NO_HC = '핸디 미정';");
+    expect(vue).toMatch(/return row\.attended && row\.score !== null && row\.net_score === null && row\.app_hc === null;/);
+    expect(vue).toContain('<span v-else-if="netPendingHc(row)" class="font-sans text-muted-foreground text-[13px]">{{ NET_NO_HC }}</span>');
+    expect(vue).toContain('<span v-else-if="netPendingHc(detailRow)" class="text-muted-foreground font-normal">{{ NET_NO_HC }}</span>');
+  });
+
+  it('상세 창 스코어 빈칸은 표와 같은 scoreEmptyLabel, 현재 당월 핸디 미정은 사유를 보인다', () => {
+    expect(vue).toContain('<span v-else class="text-muted-foreground font-normal">{{ scoreEmptyLabel(detailRow) }}</span>');
+    expect(vue).toContain('<p v-if="currentHandicap === null" class="m-0 text-[13px] text-muted-foreground">미정 사유: 전월 결과 저장 후 확정</p>');
+  });
+
+  it('평균 Net 기준으로 본 내 순위에 기준 꼬리표, 정렬 머리글 초점 윤곽은 안쪽', () => {
+    expect(ranking).toContain('<span v-if="myRank !== null && rankBasis !== DEFAULT_RANK_BASIS" class="text-[13px] text-muted-foreground"> · {{ rankBasisLabel }} 기준</span>');
+    expect(ranking).toContain('focus-visible:-outline-offset-2');
+  });
+
+  it('그래프 막대 접근 이름과 툴팁은 같은 문자열, 골프장 없으면 "골프장 미기록"', () => {
+    expect(trend).toContain("`${b.year}년 ${b.month}월 · ${b.course ?? '골프장 미기록'} · 스코어 ${b.score}`");
+    expect(trend).toContain(':aria-label="barLabel(b)"');
+    expect(trend).toContain('<title>{{ barLabel(b) }}</title>');
+    expect(trend).not.toContain("${b.course ?? ''} 스코어");
+  });
+});
+
+describe('나의 기록 순위 줄 분기 사슬(re10 P1)', () => {
+  it("'none' 안내 줄은 독립 v-if 가 아니라 'none' 분기 안에 묶인다", () => {
+    expect(vue).not.toMatch(/<p v-if="myRank\.kind === 'none'"/);
+    expect(vue).toMatch(/<template v-else-if="myRank\.kind === 'none'">[\s\S]*?회 부족 · 치른 경기 늘면 기준도 상승[\s\S]*?<\/template>\s*<template v-else-if="myRank\.kind === 'noGames'">/);
   });
 });

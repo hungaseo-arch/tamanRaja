@@ -398,6 +398,12 @@ function isSelf(row: YearlySummary): boolean {
 // 표 위 한 줄 요약 : 20여 줄을 스크롤해 "나" 배지를 찾지 않아도 되게 한다.
 const myRow = computed(() => summary.value.find((r) => isSelf(r)) ?? null);
 const myRank = computed(() => (myRow.value ? rankByMember.value.get(String(myRow.value.member_id)) ?? null : null));
+
+// 기준 미달 회원에게 판정만 두지 않고 지금 기준까지 남은 참석 횟수를 보인다.
+// 기준은 치른 경기 수에 따라 오르므로(minRoundsFor) "현재 기준" 으로 적는다.
+function roundsShort(attended: number): number {
+  return Math.max(0, minRoundsNum.value - attended);
+}
 const rankedTotal = computed(() => rankedQualified.value.length);
 
 function rowDomId(memberId: string): string {
@@ -719,10 +725,16 @@ watch(rankable, (ok) => {
             </template>
             <span class="text-muted-foreground"> · </span>
             참석 <span class="font-mono font-semibold">{{ myRow.attended_count }}</span>회(기준 {{ minRoundsNum }}회)
+            <!-- 기본이 아닌 기준으로 본 순위는 캡처해 돌려도 공식 순위로 읽히지 않게 꼬리표를 단다. -->
+            <span v-if="myRank !== null && rankBasis !== DEFAULT_RANK_BASIS" class="text-[13px] text-muted-foreground"> · {{ rankBasisLabel }} 기준</span>
           </p>
           <Button variant="ghost" size="sm" class="ml-auto -mr-2 text-primary-strong" @click="scrollToMe">
             내 줄 보기
           </Button>
+          <!-- 줄바꿈해 버튼은 첫 줄 오른쪽에 남긴다. -->
+          <p v-if="myRank === null && ranksOn" class="m-0 basis-full text-[13px] text-muted-foreground">
+            현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ roundsShort(myRow.attended_count) }}</span>회 부족 · 치른 경기 늘면 기준도 상승
+          </p>
         </div>
       </section>
       <!-- 치른 경기가 아직 없는 해 : 기준이 0회가 되므로 순위를 매기지 않는다 -->
@@ -847,7 +859,7 @@ watch(rankable, (ok) => {
                   >
                     <button
                       type="button"
-                      class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong"
+                      class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong focus-visible:-outline-offset-2"
                       :aria-label="`${col.label} 순으로 정렬(순위는 그대로)`"
                       :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"
@@ -955,7 +967,7 @@ watch(rankable, (ok) => {
         <template v-if="detailEntry?.row">
           <DetailItem label="순위">
             <span v-if="detailEntry.rank !== null">{{ rankAria(detailEntry.row.member_id, detailEntry.rank) }}</span>
-            <span v-else-if="ranksOn" class="text-muted-foreground text-sm">순위 제외(참석 기준 미달) · 기준 {{ minRoundsNum }}회</span>
+            <span v-else-if="ranksOn" class="text-muted-foreground text-sm">순위 제외(참석 기준 미달) · 기준 {{ minRoundsNum }}회 · 현재 기준까지 {{ roundsShort(detailEntry.row.attended_count) }}회 부족</span>
             <span v-else-if="noGamesYet" class="text-muted-foreground text-sm">순위 미산정 · 아직 치른 경기 없음</span>
             <span v-else class="text-muted-foreground text-sm">순위 미산정({{ recordsFromYear() }}년 이전 연도)</span>
           </DetailItem>

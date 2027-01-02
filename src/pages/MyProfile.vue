@@ -290,26 +290,29 @@ const derived = computed(() => {
     if (r.net_score !== null) { netSum += r.net_score; netCount++; }
   }
 
-  // 평균은 서버 집계(순위 계산에 쓴 값)가 있으면 그 값을 쓴다. 화면에서 따로
-  // 계산하면 "이 평균인데 왜 이 순위냐"가 생길 수 있다. 서버 값이 없는 해
-  // (조회 창 밖·받기 실패)만 표의 월별 기록으로 계산한다.
-  // 서버 집계를 받을 해인데 아직 도착 전이면 숫자를 비워 둔다. 로컬 평균을 먼저
-  // 보이면 도착 뒤 반올림·집계 차이로 카드 숫자가 한 번 바뀐다.
+  // 평균은 서버 집계(순위 계산에 쓴 값)를 쓴다. 화면에서 따로 계산하면
+  // "이 평균인데 왜 이 순위냐"가 생길 수 있다. 표의 월별 기록으로 계산하는 것은
+  // 서버 집계가 없는 조회 창 밖의 해뿐이다.
+  // 조회 창 안의 해는 서버 집계가 실패해도 로컬 평균으로 바꾸지 않는다. 로컬 평균은
+  // 당월 핸디 없는 라운드까지 세어 기준이 달라, 복구 뒤 카드 숫자가 바뀐다.
+  // 그때는 `-` 와 "불러오기 실패"를 두고 다시 시도는 위 순위 줄이 맡는다 (avgError).
+  // 서버 집계를 받을 해인데 아직 도착 전(다시 받는 중 포함)이면 숫자를 비워 둔다.
   const year = historyYear.value;
+  const serverYear = !!year && isRankingBasisAvailable(year);
+  const avgError =
+    serverYear && !hasYearlySummary(year) && !!getYearlySummaryError(year) && !isYearlySummaryLoading(year);
   // 지난 해(조회 창 밖)는 본인 기록이 도착하기 전이면 같은 이유로 비워 둔다.
-  const avgPending =
-    !!year && isRankingBasisAvailable(year) && !hasYearlySummary(year) && !getYearlySummaryError(year) ||
-    archiveLoading.value;
+  const avgPending = serverYear && !hasYearlySummary(year) && !avgError || archiveLoading.value;
   const server = myServerRow.value;
   const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
-  const serverScore = server?.avg_score ?? null;
+  const serverScore = server && Number.isFinite(server.avg_score) ? server.avg_score : null;
   const localNet = netCount > 0 ? netSum / netCount : null;
   const localScore = scoreCount > 0 ? scoreSum / scoreCount : null;
-  const avgScore = server ? serverScore : localScore;
+  const avgScore = serverYear ? serverScore : localScore;
 
   return {
-    attendedCount, winnerCount, medalistCount, hostCount, avgPending,
-    avgNet: server ? serverNet : localNet,
+    attendedCount, winnerCount, medalistCount, hostCount, avgPending, avgError,
+    avgNet: serverYear ? serverNet : localNet,
     scoreAvg: avgScore !== null ? avgScore.toFixed(1) : '-',
   };
 });
@@ -430,6 +433,16 @@ function scoreEmptyLabel(row: HistoryRow): string {
   return '-';
 }
 
+// 스코어는 있는데 당월 핸디가 없어(직전 달 차월 핸디 미확정) Net 을 비운 달.
+// 표·상세 창 모두 `-` 대신 같은 짧은 사유를 보인다.
+const NET_NO_HC = '핸디 미정';
+function netPendingHc(row: HistoryRow): boolean {
+  return row.attended && row.score !== null && row.net_score === null && row.app_hc === null;
+}
+
+// 관리자용 차월 핸디 저장값 불일치 문구. 넓은 표 칸과 좁은 화면 상세 창이 같은 말을 한다.
+const NEXT_HC_MISMATCH = '저장값 불일치(관리자 확인 필요)';
+
 // 상세 창의 참석 칸. 표의 스코어 칸과 같은 기준으로 읽는다.
 function attendLabel(row: HistoryRow): string {
   if (row.attended) return '참석';
@@ -522,6 +535,7 @@ function handleExport(): void {
               <div class="min-w-0">
                 <h2 id="profile-now-title" class="m-0 text-sm font-bold">현재 당월 핸디</h2>
                 <p class="m-0 text-[13px] text-muted-foreground">{{ nowMonthLabel }} 기준 · 연도 선택과 무관</p>
+                <p v-if="currentHandicap === null" class="m-0 text-[13px] text-muted-foreground">미정 사유: 전월 결과 저장 후 확정</p>
               </div>
               <p class="m-0 shrink-0 text-xl font-bold font-mono">
                 <template v-if="currentHandicap !== null">{{ currentHandicap }}</template>
@@ -550,11 +564,18 @@ function handleExport(): void {
                   <span class="text-muted-foreground"> · </span>
                   <span class="text-sm">참석 <span class="font-mono font-semibold">{{ myRank.attended }}</span>회(기준 {{ myRank.min }}회)</span>
                 </p>
-                <p v-else-if="myRank.kind === 'none'" class="m-0 text-base text-foreground">
-                  <strong class="font-semibold">순위 제외</strong><span class="text-sm text-muted-foreground">(참석 기준 미달)</span>
-                  <span class="text-muted-foreground"> · </span>
-                  <span class="text-sm">참석 <span class="font-mono font-semibold">{{ myRank.attended }}</span>회(기준 {{ myRank.min }}회)</span>
-                </p>
+                <template v-else-if="myRank.kind === 'none'">
+                  <p class="m-0 text-base text-foreground">
+                    <strong class="font-semibold">순위 제외</strong><span class="text-sm text-muted-foreground">(참석 기준 미달)</span>
+                    <span class="text-muted-foreground"> · </span>
+                    <span class="text-sm">참석 <span class="font-mono font-semibold">{{ myRank.attended }}</span>회(기준 {{ myRank.min }}회)</span>
+                  </p>
+                  <!-- 판정만 두지 않고 다음 행동(남은 참석 횟수)을 잇는다. 기준은 치른 경기 수에 따라 오른다.
+                       'none' 분기 안에 묶어야 v-else-if 사슬이 끊기지 않는다(순위 받은 회원에게 아래 분기가 함께 뜨던 문제). -->
+                  <p class="m-0 text-[13px] text-muted-foreground">
+                    현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ Math.max(0, myRank.min - myRank.attended) }}</span>회 부족 · 치른 경기 늘면 기준도 상승
+                  </p>
+                </template>
                 <template v-else-if="myRank.kind === 'noGames'">
                   <p class="m-0 text-base text-foreground"><strong class="font-semibold">아직 치른 경기 없음</strong></p>
                   <p class="m-0 text-[13px] text-muted-foreground">첫 경기 스코어 저장 후 순위 표시</p>
@@ -623,6 +644,7 @@ function handleExport(): void {
                   <span v-else-if="derived.scoreAvg !== '-'" class="text-avg-score">{{ derived.scoreAvg }}</span>
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
+                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">불러오기 실패</p>
               </CardContent>
             </Card>
             <Card class="col-span-3 sm:col-span-1">
@@ -640,6 +662,7 @@ function handleExport(): void {
                   </template>
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
+                <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">불러오기 실패</p>
               </CardContent>
             </Card>
             <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
@@ -723,7 +746,12 @@ function handleExport(): void {
                     >{{ formatCourse(row) }}</TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">{{ formatValue(row.std_hc) }}</TableCell>
                     <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">{{ formatValue(row.app_hc) }}</TableCell>
-                    <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">{{ formatValue(row.next_hc) }}</TableCell>
+                    <!-- 관리자용 저장값 불일치 표시. 상세 창은 좁은 화면에서만 열리므로 넓은 표 칸에도 둔다. -->
+                    <TableCell class="text-center font-mono whitespace-nowrap hidden sm:table-cell">
+                      {{ formatValue(row.next_hc) }}
+                      <!-- 표 칸은 좁아 보이는 글자를 줄이고, 뒷말은 낭독으로 잇는다 (상세 창 배지와 같은 문장). -->
+                      <span v-if="isAdmin && row.next_hc_mismatch" class="block font-sans text-[13px] text-warning">※ 저장값 불일치<span class="sr-only">(관리자 확인 필요)</span></span>
+                    </TableCell>
 
                     <TableCell class="text-center font-mono whitespace-nowrap">
                       <template v-if="row.attended && row.score !== null">{{ row.score }}</template>
@@ -742,6 +770,8 @@ function handleExport(): void {
                           {{ row.net_score >= 0 ? '+' : '' }}{{ row.net_score }}
                         </span>
                       </template>
+                      <!-- 스코어는 있는데 당월 핸디가 없어 Net 을 못 낸 달 : 이유를 글자로 보이고 읽는다. -->
+                      <span v-else-if="netPendingHc(row)" class="font-sans text-muted-foreground text-[13px]">{{ NET_NO_HC }}</span>
                       <span v-else class="text-muted-foreground text-sm">-</span>
                     </TableCell>
 
@@ -782,17 +812,18 @@ function handleExport(): void {
             <DetailItem label="당월 핸디"><span class="font-mono">{{ formatValue(detailRow.app_hc) }}</span></DetailItem>
             <DetailItem label="차월 핸디">
               <span class="font-mono">{{ formatValue(detailRow.next_hc) }}</span>
-              <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ 저장값 불일치(관리자 확인 필요)</Badge>
+              <Badge v-if="isAdmin && detailRow.next_hc_mismatch" variant="outline" class="ml-1.5 border-warning-border text-warning font-normal">※ {{ NEXT_HC_MISMATCH }}</Badge>
             </DetailItem>
             <DetailItem label="스코어">
               <span v-if="detailRow.attended && detailRow.score !== null" class="font-mono">{{ detailRow.score }}</span>
-              <span v-else class="text-muted-foreground font-normal">-</span>
+              <span v-else class="text-muted-foreground font-normal">{{ scoreEmptyLabel(detailRow) }}</span>
             </DetailItem>
             <DetailItem label="Net">
               <span
                 v-if="detailRow.attended && detailRow.net_score !== null"
                 :class="cn('font-mono', detailRow.net_score >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus')"
               >{{ detailRow.net_score >= 0 ? '+' : '' }}{{ detailRow.net_score }}</span>
+              <span v-else-if="netPendingHc(detailRow)" class="text-muted-foreground font-normal">{{ NET_NO_HC }}</span>
               <span v-else class="text-muted-foreground font-normal">-</span>
             </DetailItem>
             <DetailItem label="결과">
