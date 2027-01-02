@@ -187,7 +187,7 @@ components:
 - **표 줄 조치 버튼:** sm 이상 xs(28px) 줄 버튼은 `sm:pointer-coarse:h-11` 로 터치 기기 44px. 삭제처럼 되돌릴 수 없는 버튼은 옆 버튼과 간격(ml-2, 터치 ml-4)
 - **Textarea:** `ui/Textarea.vue`. Input 과 같은 테두리·포커스·`aria-invalid` 규칙
 - **Focus:** `ring-2 ring-ring` + offset 2px
-- **Error:** `border-destructive bg-destructive/10`, `aria-invalid` 병행
+- **Error:** `border-destructive bg-destructive/10` + 빨간 초점 링(`focus-visible:ring-destructive`), `aria-invalid` 병행
 
 ### Tables
 - **Style:** 글자 text-sm(14px), 보조 부제 13px, 열 제목 sticky, 숫자 칸 font-mono, 첫 두 열 sticky
@@ -197,6 +197,7 @@ components:
 ### Alerts
 - `ui/Alert.vue`. 기본 `role="status"`, 즉시 알려야 할 오류만 `role="alert"`
 - `variant="warning"`: `--warning-surface` 바탕 + `--warning-border` 테두리 + 본문색 글자(아이콘만 `--warning`). 다시 불러오기 필요 같은 주의 배너
+- 자동 로그아웃 예고: 일반 토스트가 아님(`ui/IdleWarningNotice.vue`). 주의색 바탕·2px 테두리·시계·남은 시간 + [계속 사용], 창이 열려 있으면 맨 위 Dialog 안에 그림(aria-modal 밖은 낭독·Tab 불가)
 - 오류 문구: 실패 사유는 `lib/errors.ts` 의 `describeError` 한 곳에서 만든다. 서버가 내는 존댓말 완결문은 조회용 `READ_ERROR_RULES`·저장용 `monthly/saveErrors.ts` 규칙으로 개조식 + 다음 행동으로 바꾼다. 제목이 이미 "○○ 불러오기 실패"인 자리(AsyncState·순위 카드)는 `errorCause` 로 같은 접두를 떼고 원인·조치만 보인다
 
 ### Badges

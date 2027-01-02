@@ -21,6 +21,13 @@ export const ROUTE_PATHS = {
   HANDICAP_POLICY: '/handicap-policy',
 } as const;
 
+/**
+ * 핸디 정책 화면이 다루는 기준핸디 확정 연도(연말모임에서 정한 다음 해 기준핸디).
+ * 해가 바뀌면 이 값 하나만 고친다. 메뉴 이름('27년 핸디')이 여기서 나온다.
+ * 화면마다 따로 적으면 해가 바뀔 때 한 곳만 남는다.
+ */
+export const HANDICAP_POLICY_YEAR = 2027;
+
 // 예전 경로(끝 슬래시 포함). 북마크·공유 링크가 살아 있도록 리다이렉트만 남긴다.
 export const LEGACY_ROUTE_PATHS = {
   MONTHLY: ['/monthlyRecord/', '/monthlyRecord'],

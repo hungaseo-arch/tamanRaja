@@ -3,6 +3,8 @@ import { useToast } from '@/composables/useToast';
 import { computed } from 'vue';
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
+import IdleWarningNotice from './IdleWarningNotice.vue';
+import { openDialogStack } from './dialogStack';
 
 const { toasts, dismiss, pause, resume } = useToast();
 
@@ -22,6 +24,13 @@ const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true }
 // 초록(--ring)은 빨간(destructive) 토스트 바탕 위에서 대비가 1.5:1 안팎이라 보이지 않는다(WCAG 1.4.11).
 // 흰 토스트에서는 본문 먹색, 빨간 토스트에서는 흰 글자색이 되어 어느 바탕에서도 3:1 이상.
 const TOAST_BUTTON_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current';
+// hover 바탕도 글자색 기준(currentColor 10%). 흰 토스트는 먹색 옅은 회색, 빨간 토스트는 흰색이 얹혀 밝아진다.
+// foreground 고정이면 빨간 바탕 위에서 탁한 갈색이 된다.
+const TOAST_BUTTON_HOVER = 'hover:bg-current/10';
+
+// 자동 로그아웃 예고는 창이 열려 있지 않을 때만 여기(토스트 맨 위)에 그린다. 창이 열려 있으면
+// 맨 위 창(Dialog)이 자기 안에 그린다 — aria-modal 창 밖은 낭독·Tab 이 닿지 않는다.
+const idleHere = computed(() => openDialogStack.length === 0);
 </script>
 
 <template>
@@ -36,6 +45,8 @@ const TOAST_BUTTON_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset
         props.tabBar ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] lg:bottom-4' : 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]'
       )"
     >
+      <!-- 예고는 일반 토스트보다 위에 고정한다. 다른 토스트가 쌓여도 묻히지 않게. -->
+      <IdleWarningNotice :active="idleHere" class="mb-2" />
       <div
         v-for="region in regions"
         :key="region.key"
@@ -78,8 +89,8 @@ const TOAST_BUTTON_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset
                 <button
                   v-if="t.action"
                   type="button"
-                  :class="TOAST_BUTTON_FOCUS"
-                  class="mt-2 min-h-11 rounded-md border border-current px-3 text-sm font-medium hover:bg-foreground/10"
+                  :class="[TOAST_BUTTON_FOCUS, TOAST_BUTTON_HOVER]"
+                  class="mt-2 min-h-11 rounded-md border border-current px-3 text-sm font-medium"
                   @click="t.action.onClick(); dismiss(t.id);"
                 >
                   {{ t.action.label }}
@@ -87,8 +98,8 @@ const TOAST_BUTTON_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset
               </div>
               <button
                 type="button"
-                :class="TOAST_BUTTON_FOCUS"
-                class="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-lg hover:bg-foreground/10"
+                :class="[TOAST_BUTTON_FOCUS, TOAST_BUTTON_HOVER]"
+                class="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-lg"
                 aria-label="닫기"
                 @click="dismiss(t.id)"
               >

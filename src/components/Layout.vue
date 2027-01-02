@@ -6,7 +6,7 @@ import Button from '@/components/ui/Button.vue';
 import Dialog from '@/components/ui/Dialog.vue';
 import DialogTitle from '@/components/ui/DialogTitle.vue';
 import { useAuth } from '@/composables/useAuth';
-import { ROUTE_PATHS } from '@/lib';
+import { HANDICAP_POLICY_YEAR, ROUTE_PATHS } from '@/lib';
 import { cn } from '@/lib/utils';
 import logoUrl from '@/assets/logo.svg';
 
@@ -36,10 +36,9 @@ const route = useRoute();
 // 포함 5자(약 60~66px)까지가 한계다. 'NN년 핸디' 는 5자라 한 줄에 들어간다.
 interface NavItem { path: string; label: string; line1: string; line2: string; icon: Component }
 
-// 핸디 정책 화면이 다루는 기준핸디 확정 연도. 해가 바뀌면 이 값 하나만 고친다
+// 핸디 정책 화면이 다루는 기준핸디 확정 연도. 값은 @/lib 한 곳(HANDICAP_POLICY_YEAR)에 있다
 // (메뉴 이름 세 곳이 여기서 나온다).
-const POLICY_YEAR = 2027;
-const policyYY = `${String(POLICY_YEAR).slice(-2)}년`;
+const policyYY = `${String(HANDICAP_POLICY_YEAR).slice(-2)}년`;
 
 const navItems = computed<NavItem[]>(() => {
   const items: NavItem[] = [
@@ -82,6 +81,10 @@ const ADMIN_PATHS: string[] = [ROUTE_PATHS.ADMIN_LOGS, ROUTE_PATHS.ADMIN_MEMBERS
 const moreLabel = computed(() =>
   moreItems.value.length > 0 && moreItems.value.every((item) => ADMIN_PATHS.includes(item.path)) ? '관리' : '더보기',
 );
+// 관리 화면(접속 기록·회원 관리) 사이 전환. 좁은 폭에서는 두 화면이 '관리' 탭 창 안에 있어
+// 오갈 때마다 창을 거쳐야 했다. 관리 화면에 있을 때만 본문 맨 위에 두 칸 전환을 둔다(lg 미만).
+const adminItems = computed(() => navItems.value.filter((item) => ADMIN_PATHS.includes(item.path)));
+const onAdminScreen = computed(() => isAdmin.value && ADMIN_PATHS.includes(route.path));
 // 상단 nav 는 lg(1024px) 이상에서만 쓴다. 그보다 좁으면 하단 탭 바가 대신한다.
 watch(() => route.path, () => { moreOpen.value = false; });
 
@@ -208,6 +211,26 @@ function isActive(path: string): boolean {
          relative 는 빼면 안 된다: sr-only 처럼 기준 상자 없는 absolute 요소가
          main 밖(문서)에 걸려 창 전체가 스크롤되고, 맨 아래에서 위로 끌려 올라간다. -->
     <main id="main-content" ref="mainEl" tabindex="-1" class="relative focus:outline-none flex-1 min-h-0 overflow-y-auto w-full">
+      <!-- 관리 화면 전환 (lg 미만, 관리 화면에서만). lg 이상은 상단 메뉴에 두 화면이 다 보인다. -->
+      <nav v-if="onAdminScreen && adminItems.length > 1" class="lg:hidden container mx-auto max-w-5xl px-4 pt-3" aria-label="관리 화면">
+        <ul class="flex gap-1 rounded-lg bg-muted p-1">
+          <li v-for="item in adminItems" :key="item.path" class="flex-1">
+            <RouterLink
+              :to="item.path"
+              :class="cn(
+                'flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors',
+                isActive(item.path)
+                  ? 'bg-background font-bold text-foreground ring-1 ring-border'
+                  : 'font-medium text-muted-foreground hover:text-foreground'
+              )"
+              :aria-current="isActive(item.path) ? 'page' : undefined"
+            >
+              <component :is="item.icon" class="w-4 h-4 shrink-0" aria-hidden="true" />
+              {{ item.label }}
+            </RouterLink>
+          </li>
+        </ul>
+      </nav>
       <slot />
     </main>
     <footer class="hidden lg:block shrink-0 text-center text-sm text-muted-foreground py-4 border-t border-border">

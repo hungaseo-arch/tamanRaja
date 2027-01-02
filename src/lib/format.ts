@@ -63,3 +63,23 @@ export function formatMeetingHeading(yearMonth: string, meetingDate?: string | n
   if (!course) return date;
   return `${date} - ${course}`;
 }
+
+/**
+ * 마지막 로그인 표기. 오늘·어제는 '오늘 14:05'·'어제 09:10', 그 전은 날짜(YYYY-MM-DD).
+ * full 이면(상세 창) 그 전 날짜에도 시:분을 붙인다. 접속 기록 화면과 같은 정보 수준.
+ * 기준은 기기 시계(로컬 시각)다.
+ */
+export function formatLastLogin(iso: string | null | undefined, opts: { now?: Date; full?: boolean } = {}): string {
+  if (!iso) return DASH;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return DASH;
+  const p = (n: number) => String(n).padStart(2, '0');
+  const time = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  const now = opts.now ?? new Date();
+  const dayStart = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((dayStart(now) - dayStart(d)) / 86_400_000);
+  if (days === 0) return `오늘 ${time}`;
+  if (days === 1) return `어제 ${time}`;
+  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return opts.full ? `${date} ${time}` : date;
+}

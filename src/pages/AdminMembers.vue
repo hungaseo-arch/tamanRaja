@@ -9,7 +9,7 @@ import { useCompactTable } from '@/composables/useCompactTable';
 import { useToast } from '@/composables/useToast';
 import { ROUTE_PATHS } from '@/lib';
 import { describeError, describeFailure, type DescribeOptions } from '@/lib/errors';
-import { DASH, formatYearMonth } from '@/lib/format';
+import { DASH, formatLastLogin, formatYearMonth } from '@/lib/format';
 import Alert from '@/components/ui/Alert.vue';
 import AlertDescription from '@/components/ui/AlertDescription.vue';
 import AsyncState from '@/components/ui/AsyncState.vue';
@@ -740,16 +740,6 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: '관리자' },
 ] as const;
 
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function formatLastLogin(iso: string | null): string {
-  if (!iso) return DASH;
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function statusLabel(row: AdminMemberRow): string {
   return row.dormant_from ? `휴면 ${formatYearMonth(row.dormant_from)}~` : '현역';
 }
@@ -1034,11 +1024,13 @@ watch(compact, (isCompact) => {
                         <!-- 지울 수 없는 회원에게는 버튼을 아예 두지 않는다 (5-3).
                              이유는 표 아래 안내문에 있다. -->
                         <!-- 삭제는 되돌릴 수 없어 옆 버튼(PIN 초기화)과 간격을 벌린다. 오탭 방지. -->
+                        <!-- 채운 빨강 대신 글자·테두리만 빨강. 줄마다 꽉 찬 빨간 버튼이 반복되면 훑을 때 시선이
+                             삭제로 먼저 간다. 되돌릴 수 없는 최종 확인은 삭제 창의 빨간 버튼이 맡는다. -->
                         <Button
                           v-if="deletable(row)"
-                          variant="destructive"
+                          variant="outline"
                           size="xs"
-                          :class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4`"
+                          :class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4 border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive`"
                           :disabled="busyId === row.id"
                           title="회원 삭제"
                           @click="openDelete(row)"
@@ -1129,9 +1121,12 @@ watch(compact, (isCompact) => {
                 type="month"
                 placeholder="YYYY-MM"
                 :ariaInvalid="addTried && !!addMonthError"
-                :ariaDescribedby="addTried && addMonthError ? 'add-month-error' : undefined"
+                ariaDescribedby="add-month-hint"
               />
-              <p v-if="addTried && addMonthError" id="add-month-error" class="text-sm text-destructive">{{ addMonthError }}</p>
+              <p
+                id="add-month-hint"
+                :class="addTried && addMonthError ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'"
+              >{{ addTried && addMonthError ? addMonthError : '이 달부터 월간 표에 표시' }}</p>
             </div>
             <div class="space-y-1">
               <Label for="add-role">등급</Label>
@@ -1139,9 +1134,10 @@ watch(compact, (isCompact) => {
             </div>
           </div>
 
-          <p class="text-sm text-muted-foreground">
-            시작월부터 월간 기록 표에 표시 · 임시 PIN은 한 번만 표시 ·
-            본인에게 전달하면 첫 로그인에서 새 PIN 설정
+          <!-- 핵심(임시 PIN 1회 표시)만 제출 버튼 가까이 한 줄로. 시작월 뜻은 시작월 칸 힌트로 옮겼다. -->
+          <p class="text-sm">
+            <span class="font-medium">임시 PIN은 추가 직후 한 번만 표시</span>
+            <span class="text-muted-foreground"> · 본인에게 전달, 첫 로그인에서 새 PIN 설정</span>
           </p>
 
           <Alert v-if="addError" variant="destructive">
@@ -1263,9 +1259,6 @@ watch(compact, (isCompact) => {
             <span class="font-medium">{{ deleteRow?.name }}</span> 회원 명단에서 완전히 삭제
             · 로그인 정보·접속 기록 함께 삭제 · 되돌리기 불가
           </p>
-          <p class="text-sm text-muted-foreground">
-            모임 기록이 있는 회원은 서버가 삭제 거절 · 이 경우 휴면 처리 사용
-          </p>
           <Alert v-if="deleteError" variant="destructive">
             <AlertCircle class="h-4 w-4" aria-hidden="true" />
             <AlertDescription>{{ deleteError }}</AlertDescription>
@@ -1331,7 +1324,7 @@ watch(compact, (isCompact) => {
             <span class="font-mono">{{ detailRow.hosted_count }}회</span>
           </DetailItem>
           <DetailItem label="마지막 로그인">
-            <span class="font-mono">{{ formatLastLogin(detailRow.last_login_at) }}</span>
+            <span class="font-mono">{{ formatLastLogin(detailRow.last_login_at, { full: true }) }}</span>
           </DetailItem>
         </template>
         <!-- 좁은 화면 상세 창의 조작. ⋯ 메뉴와 같은 항목·같은 막힘 사유. 막힌 항목도 초점을 받아 사유를 읽는다. -->

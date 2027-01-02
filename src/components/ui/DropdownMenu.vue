@@ -101,9 +101,29 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 onClickOutside(menu, () => close(false), { ignore: [anchor] });
-// fixed 로 띄웠으므로 뒤가 스크롤되면 버튼과 떨어진다. 그냥 닫는다.
-useEventListener(window, 'scroll', () => close(false), { capture: true, passive: true });
-useEventListener(window, 'resize', () => close(false));
+
+/**
+ * fixed 로 띄웠으므로 뒤가 스크롤되면 버튼과 떨어진다. 예전에는 바로 닫았는데, 모바일에서는
+ * 연 직후의 관성 스크롤·주소창 접힘(scroll·resize)만으로 메뉴가 사라져 다시 눌러야 했다.
+ * 이제는 버튼 위치를 다시 재어 따라가고, 버튼이 화면 밖으로 나갔을 때만 닫는다.
+ * 메뉴 자신의 스크롤은 무시한다.
+ */
+function follow(e?: Event): void {
+  if (!open.value) return;
+  if (e && e.target instanceof Node && menu.value?.contains(e.target)) return;
+  const rect = anchor.value?.getBoundingClientRect();
+  if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) {
+    close(false);
+    return;
+  }
+  const right = Math.max(8, window.innerWidth - rect.right);
+  const h = menu.value?.offsetHeight ?? 0;
+  pos.value = rect.bottom + 4 + h > window.innerHeight - 8
+    ? { bottom: window.innerHeight - rect.top + 4, right }
+    : { top: rect.bottom + 4, right };
+}
+useEventListener(window, 'scroll', follow, { capture: true, passive: true });
+useEventListener(window, 'resize', () => follow());
 </script>
 
 <template>

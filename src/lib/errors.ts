@@ -56,9 +56,10 @@ export interface DescribeOptions {
   audience?: 'member' | 'admin';
 }
 
-/** 서버 오류 꼬리. 회원은 관리자에게 묻고, 관리자는 새로고침으로 앱·세션을 다시 받는다. */
+/** 서버 오류 꼬리. 회원은 관리자에게 묻고, 관리자는 새로고침으로 앱·세션을 다시 받는다.
+ *  앞 마디가 이미 '잠시 후 다시 시도'라 '재시도'를 또 붙이지 않는다. */
 function serverErrorTail(opts?: DescribeOptions): string {
-  return opts?.audience === 'admin' ? '계속되면 화면 새로고침 후 재시도' : '계속되면 관리자에게 문의';
+  return opts?.audience === 'admin' ? '계속되면 화면 새로고침' : '계속되면 관리자에게 문의';
 }
 
 /**

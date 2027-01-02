@@ -129,9 +129,9 @@ describe('모달 이름 (re8 P2)', () => {
 });
 
 describe('오류 입력 표기 (DESIGN.md Inputs · Error)', () => {
-  it('Input·Select·Textarea 모두 빨간 테두리 + bg-destructive/10', () => {
-    expect(input).toContain("ariaInvalid && 'border-destructive bg-destructive/10'");
-    expect(select).toContain('border-destructive bg-destructive/10');
-    expect(textarea).toContain('aria-invalid:bg-destructive/10');
+  it('Input·Select·Textarea 모두 빨간 테두리 + bg-destructive/10 + 빨간 초점 링', () => {
+    expect(input).toContain("ariaInvalid && 'border-destructive bg-destructive/10 focus-visible:ring-destructive'");
+    expect(select).toContain('border-destructive bg-destructive/10 focus-visible:ring-destructive');
+    expect(textarea).toContain('aria-invalid:bg-destructive/10 aria-invalid:focus-visible:ring-destructive');
   });
 });

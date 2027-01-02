@@ -80,7 +80,7 @@ describe('관리 화면 안내 꼬리', () => {
   it('관리자에게는 "관리자에게 문의" 대신 스스로 할 일을 안내한다', () => {
     const err = { message: 'duplicate key at row 1403' };
     expect(describeError(err, '회원 목록 불러오기 실패', { audience: 'admin' }))
-      .toBe('회원 목록 불러오기 실패 · 서버 오류 · 잠시 후 다시 시도 · 계속되면 화면 새로고침 후 재시도');
+      .toBe('회원 목록 불러오기 실패 · 서버 오류 · 잠시 후 다시 시도 · 계속되면 화면 새로고침');
     expect(describeFailure(err, '회원 추가 실패', { audience: 'admin' })).not.toContain('관리자에게 문의');
   });
 });

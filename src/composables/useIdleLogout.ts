@@ -1,7 +1,7 @@
 import { onUnmounted, watch } from 'vue';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
-import { useToast } from '@/composables/useToast';
+import { idleWarning, insideIdleWarning, setIdleContinueHandler } from '@/composables/idleWarning';
 import { idleRemainingMs, touchSession } from '@/lib/session';
 
 /**
@@ -44,33 +44,24 @@ function formatLogoutAt(remainingMs: number): string {
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }
 
-/** 예고 토스트 안을 눌렀는지. Toaster 가 각 토스트에 id="toast-<id>" 를 단다. */
-function insideToast(target: EventTarget | null, id: string): boolean {
-  return target instanceof Element && target.closest(`#toast-${id}`) !== null;
-}
-
 export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
   const { isLoggedIn } = useAuth();
-  const { toast, dismiss, toasts } = useToast();
-  // 떠 있는 예고 토스트 id. 없으면 null.
-  let warningId: string | null = null;
-
+  // 예고는 일반 토스트가 아니라 전용 상태(idleWarning)로 낸다. 확인 창(aria-modal)이
+  // 열려 있으면 창 밖 토스트는 낭독·Tab 이 닿지 않으므로, 맨 위 창이 자기 안에 그린다.
+  // 그리는 곳: 창이 없으면 Toaster, 있으면 Dialog (ui/IdleWarningNotice.vue).
   function hideWarning(): void {
-    if (warningId) dismiss(warningId);
-    warningId = null;
+    if (idleWarning.value) idleWarning.value = null;
   }
 
   function showWarning(remainingMs: number): void {
-    // 닫기(×)로 직접 걷었으면 id 만 남아 있다. 목록에 없으면 새로 띄운다.
-    if (warningId && toasts.value.some((t) => t.id === warningId)) return;
-    // 닫기 시간 0 : 사용자가 조작하거나 만료될 때까지 남는다. 버튼을 누르면 그 조작
-    // 자체가 유휴 시계를 되돌린다(onActivity). 버튼 없이 아무 곳이나 눌러도 연장된다.
-    warningId = toast({
-      title: '자동 로그아웃 예고',
-      description: `사용이 없어 ${formatLogoutAt(remainingMs)} 로그아웃(${IDLE_WARNING_LABEL} 이내) · 계속 쓰려면 키 입력·화면 조작`,
-      action: { label: '계속 사용', onClick: () => undefined },
-      duration: 0,
-    });
+    // 이미 떠 있으면 그대로 둔다. 문구·남은 시간은 처음 띄울 때의 로그아웃 시각 기준이다.
+    if (idleWarning.value) return;
+    // 사용자가 조작하거나 만료될 때까지 남는다. [계속 사용]을 누르면 그 조작 자체가
+    // 유휴 시계를 되돌린다(onActivity). 버튼 없이 아무 곳이나 눌러도 연장된다.
+    idleWarning.value = {
+      deadline: Date.now() + Math.max(0, remainingMs),
+      message: `사용이 없어 ${formatLogoutAt(remainingMs)} 로그아웃(${IDLE_WARNING_LABEL} 이내) · 계속 쓰려면 키 입력·화면 조작`,
+    };
   }
 
   let lastServerTouchAt = 0;
@@ -127,10 +118,10 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     }
 
     touchSession();
-    // 조작이 있으면 예고를 걷는다. 단, 예고 토스트 안을 누르는 중이면 그대로 둔다 —
+    // 조작이 있으면 예고를 걷는다. 단, 예고 안을 누르는 중이면 그대로 둔다 —
     // 누르는 순간 지우면 손을 뗄 때의 click 이 아래 화면 요소로 새어 나간다.
-    // 그 경우는 토스트의 [계속 사용]·닫기 버튼이 스스로 닫는다.
-    if (warningId && !insideToast(e?.target ?? null, warningId)) hideWarning();
+    // 그 경우는 [계속 사용] 버튼이 스스로 걷는다(continueIdleSession).
+    if (idleWarning.value && !insideIdleWarning(e?.target ?? null)) hideWarning();
     if (Date.now() - lastServerTouchAt >= SERVER_TOUCH_INTERVAL_MS) void notifyServer();
   }
 
@@ -143,6 +134,8 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
   ACTIVITY_EVENTS.forEach((type) => window.addEventListener(type, onActivity, { passive: true }));
   document.addEventListener('visibilitychange', onVisibilityChange);
   const timer = window.setInterval(check, CHECK_INTERVAL_MS);
+  // [계속 사용]: click 만 오는 경우(화면 낭독기 두 번 탭)에도 연장되게 직접 연결한다.
+  setIdleContinueHandler(() => onActivity());
 
   // 앱을 여는 것도 조작이다. 로그인한 채로 다시 들어왔다면 서버에도 알려
   // 첫 5분 동안 last_seen_at 이 로그인 시각에 머물지 않게 한다. 새로고침
@@ -159,6 +152,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.clearInterval(timer);
     stopWatch();
+    setIdleContinueHandler(null);
     hideWarning();
   });
 }

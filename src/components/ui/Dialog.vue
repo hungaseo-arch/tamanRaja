@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, provide, ref, useId, useTemplateRe
 import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 import { DIALOG_TITLE_KEY, openDialogStack } from './dialogStack';
+import IdleWarningNotice from './IdleWarningNotice.vue';
 
 /**
  * Dialog (Headless 모달)
@@ -82,8 +83,10 @@ onBeforeUnmount(() => {
   if (i !== -1) openStack.splice(i, 1);
 });
 
+const isTop = computed(() => isOpen.value && openStack[openStack.length - 1] === selfKey);
+
 onKeyStroke('Escape', () => {
-  if (isOpen.value && openStack[openStack.length - 1] === selfKey) close();
+  if (isTop.value) close();
 });
 
 function close(): void {
@@ -199,6 +202,10 @@ function onTab(e: KeyboardEvent): void {
             >
               <X class="h-4 w-4" aria-hidden="true" />
             </button>
+            <!-- 자동 로그아웃 예고. 창이 열려 있으면 창 밖(Toaster) 대신 맨 위 창 안에 그린다.
+                 aria-modal 창 밖 변화는 낭독되지 않고, Tab 가두기 때문에 [계속 사용]에 닿지 않아서다.
+                 창을 스크롤해 둔 채여도 보이도록 위에 붙인다. 오른쪽은 닫기(×) 자리를 비운다. -->
+            <IdleWarningNotice :active="isTop" class="sticky top-0 z-10 mb-4 mr-10 sm:mr-8" />
             <slot />
           </div>
         </Transition>

@@ -147,10 +147,12 @@ describe('re7 셸·관리 UI 보강', () => {
     expect(members).toContain('describeFailure(rpcError, fallback, ADMIN)');
   });
 
-  it('유휴 자동 로그아웃 전 예고 토스트와 [계속 사용] 버튼', () => {
+  it('유휴 자동 로그아웃 전 예고와 [계속 사용] 버튼(사용자가 조작할 때까지 남음)', () => {
+    const notice = read('components/ui/IdleWarningNotice.vue');
     expect(idle).toContain('IDLE_WARNING_MS');
-    expect(idle).toContain("label: '계속 사용'");
-    expect(idle).toContain('duration: 0');
+    expect(notice).toMatch(/@click="continueIdleSession\(\)"[^<]*>\s*계속 사용\s*<\/button>/);
+    // 정해진 시간에 사라지는 토스트가 아니다
+    expect(idle).not.toContain('toast(');
   });
 
   it('로그인 유지 안내에 역할별 한도 병기', () => {
@@ -230,7 +232,7 @@ describe('re9 셸·관리 UI 보강', () => {
 
   it('토스트 안 버튼 초점 표시는 토스트 글자색이라 빨간 바탕에서도 보인다 (P2-2)', () => {
     expect(toaster).toContain('focus-visible:outline-current');
-    expect((toaster.match(/:class="TOAST_BUTTON_FOCUS"/g) ?? []).length).toBe(2);
+    expect((toaster.match(/:class="\[TOAST_BUTTON_FOCUS, TOAST_BUTTON_HOVER\]"/g) ?? []).length).toBe(2);
   });
 
   it('좁은 화면 회원 상세 창에 ⋯ 메뉴와 같은 조작을 둔다 (critique P2-1)', () => {
@@ -358,7 +360,7 @@ describe('re11 셸·관리 UI 보강', () => {
   it('회원 관리 줄 조치 버튼은 터치 기기 sm 이상에서 44px, 삭제는 간격을 띄운다', () => {
     expect(members).toContain("const ROW_ACTION_CLASS = 'sm:pointer-coarse:h-11 sm:pointer-coarse:px-3';");
     expect((members.match(/:class="rowActionClass\(/g) ?? []).length).toBe(4);
-    expect(members).toContain(':class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4`"');
+    expect(members).toContain(':class="`${ROW_ACTION_CLASS} ml-2 sm:pointer-coarse:ml-4 ');
     expect(members).toContain('inline-flex items-center gap-1 sm:pointer-coarse:gap-2');
   });
 
@@ -442,5 +444,98 @@ describe('re12 셸·관리 UI 정리', () => {
   it('참석 저장 완료 알림은 창이 닫힌 뒤에 띄운다', () => {
     const body = app.slice(app.indexOf('await loadData();'));
     expect(body.indexOf('loginModalOpen.value = false;')).toBeLessThan(body.indexOf("toast({ title: '저장 완료'"));
+  });
+});
+
+describe('re13 셸·관리 UI 정리', () => {
+  const idle = read('composables/useIdleLogout.ts');
+  const warningState = read('composables/idleWarning.ts');
+  const notice = read('components/ui/IdleWarningNotice.vue');
+  const dialog = read('components/ui/Dialog.vue');
+  const stack = read('components/ui/dialogStack.ts');
+  const toaster = read('components/ui/Toaster.vue');
+  const tabs = read('components/ui/TabsTrigger.vue');
+  const input = read('components/ui/Input.vue');
+  const dropdown = read('components/ui/DropdownMenu.vue');
+  const errors = read('lib/errors.ts');
+  const lib = read('lib/index.ts');
+
+  it('자동 로그아웃 예고는 창(aria-modal)이 열려 있으면 맨 위 창 안에 그린다 (audit P2-1)', () => {
+    // 한 상태를 두고, 창이 없으면 Toaster·있으면 맨 위 Dialog 한 곳만 그린다
+    expect(idle).toContain('idleWarning.value = {');
+    expect(stack).toContain('shallowReactive<symbol[]>([])');
+    expect(dialog).toContain('const isTop = computed(() => isOpen.value && openStack[openStack.length - 1] === selfKey);');
+    expect(dialog).toContain('<IdleWarningNotice :active="isTop"');
+    expect(toaster).toContain('const idleHere = computed(() => openDialogStack.length === 0);');
+    expect(toaster).toContain('<IdleWarningNotice :active="idleHere"');
+    // 창 본문(bodyRef) 안, 슬롯 앞 → Tab 가두기 대상에 [계속 사용]이 들어간다
+    const body = dialog.slice(dialog.indexOf('ref="bodyRef"'));
+    expect(body.indexOf('<IdleWarningNotice')).toBeLessThan(body.indexOf('<slot />'));
+  });
+
+  it('예고 낭독 영역은 늘 DOM 에 있고 남은 초는 낭독하지 않는다', () => {
+    expect(notice).toContain('<p class="sr-only" role="alert">');
+    expect(notice).not.toMatch(/<p class="sr-only" role="alert" v-if/);
+    expect(notice).toMatch(/<div aria-hidden="true">[\s\S]*?remainingLabel[\s\S]*?<\/div>/);
+    expect(notice).toContain(':aria-describedby="messageId"');
+  });
+
+  it('예고는 일반 토스트와 모양이 다르다(주의색·시계·남은 시간), 시간 값은 그대로', () => {
+    expect(notice).toContain('border-2 border-warning-border bg-warning-surface');
+    expect(notice).toContain('<Clock');
+    expect(notice).toContain('tabular-nums');
+    expect(idle).toContain('export const IDLE_WARNING_MS = 2 * 60 * 1000;');
+    // 예고 안 누름은 예고를 걷지 않고, [계속 사용]은 click 만 와도 연장한다
+    expect(idle).toContain('!insideIdleWarning(e?.target ?? null)');
+    expect(idle).toContain('setIdleContinueHandler(() => onActivity());');
+    expect(warningState).toContain('continueHandler?.();');
+  });
+
+  it('토스트 버튼 hover 는 글자색 기준(빨간 토스트에서 탁해지지 않음)', () => {
+    expect(toaster).not.toContain('hover:bg-foreground/10');
+    expect(toaster).toContain("const TOAST_BUTTON_HOVER = 'hover:bg-current/10';");
+  });
+
+  it('탭 트리거는 터치 태블릿(sm 이상)에서도 44px (Button sm 과 같은 규칙)', () => {
+    expect(tabs).toContain('min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11');
+  });
+
+  it('오류 Input 초점 링은 빨강(Select 와 같음)', () => {
+    expect(input).toContain("ariaInvalid && 'border-destructive bg-destructive/10 focus-visible:ring-destructive'");
+  });
+
+  it('⋯ 메뉴는 스크롤에 바로 닫히지 않고 버튼을 따라간다(화면 밖이면 닫음)', () => {
+    expect(dropdown).not.toContain("useEventListener(window, 'scroll', () => close(false)");
+    expect(dropdown).toContain("useEventListener(window, 'scroll', follow, { capture: true, passive: true });");
+    expect(dropdown).toContain('rect.bottom < 0 || rect.top > window.innerHeight');
+  });
+
+  it('핸디 정책 연도는 @/lib 한 곳에서 온다', () => {
+    expect(lib).toContain('export const HANDICAP_POLICY_YEAR = 2027;');
+    expect(layout).not.toContain('const POLICY_YEAR = 2027');
+    expect(layout).toContain('String(HANDICAP_POLICY_YEAR).slice(-2)');
+  });
+
+  it('관리 화면(lg 미만)에 접속 기록·회원 관리 전환을 둔다 (critique P2-2)', () => {
+    expect(layout).toContain('<nav v-if="onAdminScreen && adminItems.length > 1" class="lg:hidden');
+    expect(layout).toContain('aria-label="관리 화면"');
+    const sub = layout.slice(layout.indexOf('aria-label="관리 화면"'));
+    expect(sub).toContain("'flex min-h-11 items-center");
+    expect(sub).toContain(":aria-current=\"isActive(item.path) ? 'page' : undefined\"");
+  });
+
+  it('관리자 서버 오류 꼬리에 재시도 반복 없음', () => {
+    expect(errors).toContain("'계속되면 화면 새로고침'");
+    expect(errors).not.toContain('새로고침 후 재시도');
+  });
+
+  it('회원 관리: 줄 삭제 버튼은 테두리형, 삭제 창 불필요 문구 제거, 추가 창 안내 분리, 최근 로그인 상대 표기', () => {
+    const del = members.slice(members.indexOf('v-if="deletable(row)"'), members.indexOf('@click="openDelete(row)"'));
+    expect(del).toContain('variant="outline"');
+    expect(del).toContain('text-destructive');
+    expect(members).not.toContain('서버가 삭제 거절');
+    expect(members).toContain("'이 달부터 월간 표에 표시'");
+    expect(members).toContain('임시 PIN은 추가 직후 한 번만 표시');
+    expect(members).toContain("formatLastLogin(detailRow.last_login_at, { full: true })");
   });
 });

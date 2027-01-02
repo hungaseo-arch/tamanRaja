@@ -81,7 +81,8 @@ function onInput(event: Event): void {
     :class="cn(
       'flex w-full rounded-md border border-input bg-background ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
       SIZE_CLASS[props.size],
-      ariaInvalid && 'border-destructive bg-destructive/10',
+      // 오류 칸은 초점 링도 빨강(Select 와 같은 규칙). 초록 링이면 초점 순간 오류 단서가 약해진다.
+      ariaInvalid && 'border-destructive bg-destructive/10 focus-visible:ring-destructive',
       props.class
     )"
     @input="onInput"
