@@ -21,6 +21,7 @@ import {
 import type { YearlySummary } from '@/lib';
 import { cn } from '@/lib/utils';
 import { errorCause } from '@/lib/errors';
+import { ROUTE_PATHS } from '@/lib';
 import { RANK_STYLE, podiumCardClass } from '@/lib/rank';
 import {
   DEFAULT_RANK_BASIS,
@@ -630,7 +631,7 @@ watch(rankable, (ok) => {
           variant="outline"
           size="xs"
           class="shrink-0 gap-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
-          :title="`${selectedYear ? `${selectedYear}년 ` : ''}연간 랭킹 CSV 다운로드(엑셀용)`"
+          :title="`${selectedYear ? `${selectedYear}년 ` : ''}연간 랭킹 CSV 다운로드(엑셀용)${csvBlockedReason ? ` · ${csvBlockedReason}` : ''}`"
           :aria-label="`${selectedYear ? `${selectedYear}년 ` : ''}연간 랭킹 CSV 다운로드(엑셀용)`"
           :aria-describedby="csvBlockedReason ? 'ranking-csv-reason' : undefined"
           :aria-disabled="csvBlockedReason ? 'true' : undefined"
@@ -734,12 +735,14 @@ watch(rankable, (ok) => {
              - 참석 기준 문장은 내 순위 줄이 "참석 N회(기준 M회)"로 같은 내용을 말하므로 숨기고,
                규칙 목록 첫 줄로 옮긴다. 내 순위 줄이 없으면(명단에 없는 계정) 그대로 보인다. -->
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only">순위 기준</span>
+          <!-- '순위 기준' 이름과 두 칸 토글을 한 상자로 묶는다(sm 이상 : 왼쪽 이름 칸 + 세로 구분선).
+               375px 은 이름이 낭독용이라 상자에 토글만 남는다. -->
+          <div class="inline-flex items-stretch rounded-md border border-input bg-background">
+            <span id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only sm:flex sm:items-center sm:rounded-l-[calc(var(--radius)-1px)] sm:border-r sm:border-input sm:bg-muted/50 sm:px-3">순위 기준</span>
             <div
               role="radiogroup"
               aria-labelledby="rank-basis-label"
-              class="inline-flex rounded-md border border-input bg-background p-0.5"
+              class="inline-flex p-0.5"
             >
               <button
                 v-for="opt in rankBasisOptions"
@@ -749,7 +752,7 @@ watch(rankable, (ok) => {
                 :aria-checked="rankBasis === opt.value"
                 :tabindex="rankBasis === opt.value ? 0 : -1"
                 :class="cn(
-                  'min-h-11 sm:min-h-8 rounded-[calc(var(--radius)-4px)] px-3 text-sm font-medium transition-colors',
+                  'min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 rounded-[calc(var(--radius)-4px)] px-3 text-sm font-medium transition-colors',
                   rankBasis === opt.value
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -759,6 +762,8 @@ watch(rankable, (ok) => {
                 @keydown.up.prevent="moveBasis($event, 0)"
                 @keydown.right.prevent="moveBasis($event, 1)"
                 @keydown.down.prevent="moveBasis($event, 1)"
+                @keydown.home.prevent="moveBasis($event, 0)"
+                @keydown.end.prevent="moveBasis($event, 1)"
               >
                 {{ opt.label }}<span v-if="opt.value === DEFAULT_RANK_BASIS" class="font-normal">(기본)</span>
               </button>
@@ -770,7 +775,7 @@ watch(rankable, (ok) => {
           </p>
           <button
             type="button"
-            class="inline-flex min-h-11 sm:min-h-8 cursor-pointer select-none items-center gap-1 rounded-md -mx-1 px-1 text-sm font-medium text-foreground hover:text-primary-strong focus-visible:outline-2 focus-visible:outline-ring"
+            class="inline-flex min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 cursor-pointer select-none items-center gap-1 rounded-md -mx-1 px-1 text-sm font-medium text-foreground hover:text-primary-strong focus-visible:outline-2 focus-visible:outline-ring"
             :aria-expanded="ruleOpen"
             aria-controls="rank-rule-list"
             @click="ruleOpen = !ruleOpen"
@@ -792,7 +797,16 @@ watch(rankable, (ok) => {
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
             <li>스코어: 파 대비 오버 타수</li>
+            <li>Net : 스코어 − 당월 핸디 · 낮을수록 좋음</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
+            <!-- 기준핸디 산정 근거로 가는 길. 표의 기준핸디 열을 보고 메뉴를 뒤지지 않게 한다. -->
+            <li>
+              기준핸디 산정:
+              <RouterLink
+                :to="ROUTE_PATHS.HANDICAP_POLICY"
+                class="inline-flex min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 items-center rounded-md px-1 font-medium text-primary-strong underline underline-offset-2 hover:bg-accent hover:text-accent-foreground"
+              >핸디 정책</RouterLink>
+            </li>
           </ul>
         </div>
         <!-- 내 순위 한 줄. 표에서 내 줄을 찾지 않아도 된다. -->
@@ -953,7 +967,7 @@ watch(rankable, (ok) => {
                   >
                     <button
                       type="button"
-                      class="w-full h-full min-h-11 sm:min-h-0 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong focus-visible:-outline-offset-2"
+                      class="w-full h-full min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 px-1.5 sm:px-2 py-2.5 inline-flex items-center justify-center gap-1 select-none hover:text-primary-strong focus-visible:-outline-offset-2"
                       :aria-label="sortButtonLabel(col)"
                       :id="`ranking-sort-${col.key}`"
                       @click="setSort(col.key)"

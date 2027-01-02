@@ -312,10 +312,14 @@ const derived = computed(() => {
   // 서버 집계를 받을 해인데 아직 도착 전(다시 받는 중 포함)이면 숫자를 비워 둔다.
   const year = historyYear.value;
   const serverYear = !!year && isRankingBasisAvailable(year);
-  const avgError =
+  const summaryFailed =
     serverYear && !hasYearlySummary(year) && !!getYearlySummaryError(year) && !isYearlySummaryLoading(year);
+  // 치른 경기 0회인 해(새해 첫 경기 전)는 평균 자체가 없다. 순위 줄이 "아직 치른 경기 없음"을
+  // 보이며 다시 시도 버튼을 두지 않으므로, 평균 카드도 실패 대신 `-` 로 맞춘다 (두 카드 상태 모순 방지).
+  const noGamesYear = serverYear && countPlayedMeetings(year, MEETINGS, MEETING_RESULTS) === 0;
+  const avgError = summaryFailed && !noGamesYear;
   // 지난 해(조회 창 밖)는 본인 기록이 도착하기 전이면 같은 이유로 비워 둔다.
-  const avgPending = serverYear && !hasYearlySummary(year) && !avgError || archiveLoading.value;
+  const avgPending = serverYear && !hasYearlySummary(year) && !summaryFailed || archiveLoading.value;
   const server = myServerRow.value;
   const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
   const serverScore = server && Number.isFinite(server.avg_score) ? server.avg_score : null;
@@ -549,7 +553,7 @@ function handleExport(): void {
             variant="outline"
             size="xs"
             class="shrink-0 gap-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background aria-disabled:hover:text-foreground"
-            :title="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
+            :title="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)${csvBlockedReason ? ` · ${csvBlockedReason}` : ''}`"
             :aria-label="`나의 ${historyYear}년 기록 CSV 다운로드(엑셀용)`"
             :aria-describedby="csvBlockedReason ? 'profile-csv-reason' : undefined"
             :aria-disabled="csvBlockedReason ? 'true' : undefined"
@@ -579,6 +583,15 @@ function handleExport(): void {
                 <p v-if="currentStdHc !== null" class="m-0 whitespace-nowrap text-[13px] text-muted-foreground">
                   {{ currentStdLabel }} <span class="font-mono font-semibold text-foreground">{{ currentStdHc }}</span>
                 </p>
+                <!-- 기준핸디 산정 근거(핸디 정책)로 바로 간다. 메뉴 위치를 기억하지 않아도 된다.
+                     접근 이름은 보이는 글자 '산정 근거'를 그대로 포함한다 (WCAG 2.5.3). -->
+                <RouterLink
+                  :to="ROUTE_PATHS.HANDICAP_POLICY"
+                  aria-label="기준핸디 산정 근거: 핸디 정책"
+                  class="-mr-2 inline-flex min-h-11 sm:min-h-9 items-center gap-0.5 rounded-md px-2 text-[13px] font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
+                >
+                  산정 근거<ChevronRight class="w-4 h-4" aria-hidden="true" />
+                </RouterLink>
               </div>
             </CardContent>
           </Card>
@@ -702,6 +715,8 @@ function handleExport(): void {
                   <span v-else class="text-muted-foreground text-base">-</span>
                 </p>
                 <p v-if="derived.avgError" class="m-0 text-[13px] text-muted-foreground">{{ avgErrorText }}</p>
+                <!-- Net 정의. 월간 표 범례에만 있던 뜻을 값 옆에서 바로 읽게 한다 (랭킹 규칙 목록과 같은 문장). -->
+                <p v-else class="m-0 text-center text-[13px] text-muted-foreground break-keep">스코어 − 당월 핸디 · 낮을수록 좋음</p>
               </CardContent>
             </Card>
             <!-- 0회는 흐리게 : 실제 수상이 눈에 띄도록 -->
@@ -744,7 +759,7 @@ function handleExport(): void {
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
-                caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수"
+                caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수 · Net : 스코어 − 당월 핸디 · 낮을수록 좋음"
               >
                 <TableHeader>
                   <TableRow>

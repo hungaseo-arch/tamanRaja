@@ -9,7 +9,7 @@ import CardContent from '@/components/ui/CardContent.vue';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import Button from '@/components/ui/Button.vue';
 
-// 나의 기록 : 최근 5년 스코어 타임라인. 본인 전 기간 성적(v_meeting_scores, 읽기 전용)을 쓴다.
+// 나의 기록 : 최근 5개 해 스코어 타임라인. 본인 전 기간 성적(v_meeting_scores, 읽기 전용)을 쓴다.
 //   막대 : 참석 라운드마다 스코어(파 대비 오버 타수). 0 에서 시작한다.
 //   계단선 : 그해 참석 라운드 평균. 그해 막대 구간 위에 수평으로 긋는다.
 //     집계 기준은 "스코어 있는 참석 라운드 전체"다. 서버 yearly_ranking 의 avg_score
@@ -113,6 +113,20 @@ const selectedIndex = computed(() => allRounds.value.findIndex((r) => r.ym === s
 // 키보드·화면 낭독기 사용자가 그래프 위치를 잃는다. aria-disabled 로 알리고 눌림만 막는다.
 const atFirst = computed(() => selectedIndex.value <= 0);
 const atLast = computed(() => selectedIndex.value >= allRounds.value.length - 1);
+// 막대 누름 폭은 32px 라 첫 누름에서 옆 달을 짚기 쉽다. 선택 전에도 44px 버튼으로 가장 최근
+// 라운드를 고를 수 있게 하고, 그 뒤는 앞뒤 버튼(44px)으로 옮긴다. 막대를 직접 누르지 않아도 된다.
+// 버튼은 고르는 순간 사라지므로 초점을 고른 막대로 옮긴다 (body 로 빠지지 않게).
+function selectLatest(): void {
+  const last = allRounds.value[allRounds.value.length - 1];
+  if (!last) return;
+  selectedYm.value = last.ym;
+  focusYm.value = last.ym;
+  void nextTick(() => {
+    const el = barEls[last.ym];
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+  });
+}
 function step(delta: -1 | 1): void {
   const next = allRounds.value[selectedIndex.value + delta];
   if (!next) return;
@@ -164,6 +178,8 @@ const BAR_GAP = 3; // 막대 사이 표면 간격
 // 32px 로 넓혔다. 44px 는 5년치가 너무 길게 밀려 대신 앞뒤 이동 버튼(44px)을 둔다.
 const MIN_SLOT = 32;
 const MAX_BAR = 18;
+// 연도 색 견본 + 4자리 연도 글자(13px)가 차지하는 폭. 이보다 좁은 해 구간은 견본을 뺀다.
+const SWATCH_MIN_W = 48;
 
 const scroller = ref<HTMLElement | null>(null);
 const viewW = ref(300);
@@ -235,7 +251,7 @@ const legendYears = computed(() => {
 
 const ariaLabel = computed(
   () =>
-    '최근 5년 스코어, 낮을수록 좋음. 연간 평균(스코어 있는 참석 라운드 전체): ' +
+    '스코어 있는 최근 5개 해, 낮을수록 좋음. 연간 평균(스코어 있는 참석 라운드 전체): ' +
     groups.value.map((g) => `${g.year}년 ${fmt(g.avg)} (${g.rounds.length}라운드)`).join(', ') +
     '. 좌우 화살표로 막대 이동, Enter 로 선택',
 );
@@ -246,7 +262,8 @@ const ariaLabel = computed(
     <CardContent class="py-3 px-3 sm:px-4">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2">
         <h2 class="text-sm font-bold m-0">
-          최근 5년 스코어
+          <!-- 달력 5년이 아니라 스코어가 있는 해 5개를 고른다 (.slice(-YEARS)). 쉰 해가 있으면 범위가 5년보다 길다. -->
+          최근 5개 해 스코어
           <span class="font-normal text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></span>
         </h2>
         <!-- 범례: 그래프가 있을 때만 보인다. 받는 중·실패·빈 상태에는 없는 계열을 설명하지 않게
@@ -268,7 +285,7 @@ const ariaLabel = computed(
         :loading="loading"
         :error="error"
         :empty="groups.length === 0"
-        label="최근 5년 스코어"
+        label="최근 5개 해 스코어"
         container-class="py-3"
         empty-title="표시할 스코어 없음"
         empty-hint="스코어가 기록된 참석 라운드가 생기면 표시"
@@ -303,7 +320,10 @@ const ariaLabel = computed(
               <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
               <span>스코어 <b class="text-base leading-none font-bold">{{ selected.score }}</b></span>
             </p>
-            <p v-else class="m-0 text-sm text-muted-foreground">막대를 누르면 월·골프장·스코어 표시</p>
+            <p v-else class="m-0 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <span>막대 누름: 월·골프장·스코어</span>
+              <Button variant="outline" size="sm" class="shrink-0" @click="selectLatest">최근 라운드 보기</Button>
+            </p>
             </div>
             <Button
               v-if="selected"
@@ -412,10 +432,11 @@ const ariaLabel = computed(
                   <line :x1="g.x0 + 1" :x2="g.x1 - 1" :y1="g.avgY" :y2="g.avgY" class="stroke-foreground" stroke-width="2.5" stroke-linecap="round" pointer-events="none" />
                   <text :x="(g.x0 + g.x1) / 2" :y="g.avgY - 6" text-anchor="middle" class="fill-foreground stroke-card text-[13px] font-bold font-mono" stroke-width="4" paint-order="stroke" pointer-events="none">{{ fmt(g.avg) }}</text>
                   <!-- 연도 글자 앞 색 견본 : 막대 색과 연도를 잇는다 -->
-                  <rect :x="(g.x0 + g.x1) / 2 - 22" :y="H - 13" width="8" height="8" rx="1.5" :fill="yearColor(g.year)" />
+                  <!-- 구간이 좁으면(1라운드 해 등) 견본을 빼 이웃 해 연도 글자와 맞닿지 않게 한다. 색은 막대가 전한다. -->
+                  <rect v-if="g.x1 - g.x0 >= SWATCH_MIN_W" :x="(g.x0 + g.x1) / 2 - 22" :y="H - 13" width="8" height="8" rx="1.5" :fill="yearColor(g.year)" />
                   <!-- 위 표·요약이 보는 해는 연도 글자를 진하고 굵게 (색 토큰은 그대로). -->
                   <text
-                    :x="(g.x0 + g.x1) / 2 + 4"
+                    :x="(g.x0 + g.x1) / 2 + (g.x1 - g.x0 >= SWATCH_MIN_W ? 4 : 0)"
                     :y="H - 5"
                     text-anchor="middle"
                     :class="isSelectedYear(g.year) ? 'fill-foreground font-bold text-[13px]' : 'fill-muted-foreground text-[13px]'"

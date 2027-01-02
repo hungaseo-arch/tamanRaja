@@ -202,7 +202,7 @@ describe('마감 P3 (re4)', () => {
 
   it('서버 요약을 받을 해는 도착 전까지 평균 카드에 숫자 대신 골격을 둔다', () => {
     expect(vue).toMatch(/const serverYear = !!year && isRankingBasisAvailable\(year\);/);
-    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !avgError/);
+    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !summaryFailed/);
     expect(vue.match(/v-if="derived\.avgPending"/g)?.length).toBe(2);
   });
 
@@ -244,7 +244,10 @@ describe('보류 정리 (re5 후속)', () => {
   const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
 
   it('375px 순위 기준은 한 줄 : 라벨은 낭독용, 참석 기준은 내 순위 줄이 있으면 규칙 목록으로', () => {
-    expect(ranking).toContain('id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only"');
+    expect(ranking).toContain('id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only');
+    // 이름과 토글을 한 상자로 묶고, 토글 자체에는 테두리를 두지 않는다(상자 안 상자 금지)
+    expect(ranking).toContain('<div class="inline-flex items-stretch rounded-md border border-input bg-background">');
+    expect(ranking).toMatch(/role="radiogroup"\s+aria-labelledby="rank-basis-label"\s+class="inline-flex p-0\.5"/);
     expect(ranking).toContain(`:class="myRow || myRowPending ? 'hidden sm:block' : ''"`);
     expect(ranking).toMatch(/<li v-if="myRow \|\| myRowPending" class="sm:hidden">치른 \{\{ yearMeetingCount \}\}회 중/);
     expect(ranking).toContain('<span class="sm:hidden">규칙 보기</span>');
@@ -294,7 +297,7 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
   const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
 
   it('지난 해 기록이 받는 중이면 평균 카드는 골격, 수상 카드는 골격·실패 시 "-" (0회로 단정하지 않음)', () => {
-    expect(vue).toMatch(/!avgError \|\| archiveLoading\.value;/);
+    expect(vue).toMatch(/!summaryFailed \|\| archiveLoading\.value;/);
     const awards = vue.slice(vue.indexOf('<Card v-for="award in awardCards"'));
     expect(awards).toMatch(/<p v-if="archiveLoading"/);
     expect(awards).toMatch(/<p v-else-if="archiveError"/);
@@ -423,7 +426,7 @@ describe('9차 P2·P3 정리 (re9)', () => {
     expect(vue).toMatch(/const avgScore = serverYear \? serverScore : localScore;/);
     expect(vue).toMatch(/avgNet: serverYear \? serverNet : localNet,/);
     expect(vue).not.toMatch(/const avgScore = server \? serverScore : localScore;/);
-    expect(vue).toMatch(/const avgError =\s*serverYear && !hasYearlySummary\(year\) && !!getYearlySummaryError\(year\) && !isYearlySummaryLoading\(year\);/);
+    expect(vue).toMatch(/const summaryFailed =\s*serverYear && !hasYearlySummary\(year\) && !!getYearlySummaryError\(year\) && !isYearlySummaryLoading\(year\);/);
     expect(vue.match(/<p v-if="derived\.avgError" class="m-0 text-\[13px\] text-muted-foreground">\{\{ avgErrorText \}\}<\/p>/g)?.length).toBe(2);
   });
 
@@ -574,5 +577,58 @@ describe('11차 P2·P3 정리 (re11)', () => {
 
   it('평균 Net 기준으로 본 CSV 는 파일에 기준을 남긴다', () => {
     expect(ranking).toMatch(/ranksOn\.value && rankBasis\.value !== DEFAULT_RANK_BASIS \? rankBasisLabel\.value : null/);
+  });
+});
+
+describe('12차 P2·P3 정리 (re12)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+  const NET_DEF = 'Net : 스코어 − 당월 핸디 · 낮을수록 좋음';
+
+  it('평균 Net 정의를 랭킹 규칙 목록·나의 기록 표 caption·평균 Net 카드에 같은 문장으로 둔다', () => {
+    expect(ranking).toContain(`<li>${NET_DEF}</li>`);
+    expect(vue).toContain(`caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수 · ${NET_DEF}"`);
+    expect(vue).toContain('>스코어 − 당월 핸디 · 낮을수록 좋음</p>');
+  });
+
+  it('기준핸디에서 핸디 정책(산정 근거)으로 가는 링크가 두 화면에 있다', () => {
+    expect(vue).toMatch(/:to="ROUTE_PATHS\.HANDICAP_POLICY"[\s\S]{0,80}aria-label="기준핸디 산정 근거: 핸디 정책"/);
+    expect(vue).toMatch(/min-h-11 sm:min-h-9[^"]*"\s*>\s*산정 근거/);
+    expect(ranking).toMatch(/기준핸디 산정:\s*<RouterLink\s+:to="ROUTE_PATHS\.HANDICAP_POLICY"/);
+    expect(ranking).toContain("import { ROUTE_PATHS } from '@/lib';");
+  });
+
+  it('0회 연도는 요약 실패여도 평균 카드를 "불러오기 실패"로 두지 않는다 (순위 줄 noGames 와 일치)', () => {
+    expect(vue).toMatch(/const noGamesYear = serverYear && countPlayedMeetings\(year, MEETINGS, MEETING_RESULTS\) === 0;/);
+    expect(vue).toMatch(/const avgError = summaryFailed && !noGamesYear;/);
+    // 0회 연도 실패에서 골격에 멈추지 않는다 (pending 은 실패 여부로만 판정).
+    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !summaryFailed \|\| archiveLoading\.value;/);
+  });
+
+  it('그래프는 선택 전에도 44px "최근 라운드 보기"로 막대를 직접 누르지 않고 고른다, 초점은 고른 막대로', () => {
+    expect(trend).toMatch(/<Button variant="outline" size="sm"[^>]*@click="selectLatest">최근 라운드 보기<\/Button>/);
+    expect(trend).toMatch(/function selectLatest\(\): void \{[\s\S]*?barEls\[last\.ym\][\s\S]*?focus\(/);
+  });
+
+  it('좁은 해 구간은 연도 색 견본을 빼 이웃 연도 글자와 겹치지 않는다', () => {
+    expect(trend).toMatch(/const SWATCH_MIN_W = 48;/);
+    expect(trend).toMatch(/<rect v-if="g\.x1 - g\.x0 >= SWATCH_MIN_W"/);
+  });
+
+  it('그래프 제목은 실제 범위(스코어 있는 해 5개)대로 적는다', () => {
+    expect(trend).toContain('최근 5개 해 스코어');
+    expect(trend).not.toMatch(/최근 5년 스코어/);
+  });
+
+  it('CSV 가 막히면 마우스 title 에도 이유를 붙인다', () => {
+    expect(ranking).toMatch(/:title="[^"]*\$\{csvBlockedReason \? ` · \$\{csvBlockedReason\}` : ''\}`"/);
+    expect(vue).toMatch(/:title="[^"]*\$\{csvBlockedReason \? ` · \$\{csvBlockedReason\}` : ''\}`"/);
+  });
+
+  it('순위 기준 radiogroup 은 Home/End 를 지원하고, 거친 포인터 sm 이상에서 기준 토글·정렬 머리 44px', () => {
+    expect(ranking).toMatch(/@keydown\.home\.prevent="moveBasis\(\$event, 0\)"/);
+    expect(ranking).toMatch(/@keydown\.end\.prevent="moveBasis\(\$event, 1\)"/);
+    expect(ranking).toContain("'min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 rounded-");
+    expect(ranking).toContain('min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 px-1.5');
   });
 });
