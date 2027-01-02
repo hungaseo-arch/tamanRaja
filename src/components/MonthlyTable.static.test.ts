@@ -36,7 +36,7 @@ describe('월간 기록 표 가드', () => {
   it('저장 검증에 걸리면 하단 줄에 대상 이름을 적고 첫 오류 칸으로 포커스한다', () => {
     expect(table).toMatch(/focusFirstInvalid\(\);\s*return;/);
     expect(table).toContain('input[aria-invalid="true"]');
-    expect(table).toContain('스코어 범위 오류: {{ namesBrief(invalidScoreNames) }}');
+    expect(table).toContain('스코어 범위 오류<span aria-hidden="true">: {{ namesBrief(invalidScoreNames) }}</span>');
   });
 
   it('직접 지정 칸은 점선 테두리와 글자로 표시한다', () => {
@@ -180,7 +180,9 @@ describe('월간 편집 흐름', () => {
 
   it('치른 달 참석 판정은 참석 또는 스코어 있음 하나로 헤더·내 상태·상세에 같이 쓴다', () => {
     expect(table).toMatch(/function isPresent\(row: MonthlyRow\): boolean \{\s*return row\.attended \|\| row\.score !== null;/);
-    expect(table).toMatch(/if \(isPresent\(d\)\) attendedCount\+\+/);
+    // 읽기 모드는 isPresent, 편집 중에는 같은 규칙을 저장될 값(참석 토글·스코어 칸)에 적용한다.
+    expect(table).toMatch(/isEditing\.value \? localAttendance\[d\.member_id\] === true \|\| hasScore : isPresent\(d\)/);
+    expect(table).toMatch(/if \(present\) attendedCount\+\+/);
     expect(table).toMatch(/return isPresent\(row\)\s*\? \{ text: '참석'/);
     expect(table).toContain('스코어 없음');
     expect(table).not.toMatch(/v-else-if="selfRow\.attended && selfRow\.score !== null"/);
@@ -367,5 +369,93 @@ describe('re7 월간 P1·P2', () => {
 
   it('± 부호 버튼은 터치 44px(w-11)', () => {
     expect(table).toContain('pointer-coarse:inline-flex w-11 shrink-0');
+  });
+});
+
+describe('re8 월간 P2·P3', () => {
+  const rowTint = table.match(/function rowClass[\s\S]*?function stickyTint[\s\S]*?\n\}/)?.[0] ?? '';
+
+  it('줄 바탕 틴트는 의미색 대비 4.5 를 지키는 농도만 쓴다(Winner 호버 10%·일반 호버 50% 없음)', () => {
+    expect(rowTint).not.toBe('');
+    expect(table).not.toMatch(/hover:bg-primary\/10 transition-colors/);
+    expect(table).not.toContain('group-hover:before:bg-primary/10');
+    expect(table).not.toMatch(/'hover:bg-muted\/50 transition-colors'/);
+    expect(table).not.toContain('group-hover:before:bg-muted/50');
+    expect(table).toContain("const ROW_TINT_WINNER = 'bg-primary/5 transition-colors';");
+    expect(table).toContain("const ROW_TINT_HOVER = 'hover:bg-muted/30 transition-colors';");
+  });
+
+  it('표 줄 안 주의 글자는 먹색 쪽으로 당긴 호박색(ROW_WARNING_TEXT)을 쓴다', () => {
+    expect(table).toContain("const ROW_WARNING_TEXT = 'text-[color:color-mix(in_oklch,var(--warning)_88%,var(--foreground))]';");
+    expect(table).toMatch(/:class="cn\('mx-auto mt-0\.5 block max-w-28 text-\[13px\] leading-tight', ROW_WARNING_TEXT\)"/);
+    expect(table).toContain("{ text: '미정', class: ROW_WARNING_TEXT }");
+  });
+
+  it('응답 불참은 오류 빨강이 아니라 흐린 잉크다', () => {
+    expect(table).not.toContain("{ text: '불참', class: 'text-destructive' }");
+    expect(table).toContain("if (v === false) return { text: '불참', class: 'text-muted-foreground' };");
+  });
+
+  it('편집 중 Winner 줄 틴트·머리 요약·확인 창은 입력값(localRanks)을 한 기준으로 읽는다', () => {
+    expect(table).not.toContain('const winnerRow = computed');
+    expect(table).toMatch(/function rankHolderIds\(rank: string\): string\[\] \{\s*return isEditing\.value\s*\? props\.monthlyData\.filter\(\(r\) => localRanks\[r\.member_id\] === rank\)/);
+    expect(table).toContain("const winnerIds = computed(() => new Set(rankHolderIds('Winner')));");
+    expect(rowTint).toContain('winnerIds.value.has(row.member_id)');
+    expect(table).toMatch(/winnerName: names\('Winner'\), medalistName: names\('Medalist'\)/);
+  });
+
+  it('저장 확인 창은 같은 시상의 지정자를 모두 적는다(find 로 한 명만 적지 않음)', () => {
+    expect(table).not.toMatch(/Object\.keys\(localRanks\)\.find\(/);
+    expect(table).toMatch(/const names = rankHolderNames\(rank\);[\s\S]*?names\.join\(', '\)\} \(\$\{names\.length\}명\)/);
+  });
+
+  it('당월 핸디 막힘 저장 버튼은 aria-disabled 로 초점을 남기고 사유를 잇는다', () => {
+    expect(table).not.toContain("saveState === 'saving' || missingHcNames.length > 0\"");
+    expect((table.match(/:aria-disabled="missingHcNames\.length > 0 \|\| undefined"/g) ?? []).length).toBe(2);
+    expect(table).toContain("const SAVE_BLOCKED_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';");
+    expect(table).toMatch(/if \(missingHcNames\.value\.length > 0\) \{\s*announce\(/);
+  });
+
+  it('저장 값 직접 지정까지 지우는 되돌리기는 확인 창을 거친다', () => {
+    expect(table).toContain('@click="requestResetManual"');
+    expect(table).toMatch(/function requestResetManual\(\): void \{\s*if \(storedManualCount\.value === 0\) \{\s*resetManual\(\);/);
+    expect(table).toMatch(/okLabel: '직접 지정 해제'[\s\S]*?onOk: resetManual/);
+  });
+
+  it('핸디 규칙 창에 시상 기준·동점 처리를 적는다', () => {
+    expect(table).toContain('<h3 class="text-sm font-semibold m-0">시상</h3>');
+    expect(table).toContain('Net 최저 1명');
+    expect(table).toContain('Winner 제외, 스코어(오버파) 최저 1명');
+    expect(table).toContain('동점: 자동 계산은 한 명만 지정');
+  });
+
+  it('치른 달 읽기 모드는 Net 열 제목 버튼으로 Net 낮은 순 정렬(aria-sort)', () => {
+    expect(table).toContain("const netSortActive = computed(() => sortByNet.value && !isEditing.value && !props.isFutureMonth);");
+    expect(table).toContain(":aria-sort=\"netSortActive ? 'ascending' : 'none'\"");
+    expect(table).toContain('@click="sortByNet = !sortByNet"');
+    expect(table).toMatch(/row\.net_score \?\? Number\.POSITIVE_INFINITY/);
+  });
+
+  it('저장 줄 polite 영역은 이름을 낭독에서 뺀다', () => {
+    expect(table).toContain('당월 핸디 없어 저장 불가<span aria-hidden="true">: {{ namesBrief(missingHcNames) }}</span>');
+  });
+
+  it('터치 태블릿(sm 이상 pointer-coarse)에서 표 칸 조작은 44px', () => {
+    expect(table).toContain("const CELL_TOUCH = 'sm:pointer-coarse:h-11';");
+    expect((table.match(/CELL_TOUCH/g) ?? []).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('스코어 범위 상수는 서버 save_meeting_results 검증값과 같다', () => {
+    const sql = readFileSync('supabase/migrations/20261021000300_p8_save_meeting_results.sql', 'utf8');
+    const min = table.match(/const SCORE_MIN = (-?\d+);/)?.[1];
+    const max = table.match(/const SCORE_MAX = (-?\d+);/)?.[1];
+    expect(sql).toContain(`c_score_min constant integer := ${min};`);
+    expect(sql).toContain(`c_score_max constant integer := ${max};`);
+  });
+
+  it('잠금 해제 사유는 비교 후 쓰기로 덧붙이고 실패하면 사유 원문을 알린다', () => {
+    expect(page).toMatch(/raw === null \? query\.is\('notes', null\) : query\.eq\('notes', raw\)/);
+    expect(page).toContain('EDIT_NOTE_ATTEMPTS');
+    expect(page).toContain('모임 메모에 사유 직접 기록 필요: ${payload.unlockReason}');
   });
 });

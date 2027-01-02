@@ -341,18 +341,29 @@ const canUnlock = computed(() => isAdmin.value && !!selectedMeeting.value && !is
 
 // 사유를 meetings.notes 끝에 [YYYY-MM-DD 수정: 사유] 로 덧붙인다. 결과 저장이
 // 끝난 뒤에 붙인다 — 먼저 붙이면 저장이 실패해도 수정했다는 기록이 남는다.
+// 결과 저장과 같은 트랜잭션에 넣으려면 save_meeting_results 에 사유 인자가 필요하다(마이그레이션 승인 대기).
+// 그때까지 화면에서 읽고-덧붙여-쓰기 경합만 막는다: 읽은 notes 가 그대로일 때만 쓰고(비교 후 쓰기),
+// 그사이 다른 관리자가 사유를 붙였으면 다시 읽어 그 뒤에 붙인다. 두 번 다 밀리면 실패로 알린다.
+const EDIT_NOTE_ATTEMPTS = 2;
 async function appendEditNote(yearMonth: string, reason: string): Promise<void> {
-  const { data, error } = await supabase.from('meetings').select('notes').eq('year_month', yearMonth).single();
-  if (error) throw error;
   const d = new Date();
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const line = `[${stamp} 수정: ${reason}]`;
-  const prev = (data?.notes as string | null)?.trim();
-  const { error: upErr } = await supabase
-    .from('meetings')
-    .update({ notes: prev ? `${prev}\n${line}` : line })
-    .eq('year_month', yearMonth);
-  if (upErr) throw upErr;
+  for (let attempt = 0; attempt < EDIT_NOTE_ATTEMPTS; attempt++) {
+    const { data, error } = await supabase.from('meetings').select('notes').eq('year_month', yearMonth).single();
+    if (error) throw error;
+    const raw = (data?.notes as string | null) ?? null;
+    const prev = raw?.trim();
+    let query = supabase
+      .from('meetings')
+      .update({ notes: prev ? `${prev}\n${line}` : line })
+      .eq('year_month', yearMonth);
+    query = raw === null ? query.is('notes', null) : query.eq('notes', raw);
+    const { data: updated, error: upErr } = await query.select('year_month');
+    if (upErr) throw upErr;
+    if (updated && updated.length > 0) return;
+  }
+  throw new Error('edit note conflict');
 }
 
 const saveError = ref<string | null>(null);
@@ -444,7 +455,12 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
     reloadFailed.value = !!dataError.value;
     saveState.value = 'idle';
     if (noteFailed) {
-      toast({ title: '수정 사유 기록 실패', description: '결과는 저장 완료 · 사유는 관리자가 따로 기록 필요', variant: 'destructive' });
+      // 사유 원문을 함께 보인다. 잠금 해제 사유는 저장 후 화면에서 사라지므로 여기서 놓치면 다시 찾을 곳이 없다.
+      toast({
+        title: '수정 사유 기록 실패',
+        description: `결과는 저장 완료 · 모임 메모에 사유 직접 기록 필요: ${payload.unlockReason}`,
+        variant: 'destructive',
+      });
     }
     // 서버 규칙(참석 또는 스코어 있음 = 참석)대로 센다. 전체 회원 행 수를 적으면 참석자 수로 읽힌다.
     const attendedCount = rows.filter((r) => r.attended || r.score.trim() !== '').length;
