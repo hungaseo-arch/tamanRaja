@@ -544,16 +544,37 @@ const yearlyRankingInflight: Record<string, Promise<void>> = {};
 
 export function loadYearlySummary(year: string, reload = false): Promise<void> {
   if (!year) return Promise.resolve();
-  if (!reload) {
-    if (YEARLY_RANKING[year] !== undefined) return Promise.resolve();
-    const pending = yearlyRankingInflight[year];
-    if (pending) return pending;
-  }
+  // 다시 시도(reload)는 자기 요청만 돌려준다. 누른 쪽은 값을 읽지 않고 화면이 캐시를 지켜본다.
+  if (reload) return startYearlySummary(year);
+  if (YEARLY_RANKING[year] !== undefined) return Promise.resolve();
+  return followYearlySummary(year, yearlyRankingInflight[year] ?? startYearlySummary(year));
+}
+
+function startYearlySummary(year: string): Promise<void> {
   const p: Promise<void> = fetchYearlySummary(year).finally(() => {
     if (yearlyRankingInflight[year] === p) delete yearlyRankingInflight[year];
   });
   yearlyRankingInflight[year] = p;
   return p;
+}
+
+// 값을 읽으려고 기다리는 쪽(CSV 내보내기)이 빈손으로 끝나지 않게 한다. 기다리던 요청의
+// 응답은 그 사이 다시 받기(reload)나 캐시 초기화(기록 저장 뒤 _fetchAll)가 끼면 버려진다.
+// 그때는 새로 생긴 진행 중 요청을 이어서 기다리고, 그것도 없으면 한 번 새로 받는다.
+// 로그아웃으로 비운 경우(dataInitialized=false)는 다시 받지 않는다. 끝없이 돌지 않게 3회로 묶는다.
+async function followYearlySummary(year: string, first: Promise<void>): Promise<void> {
+  let p = first;
+  for (let round = 0; round < 3; round++) {
+    await p;
+    if (YEARLY_RANKING[year] !== undefined || YEARLY_RANKING_ERROR[year]) return;
+    const next = yearlyRankingInflight[year];
+    if (next && next !== p) {
+      p = next;
+      continue;
+    }
+    if (!dataInitialized.value) return;
+    p = startYearlySummary(year);
+  }
 }
 
 async function fetchYearlySummary(year: string): Promise<void> {

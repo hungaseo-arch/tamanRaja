@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ChevronRight, Download, RefreshCw } from 'lucide-vue-next';
 import { useAuth } from '@/composables/useAuth';
@@ -365,9 +365,30 @@ const myRank = computed<RankSummary>(() => {
   };
 });
 
+// 다시 시도를 누르면 순위가 "불러오는 중"으로 바뀌며 버튼이 사라져 키보드 초점이 body 로
+// 떨어졌다. 다시 받는 동안에는 오류 묶음과 버튼을 남기고(aria-disabled) 문장만 바꾼다.
+// 재실패면 같은 버튼이 남아 초점도 그대로, 성공하면 버튼에 초점이 있었을 때만 순위 줄로 옮긴다.
+const rankRetrying = ref(false);
+const rankBoxEl = ref<HTMLElement | null>(null);
 function retryRank(): void {
-  if (historyYear.value) void loadYearlySummary(historyYear.value, true);
+  if (!historyYear.value || rankRetrying.value) return;
+  rankRetrying.value = true;
+  void loadYearlySummary(historyYear.value, true);
 }
+watch(historyYear, () => { rankRetrying.value = false; });
+watch(
+  () => isYearlySummaryLoading(historyYear.value),
+  (loading) => {
+    if (loading || !rankRetrying.value) return;
+    rankRetrying.value = false;
+    const hadFocus = document.activeElement?.id === 'rank-retry';
+    if (hadFocus && myRank.value.kind !== 'error') void nextTick(() => rankBoxEl.value?.focus());
+  }
+);
+// 다시 받는 동안에도 오류 묶음을 그린다 (버튼·초점 유지).
+const showRankError = computed(
+  () => myRank.value.kind === 'error' || (rankRetrying.value && myRank.value.kind === 'loading')
+);
 
 // 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이다.
 const currentHandicap = computed(() => {
@@ -473,7 +494,8 @@ function handleExport(): void {
                연간 랭킹 화면의 기본 기준과 같은 순위임을 밝힌다. -->
           <Card>
             <CardContent class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 px-3 sm:px-4">
-              <div class="min-w-0 flex-1">
+              <!-- 다시 받기에 성공하면 초점이 여기로 온다 (사라진 다시 시도 버튼 대신). -->
+              <div ref="rankBoxEl" tabindex="-1" class="min-w-0 flex-1">
                 <p class="m-0 text-sm text-muted-foreground">
                   연간 순위 <span class="text-[13px]">· {{ rankBasisLabel }} 기준</span>
                 </p>
@@ -492,18 +514,31 @@ function handleExport(): void {
                   <p class="m-0 text-base text-foreground"><strong class="font-semibold">아직 치른 경기 없음</strong></p>
                   <p class="m-0 text-[13px] text-muted-foreground">첫 경기 스코어 저장 후 순위 표시</p>
                 </template>
-                <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
-                <!-- 제목은 무엇이 실패했는지만, 보조 줄은 원인과 할 일만 말한다 (errorCause). -->
-                <div v-else-if="myRank.kind === 'error'" class="flex flex-wrap items-center gap-x-2 gap-y-1" role="alert">
+                <!-- 제목은 무엇이 실패했는지만, 보조 줄은 원인과 할 일만 말한다 (errorCause).
+                     상태 영역은 묶음과 함께 먼저 있어야 다시 받는 중 문장을 읽는다. -->
+                <div v-else-if="showRankError" class="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <div class="min-w-0">
-                    <p class="m-0 text-sm text-destructive">순위 불러오기 실패</p>
-                    <p v-if="myRank.message" class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ myRank.message }}</p>
+                    <p role="status" :class="rankRetrying ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankRetrying ? '순위 다시 불러오는 중' : '' }}</p>
+                    <div role="alert">
+                      <template v-if="!rankRetrying && myRank.kind === 'error'">
+                        <p class="m-0 text-sm text-destructive">순위 불러오기 실패</p>
+                        <p v-if="myRank.message" class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ myRank.message }}</p>
+                      </template>
+                    </div>
                   </div>
-                  <Button variant="outline" size="sm" class="gap-1.5" @click="retryRank">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    id="rank-retry"
+                    :aria-disabled="rankRetrying || undefined"
+                    @click="retryRank"
+                  >
                     <RefreshCw class="w-4 h-4" aria-hidden="true" />
                     다시 시도
                   </Button>
                 </div>
+                <p v-else-if="myRank.kind === 'loading'" class="m-0 text-sm text-muted-foreground" role="status">순위 불러오는 중</p>
                 <template v-else>
                   <p class="m-0 text-base text-foreground">
                     <strong class="font-semibold">순위 미산정</strong>

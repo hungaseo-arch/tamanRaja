@@ -231,7 +231,7 @@ describe('마감 P3 (re5)', () => {
 
   it('0회 해 받기 실패는 안내 상자 안에서 오류·다시 시도 (표 카드가 나타나지 않음)', () => {
     const box = ranking.slice(ranking.indexOf('v-else-if="noGamesYet"'), ranking.indexOf('<!-- 조회 창 밖의 해'));
-    expect(box).toMatch(/v-else-if="hideEmptyTable && rankingError"/);
+    expect(box).toMatch(/v-if="hideEmptyTable && \(rankingError \|\| noGamesRetrying\)"/);
     expect(box).toContain('role="alert"');
     expect(box).toContain('{{ noGamesErrorCause }}');
     expect(box).toMatch(/@click="retryNoGames"/);
@@ -250,5 +250,39 @@ describe('보류 정리 (re5 후속)', () => {
 
   it('0회 해·순위 카드 원인 줄은 공용 errorCause 로 접두를 뗀다', () => {
     expect(ranking).toMatch(/errorCause\(rankingError\.value \?\? ''\)/);
+  });
+});
+
+describe('마감 P3 (re6)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+
+  it('다시 시도를 눌러도 버튼이 남아 초점을 지킨다 (aria-disabled, disabled 아님)', () => {
+    const box = ranking.slice(ranking.indexOf('v-else-if="noGamesYet"'), ranking.indexOf('<!-- 조회 창 밖의 해'));
+    expect(box).toContain('id="no-games-retry"');
+    expect(box).toContain(':aria-disabled="noGamesRetrying || undefined"');
+    expect(box).not.toMatch(/:disabled="noGamesRetrying/);
+    expect(vue).toContain('id="rank-retry"');
+    expect(vue).toContain(':aria-disabled="rankRetrying || undefined"');
+    expect(vue).toMatch(/v-else-if="showRankError"/);
+  });
+
+  it('다시 받는 중 문장은 미리 있는 상태 영역에서 바뀌고, 오류는 별도 alert 영역 (중복 낭독 없음)', () => {
+    expect(ranking).toContain(`{{ noGamesRetrying ? '연간 랭킹 다시 불러오는 중' : '' }}`);
+    expect(ranking).toContain('<template v-if="!noGamesRetrying && rankingError">');
+    expect(vue).toContain(`{{ rankRetrying ? '순위 다시 불러오는 중' : '' }}`);
+    expect(vue).toContain(`<template v-if="!rankRetrying && myRank.kind === 'error'">`);
+  });
+
+  it('성공해 버튼이 사라지면 버튼에 초점이 있었을 때만 안내·순위 줄로 초점을 옮긴다', () => {
+    expect(ranking).toContain('ref="noGamesMessageEl" tabindex="-1"');
+    expect(ranking).toContain("document.activeElement?.id === 'no-games-retry'");
+    expect(vue).toContain('ref="rankBoxEl" tabindex="-1"');
+    expect(vue).toContain("document.activeElement?.id === 'rank-retry'");
+  });
+
+  it('CSV 막힘 이유는 낭독용만, 어휘는 "연간 랭킹"', () => {
+    expect(ranking).toContain('<span v-if="csvBlockedReason" id="ranking-csv-reason" class="sr-only">');
+    expect(ranking).not.toContain('집계 불러오기 실패');
+    expect(ranking).toContain("'연간 랭킹 불러오기 실패 · CSV 불가'");
   });
 });

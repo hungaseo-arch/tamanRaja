@@ -123,10 +123,13 @@ function retryRanking(): void {
   void loadYearlySummary(selectedYear.value, true);
 }
 
-// 0회 해 안내 상자에서 다시 시도를 누른 경우. 누른 버튼이 사라지는 동안 같은 자리에
-// "다시 불러오는 중"을 두어 눌린 것이 보이게 한다. 연도를 바꾸면 풀린다.
+// 0회 해 안내 상자에서 다시 시도를 누른 경우. 버튼을 없애면 키보드 초점이 body 로
+// 떨어지므로 버튼은 그 자리에 두고 aria-disabled 로 막는다 (disabled 는 초점을 잃는다).
+// 오류 문장 자리에는 "다시 불러오는 중"을 상시 있는 상태 영역으로 알린다. 연도를 바꾸면 풀린다.
 const noGamesRetrying = ref(false);
+const noGamesMessageEl = ref<HTMLElement | null>(null);
 function retryNoGames(): void {
+  if (noGamesRetrying.value) return;
   noGamesRetrying.value = true;
   retryRanking();
 }
@@ -182,7 +185,14 @@ const ranksOn = computed(() => rankable.value && !noGamesYet.value);
 // 화면이 튀므로, 오류와 다시 시도는 안내 상자 안에 둔다.
 const hideEmptyTable = computed(() => noGamesYet.value && summary.value.length === 0);
 // 안내 상자의 오류 제목이 이미 "연간 랭킹 불러오기 실패"라서 보조 줄에는 원인·조치만 남긴다.
-watch(rankingPending, (p) => { if (!p) noGamesRetrying.value = false; });
+// 다시 받기가 끝나면 풀린다. 재실패면 같은 버튼이 남아 초점도 그대로다. 성공하면 오류 줄과
+// 버튼이 사라지므로, 버튼에 초점이 있었을 때만 안내 문장으로 옮겨 결과를 읽게 한다.
+watch(rankingPending, (p) => {
+  if (p || !noGamesRetrying.value) return;
+  noGamesRetrying.value = false;
+  const hadFocus = document.activeElement?.id === 'no-games-retry';
+  if (hadFocus && !rankingError.value) void nextTick(() => noGamesMessageEl.value?.focus());
+});
 const noGamesErrorCause = computed(
   () => errorCause(rankingError.value ?? '')
 );
@@ -435,11 +445,13 @@ const { exportYearlyRanking } = useRecordExport();
 
 // 내보낼 줄이 없으면 머리줄뿐인 파일이 내려간다. 그럴 때는 버튼을 막고 이유를 붙인다.
 // 받아 둔 표가 있으면 다시 받는 중이어도 화면에 보이는 그대로 내보낸다.
+// 이유는 본문(골격·오류 상자·0회 해 안내·빈 표)이 이미 보이는 사실이라 낭독용으로만 둔다.
+// 어휘는 본문 오류 제목과 같은 "연간 랭킹"으로 맞춘다.
 const csvBlockedReason = computed(() => {
   if (summary.value.length > 0) return '';
-  if (rankingPending.value) return '집계 받는 중 · 받은 뒤 CSV 가능';
-  if (rankingError.value) return '집계 불러오기 실패 · CSV 불가';
-  return '내려받을 기록 없음';
+  if (rankingPending.value) return '연간 랭킹 받는 중 · 받은 뒤 CSV 가능';
+  if (rankingError.value) return '연간 랭킹 불러오기 실패 · CSV 불가';
+  return '내려받을 기록 없음 · CSV 불가';
 });
 
 function handleExport(): void {
@@ -557,12 +569,9 @@ watch(rankable, (ok) => {
           <Download class="w-3.5 h-3.5" aria-hidden="true" />
           <span class="hidden sm:inline">CSV</span>
         </Button>
-        <!-- 막힌 이유. 받는 중은 곧 풀리므로 낭독용으로만 두어 머리줄이 연도마다 튀지 않게 한다. -->
-        <span
-          v-if="csvBlockedReason"
-          id="ranking-csv-reason"
-          :class="rankingPending ? 'sr-only' : 'basis-full text-right text-[13px] text-muted-foreground sm:basis-auto'"
-        >{{ csvBlockedReason }}</span>
+        <!-- 막힌 이유는 낭독용. 받는 중·실패·빈 해 모두 아래 본문이 같은 사실을 보이므로
+             머리줄에 한 줄 더 붙이지 않는다 (375px 에서 연도마다 튀지 않게). -->
+        <span v-if="csvBlockedReason" id="ranking-csv-reason" class="sr-only">{{ csvBlockedReason }}</span>
       </div>
 
       <!-- 상위 4명 하이라이트 카드. 모바일에서는 한 줄 4칸에 이름과 기준 지표만 둔다.
@@ -716,26 +725,35 @@ watch(rankable, (ok) => {
       >
         <Info class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div class="min-w-0 space-y-2">
-          <p class="m-0 leading-relaxed">
+          <!-- 다시 받기에 성공하면 초점이 여기로 온다 (사라진 버튼 대신). -->
+          <p ref="noGamesMessageEl" tabindex="-1" class="m-0 leading-relaxed">
             <strong>{{ selectedYear }}년은 아직 치른 경기 없음</strong><br />
             첫 경기 스코어 저장 후 참석 기준·순위 표시
           </p>
-          <!-- 표 카드가 숨은 해라 받기 실패도 이 상자 안에서 알린다 (표 카드가 갑자기 나타나지 않게). -->
-          <p
-            v-if="hideEmptyTable && rankingPending && noGamesRetrying"
-            class="m-0 text-[13px] text-muted-foreground"
-            role="status"
-          >연간 랭킹 다시 불러오는 중</p>
+          <!-- 표 카드가 숨은 해라 받기 실패도 이 상자 안에서 알린다 (표 카드가 갑자기 나타나지 않게).
+               다시 받는 동안에도 이 묶음과 버튼을 남겨 초점을 지키고, 문장만 바꾼다. -->
           <div
-            v-else-if="hideEmptyTable && rankingError"
+            v-if="hideEmptyTable && (rankingError || noGamesRetrying)"
             class="flex flex-wrap items-center gap-x-2 gap-y-1"
-            role="alert"
           >
             <div class="min-w-0">
-              <p class="m-0 text-destructive">연간 랭킹 불러오기 실패</p>
-              <p class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ noGamesErrorCause }}</p>
+              <!-- 상태 영역은 묶음과 함께 먼저 있어야 바뀐 문장을 읽는다. 비었을 때는 자리를 차지하지 않는다. -->
+              <p role="status" :class="noGamesRetrying ? 'm-0 text-[13px] text-muted-foreground' : 'sr-only'">{{ noGamesRetrying ? '연간 랭킹 다시 불러오는 중' : '' }}</p>
+              <div role="alert">
+                <template v-if="!noGamesRetrying && rankingError">
+                  <p class="m-0 text-destructive">연간 랭킹 불러오기 실패</p>
+                  <p class="m-0 text-[13px] text-muted-foreground wrap-break-word">{{ noGamesErrorCause }}</p>
+                </template>
+              </div>
             </div>
-            <Button variant="outline" size="sm" class="gap-1.5" @click="retryNoGames">
+            <Button
+              variant="outline"
+              size="sm"
+              class="gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              id="no-games-retry"
+              :aria-disabled="noGamesRetrying || undefined"
+              @click="retryNoGames"
+            >
               <RefreshCw class="w-4 h-4" aria-hidden="true" />
               다시 시도
             </Button>
