@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { syncAttendanceFromDB } from '@/composables/useAttendance';
 import { describeError } from '@/lib/errors';
 import { resetHistory } from '@/data/history';
+import { assignRanks, countPlayedMeetings, DEFAULT_RANK_BASIS, minRoundsFor, ranksFromRounds, type MemberRound } from '@/lib/ranking';
 import type {
   Member,
   Meeting,
@@ -476,11 +477,28 @@ export function getMonthlyData(yearMonth: string): MonthlyRow[] {
     });
   }
 
-  const attendedRows = rows.filter((r) => r.yearly_net !== null);
-  attendedRows.sort((a, b) => (a.yearly_net ?? 0) - (b.yearly_net ?? 0));
-  attendedRows.forEach((row, index) => {
-    row.yearly_rank = index + 1;
-  });
+  // 연간 순위 : 그달까지 누적, 연간 랭킹 화면과 같은 규칙(lib/ranking.ts ranksFromRounds).
+  // 예전에는 평균 Net 순 단순 번호라 참석 기준·동점 처리가 랭킹 화면과 달랐다.
+  const year = yearMonth.substring(0, 4);
+  if (isRankingBasisAvailable(year)) {
+    const upTo = MEETINGS.filter((m) => m.year_month.startsWith(year) && m.year_month <= yearMonth);
+    const rounds: MemberRound[] = [];
+    for (const row of rows) {
+      for (const m of upTo) {
+        if (!isActive(row.member_name, m.year_month)) continue;
+        const r = MEETING_RESULTS.find((x) => x.meeting_id === m.id && x.member_id === row.member_id);
+        if (!r) continue;
+        rounds.push({
+          member_id: row.member_id,
+          attended: r.attended,
+          score: r.score,
+          app_hc: resolveHandicap(row.member_id, m.year_month)?.app_hc ?? null,
+        });
+      }
+    }
+    const { ranks } = ranksFromRounds(rounds, countPlayedMeetings(year, upTo, MEETING_RESULTS));
+    for (const row of rows) row.yearly_rank = ranks.get(row.member_id) ?? null;
+  }
 
   rows.sort((a, b) => a.display_order - b.display_order);
   return rows;
@@ -629,6 +647,8 @@ export interface YearlyExportRow {
   result_group: MeetingResult['result_group'];
   result_rank: MeetingResult['result_rank'];
   yearly_avg_net: number | null;
+  /** 연간 평균 스코어 — 연간 순위의 기준 지표 */
+  yearly_avg_score: number | null;
   yearly_rank: number | null;
 }
 
@@ -639,7 +659,15 @@ export async function getYearlyExportRows(year: string): Promise<YearlyExportRow
   // 연간 평균·순위는 랭킹 화면과 같은 서버 집계를 그대로 쓴다.
   // 여기서 따로 계산하면 파일과 화면이 다른 순위를 말하게 된다.
   await loadYearlySummary(year);
-  const summaryByMember = new Map(getYearlySummary(year).map((s) => [s.member_id, s]));
+  const yearSummary = getYearlySummary(year);
+  const summaryByMember = new Map(yearSummary.map((s) => [s.member_id, s]));
+  // 연간 순위는 연간 랭킹 화면과 같은 규칙 : 치른 경기 50% 이상 참석자만, 평균 스코어 낮은 순,
+  // 동점 공동 순위. 서버 rank(전원 일련번호)를 그대로 쓰면 화면과 다른 순위가 파일에 남는다.
+  const played = countPlayedMeetings(year, MEETINGS, MEETING_RESULTS);
+  const yearRanks: Map<string, number> =
+    isRankingBasisAvailable(year) && played > 0
+      ? assignRanks(yearSummary, minRoundsFor(played), DEFAULT_RANK_BASIS).ranks
+      : new Map();
 
   const rows: YearlyExportRow[] = [];
 
@@ -676,18 +704,21 @@ export async function getYearlyExportRows(year: string): Promise<YearlyExportRow
         monthly_rank: null,
         result_group: result?.result_group ?? null,
         result_rank: result?.result_rank ?? null,
-        yearly_avg_net: summary?.avg_net_score ?? null,
-        yearly_rank: summary?.rank ?? null,
+        yearly_avg_net: summary && Number.isFinite(summary.avg_net_score) ? summary.avg_net_score : null,
+        yearly_avg_score: summary?.avg_score ?? null,
+        yearly_rank: yearRanks.get(member.id) ?? null,
       });
     }
 
-    // 해당 월 Net 스코어 기준 순위 부여 (미참석·미기록은 순위 없음)
-    [...monthRows]
+    // 해당 월 Net 스코어 기준 순위 (미참석·미기록은 순위 없음). 같은 Net 은 공동 순위(1, 1, 3) —
+    // 연간 순위와 같은 동점 규칙이다.
+    const byNet = monthRows
       .filter((r) => r.net_score !== null)
-      .sort((a, b) => (a.net_score ?? 0) - (b.net_score ?? 0))
-      .forEach((r, idx) => {
-        r.monthly_rank = idx + 1;
-      });
+      .sort((a, b) => (a.net_score ?? 0) - (b.net_score ?? 0));
+    byNet.forEach((r, idx) => {
+      const prev = byNet[idx - 1];
+      r.monthly_rank = prev && prev.net_score === r.net_score ? prev.monthly_rank : idx + 1;
+    });
 
     monthRows.sort((a, b) => {
       if (a.monthly_rank !== null && b.monthly_rank !== null) return a.monthly_rank - b.monthly_rank;

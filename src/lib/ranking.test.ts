@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { YearlySummary } from '@/lib';
-import { assignRanks, compareByRankingRule, countPlayedMeetings, minRoundsFor } from './ranking';
+import { assignRanks, compareByRankingRule, countPlayedMeetings, minRoundsFor, ranksFromRounds } from './ranking';
 
 const row = (id: string, avg_score: number | null, avg_net_score: number, attended_count = 8): YearlySummary => ({
   member_id: id,
@@ -64,5 +64,29 @@ describe('assignRanks', () => {
   it('값 없는 회원은 항상 뒤로', () => {
     const cmp = compareByRankingRule('avg_score');
     expect(cmp(row('a', null, NaN), row('b', 30, 5))).toBeGreaterThan(0);
+  });
+});
+
+describe('ranksFromRounds (월간 표·CSV 연간 순위, 2027-01-02 규칙 통일)', () => {
+  const r = (member_id: string, score: number | null, app_hc: number | null = 10, attended = true) => ({ member_id, attended, score, app_hc });
+  it('평균 스코어 낮은 순, 동점은 공동 순위', () => {
+    const { ranks, tied } = ranksFromRounds([r('a', 20), r('a', 22), r('b', 21), r('b', 21), r('c', 25), r('c', 25)], 2);
+    expect(ranks.get('a')).toBe(1);
+    expect(ranks.get('b')).toBe(1);
+    expect(ranks.get('c')).toBe(3);
+    expect(tied.has('a') && tied.has('b')).toBe(true);
+  });
+  it('치른 경기 50% 미만 참석자는 순위 없음', () => {
+    const { ranks } = ranksFromRounds([r('a', 20), r('a', 22), r('a', 21), r('b', 10)], 3);
+    expect(ranks.get('a')).toBe(1);
+    expect(ranks.has('b')).toBe(false);
+  });
+  it('불참·스코어 없음·적용 핸디 없는 라운드는 참석 횟수에서 뺀다', () => {
+    const { ordered } = ranksFromRounds([r('a', 20), r('a', null), r('a', 30, 10, false), r('a', 24, null)], 1);
+    expect(ordered[0].attended_count).toBe(1);
+    expect(ordered[0].avg_score).toBe(22);
+  });
+  it('치른 경기 0회면 순위를 매기지 않는다', () => {
+    expect(ranksFromRounds([r('a', 20)], 0).ranks.size).toBe(0);
   });
 });

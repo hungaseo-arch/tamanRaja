@@ -459,3 +459,29 @@ describe('re8 월간 P2·P3', () => {
     expect(page).toContain('모임 메모에 사유 직접 기록 필요: ${payload.unlockReason}');
   });
 });
+
+describe('Winner·Medalist 월 1명 (2027-01-02 결정)', () => {
+  it('직접 지정하면 다른 회원의 같은 시상을 비우고 옮긴다', () => {
+    expect(table).toContain("const SINGLE_RANKS: readonly string[] = ['Winner', 'Medalist'];");
+    expect(table).toMatch(/if \(SINGLE_RANKS\.includes\(value\)\)[\s\S]*?delete localRanks\[id\];[\s\S]*?manualRanks\[id\] = true;/);
+    expect(table).toContain('이동 : ${moved.join');
+  });
+  it('중복이 남아 있으면 저장을 막고 저장 줄에 사유를 보인다', () => {
+    expect(table).toMatch(/if \(duplicateRankText\.value\) \{\s*announce\(/);
+    expect(table).toContain('시상 중복 · 월 1명');
+    expect(table).toContain('Winner·Medalist: 월 1명 · 공동 수상 없음');
+  });
+});
+
+describe('연간 순위 규칙 통일 (2027-01-02 결정)', () => {
+  const data = readFileSync('src/data/index.ts', 'utf8');
+  it('월간 표 연간 순위는 ranksFromRounds(그달까지 누적)를 쓴다', () => {
+    expect(data).toContain('ranksFromRounds(rounds, countPlayedMeetings(year, upTo, MEETING_RESULTS))');
+    expect(data).not.toContain('row.yearly_rank = index + 1');
+    expect(table).toContain('그달까지 평균 스코어 순');
+  });
+  it('CSV 연간 순위는 랭킹 화면과 같은 assignRanks, 서버 일련번호를 쓰지 않는다', () => {
+    expect(data).toContain('assignRanks(yearSummary, minRoundsFor(played), DEFAULT_RANK_BASIS)');
+    expect(data).not.toContain('yearly_rank: summary?.rank');
+  });
+});

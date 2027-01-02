@@ -32,7 +32,7 @@ function safeName(name: string): string {
 const YEARLY_HEADERS = [
   '연월', '경기일', '골프장', '회원', '참석',
   '기준핸디', '당월핸디', '차월핸디', '스코어', 'NET',
-  '월간순위', '결과그룹', '결과', '연간NET평균', '연간순위',
+  '월간순위', '결과그룹', '결과', '연간NET평균', '연간평균스코어', '연간순위',
 ];
 
 const RANKING_HEADERS = [
@@ -96,6 +96,8 @@ export function useRecordExport() {
       r.result_rank,
       // 소수점 둘째 자리까지 — 랭킹 화면 표기와 동일
       r.yearly_avg_net === null ? null : Number(r.yearly_avg_net.toFixed(2)),
+      // 랭킹 화면 평균 스코어 표기와 같은 소수점 한 자리
+      r.yearly_avg_score === null ? null : Number(r.yearly_avg_score.toFixed(1)),
       r.yearly_rank,
     ]);
 

@@ -101,3 +101,52 @@ export function assignRanks(rows: readonly YearlySummary[], minRounds: number, b
   });
   return { ordered, ranks, tied };
 }
+
+/** 순위 집계에 넣는 한 라운드. 서버 yearly_ranking 의 rounds 와 같은 뜻이다. */
+export interface MemberRound {
+  member_id: string;
+  attended: boolean;
+  score: number | null;
+  /** 그 달 적용 핸디. 없으면 Net·참석 횟수에서 빠진다 */
+  app_hc: number | null;
+}
+
+/**
+ * 라운드 목록으로 연간 순위를 낸다. 월간 표(그달까지 누적)와 월간 CSV 가 연간 랭킹 화면과
+ * 같은 규칙을 쓰게 하려고 둔다(2027-01-02 결정).
+ * - 집계 : 참석·스코어 0 초과 라운드의 평균 스코어, 그중 적용 핸디가 있는 라운드의 평균 Net·참석 횟수
+ * - 순위 : 치른 경기의 50% 이상 참석자만, 평균 스코어 낮은 순, 동점은 공동 순위
+ * 치른 경기가 0회면 순위를 매기지 않는다(빈 Map).
+ */
+export function ranksFromRounds(rounds: readonly MemberRound[], playedCount: number): RankResult {
+  const empty: RankResult = { ordered: [], ranks: new Map(), tied: new Set() };
+  if (playedCount <= 0) return empty;
+  const acc = new Map<string, { sum: number; n: number; netSum: number; netN: number }>();
+  for (const r of rounds) {
+    if (!r.attended || r.score === null || r.score <= 0) continue;
+    const a = acc.get(r.member_id) ?? { sum: 0, n: 0, netSum: 0, netN: 0 };
+    a.sum += r.score;
+    a.n += 1;
+    if (r.app_hc !== null) {
+      a.netSum += r.score - r.app_hc;
+      a.netN += 1;
+    }
+    acc.set(r.member_id, a);
+  }
+  const rows: YearlySummary[] = [];
+  for (const [id, a] of acc) {
+    if (a.netN === 0) continue;
+    rows.push({
+      member_id: id,
+      member_name: id,
+      avg_score: a.sum / a.n,
+      avg_net_score: a.netSum / a.netN,
+      attended_count: a.netN,
+      winner_count: 0,
+      medalist_count: 0,
+      host_count: 0,
+      rank: 0,
+    });
+  }
+  return assignRanks(rows, minRoundsFor(playedCount), DEFAULT_RANK_BASIS);
+}
