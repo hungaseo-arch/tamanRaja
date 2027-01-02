@@ -16,6 +16,7 @@ import DialogTitle from '@/components/ui/DialogTitle.vue';
 import DialogFooter from '@/components/ui/DialogFooter.vue';
 import Button from '@/components/ui/Button.vue';
 import Alert from '@/components/ui/Alert.vue';
+import { mapSaveErrorText } from '@/components/monthly/saveErrors';
 
 const availableMonths = computed(() => getAvailableMonths());
 const { currentMember, isAdmin } = useAuth();
@@ -316,6 +317,7 @@ async function appendEditNote(yearMonth: string, reason: string): Promise<void> 
 
 const saveError = ref<string | null>(null);
 const reloadFailed = ref(false);
+const RELOAD_FAILED_TEXT = '저장 완료 · 최신 기록 불러오기 실패로 표가 이전 값일 수 있음';
 const reloading = ref(false);
 
 async function retryReload(): Promise<void> {
@@ -340,27 +342,12 @@ function clearSaveError(): void {
 const saveState = ref<'idle' | 'saving' | 'error'>('idle');
 watch(selectedMonth, clearSaveError);
 
-// save_meeting_results 가 돌려주는 거절 사유(서버 문장)를 개조식 + 다음 행동으로 바꾼다.
-// 서버 문구가 바뀌어 맞는 규칙이 없으면 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
+// save_meeting_results 거절 사유는 monthly/saveErrors.ts 가 개조식 + 다음 행동으로 바꾼다.
+// 맞는 규칙이 없으면 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
 // 입력값이 남아 있다는 복구 경로는 표 하단 저장 줄이 따로 적는다.
-const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string }[] = [
-  { pattern: /경기일을 입력/, text: () => '경기일 없음 · 모임 날짜 입력 후 다시 저장' },
-  { pattern: /저장할 권한이 없습니다/, text: () => '저장 권한 없음(관리자·전월 Host 한정) · 다시 로그인 후 시도' },
-  { pattern: /스코어는 (-?\d+)~(-?\d+) 사이의 정수여야 합니다\s*[—-]\s*(.+)$/, text: (m) => `스코어 범위 오류(${m[1]}~${m[2]} 정수) · 확인할 회원 ${m[3].trim()}` },
-  { pattern: /당월 핸디가 없는 회원이 있어 저장할 수 없습니다\s*[—-]\s*([^.]+)/, text: (m) => `당월 핸디 없는 회원(${m[1].trim()}) · 직전 달 결과 저장 후 다시 저장` },
-  { pattern: /Host 는 한 명만/, text: () => 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장' },
-  { pattern: /Host 지정이 결과 표와 맞지 않습니다/, text: () => 'Host 지정이 최신 기록과 다름 · 새로고침 후 다시 입력' },
-  { pattern: /회원 행이 비었거나/, text: () => '회원 목록이 최신과 다름 · 새로고침 후 다시 입력' },
-  { pattern: /조는 1등조·2등조/, text: () => '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장' },
-  { pattern: /시상은 Winner·Medalist·Host/, text: () => '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장' },
-];
 function describeSaveError(err: unknown): string {
   const text = describeError(err, '저장 실패');
-  for (const rule of SAVE_ERROR_RULES) {
-    const m = text.match(rule.pattern);
-    if (m) return rule.text(m);
-  }
-  return text;
+  return mapSaveErrorText(text) ?? text;
 }
 
 async function handleSaveMonth(payload: SavePayload): Promise<void> {
@@ -415,9 +402,12 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
     // 서버 규칙(참석 또는 스코어 있음 = 참석)대로 센다. 전체 회원 행 수를 적으면 참석자 수로 읽힌다.
     const attendedCount = rows.filter((r) => r.attended || r.score.trim() !== '').length;
     const scoredCount = rows.filter((r) => r.score.trim() !== '').length;
+    // 재조회가 실패했으면 토스트에도 적는다. 배너를 못 보고 지나쳐도 표가 옛 값일 수 있음을 알 수 있다.
     toast({
       title: '저장 완료',
-      description: `${formatYearMonth(selectedMonth.value)} 참석 ${attendedCount}명 · 스코어 ${scoredCount}명`,
+      description: `${formatYearMonth(selectedMonth.value)} 참석 ${attendedCount}명 · 스코어 ${scoredCount}명${
+        reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 새로고침' : ''
+      }`,
     });
   } catch (err) {
     // 인라인 문구는 남겨 둔다 — 토스트는 몇 초 뒤 사라지는데, 저장에 실패했다는
@@ -432,12 +422,18 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
 <template>
   <div class="w-full bg-background">
     <div class="container mx-auto px-4 py-2 max-w-5xl">
-      <!-- 저장은 끝났고 재조회만 실패한 상태라 오류가 아니라 주의다. 오류색이면 저장 실패로 읽힌다. -->
+      <!-- 저장은 끝났고 재조회만 실패한 상태라 오류가 아니라 주의다. 오류색이면 저장 실패로 읽힌다.
+           낭독기 알림은 항상 있는 빈 live 영역에 문구만 넣어 보낸다. role=status 를 가진 노드를 내용과
+           함께 새로 넣으면 일부 낭독기(iOS VoiceOver 등)가 읽지 않는다. 보이는 배너는 role 없이 두고
+           같은 문구를 낭독기에서 숨겨 두 번 읽히지 않게 한다. -->
+      <p role="status" class="sr-only">{{ reloadFailed ? RELOAD_FAILED_TEXT : '' }}</p>
       <Alert
         v-if="reloadFailed"
-        class="mb-3 flex flex-wrap items-center gap-2 rounded-md border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
+        role="none"
+        variant="warning"
+        class="mb-3 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm"
       >
-        <span class="min-w-0 flex-1">저장 완료 · 최신 기록 불러오기 실패로 표가 이전 값일 수 있음</span>
+        <span class="min-w-0 flex-1" aria-hidden="true">{{ RELOAD_FAILED_TEXT }}</span>
         <Button type="button" size="xs" variant="outline" :disabled="reloading" @click="retryReload">
           {{ reloading ? '불러오는 중…' : '다시 불러오기' }}
         </Button>

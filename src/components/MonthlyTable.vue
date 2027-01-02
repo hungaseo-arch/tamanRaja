@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
 import { CalendarCheck, Check, CircleHelp, Download, LockOpen, PenLine } from 'lucide-vue-next';
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
@@ -12,6 +13,7 @@ import { useRecordExport } from '@/composables/useRecordExport';
 import { useCompactTable } from '@/composables/useCompactTable';
 import Select from '@/components/ui/Select.vue';
 import Input from '@/components/ui/Input.vue';
+import Textarea from '@/components/ui/Textarea.vue';
 import GroupBadge from '@/components/monthly/GroupBadge.vue';
 import type { SelectOption } from '@/components/ui/Select.vue';
 import Card from '@/components/ui/Card.vue';
@@ -117,6 +119,9 @@ interface ClearedEntry {
   manualRank: boolean;
 }
 const clearedOnAbsent = reactive<Record<string, ClearedEntry>>({});
+// 참석으로 되돌렸는데 그사이 다른 회원이 같은 시상을 직접 받아 시상을 되살리지 못한 회원.
+// 조용히 넘기지 않고 참석 칸 아래에 보관 안내와 같은 방식으로 적는다.
+const rankNotRestored = reactive<Record<string, true>>({});
 
 // 관리자가 조·시상 칸을 직접 고친 회원. 점수를 더 입력해도 자동 계산이 이 칸을 덮지 않는다.
 const manualGroups = reactive<Record<string, boolean>>({});
@@ -145,6 +150,7 @@ function clearLocal(): void {
   Object.keys(localAttendance).forEach((k) => delete localAttendance[k]);
   [manualGroups, manualRanks].forEach((map) => Object.keys(map).forEach((k) => delete map[k]));
   Object.keys(clearedOnAbsent).forEach((k) => delete clearedOnAbsent[k]);
+  Object.keys(rankNotRestored).forEach((k) => delete rankNotRestored[k]);
   storedManualCount.value = 0;
 }
 
@@ -249,13 +255,28 @@ function setScore(memberId: string, value: string): void {
 function clearedSummary(memberId: string): string | null {
   const c = clearedOnAbsent[memberId];
   if (!c) return null;
-  // 좁은 칸 아래에 붙는 글자라 짧게 쓴다. 조·시상은 스코어를 되살리면 함께 돌아온다.
-  // 보관은 편집 중에만 유효하다. 불참인 채 저장하면 서버도 그 값을 버리므로 끝에 적는다.
-  return `${c.score !== undefined ? `스코어 ${c.score}` : '조·시상'} 보관 · 참석 시 복원 · 저장 시 삭제`;
+  // 좁은 칸(112px) 아래에 붙는 글자라 1~2줄로 짧게 쓴다. 조·시상은 스코어를 되살리면 함께 돌아온다.
+  // 보관은 편집 중에만 유효하다. 불참인 채 저장하면 서버도 그 값을 버린다는 사실은
+  // 하단 저장 줄(heldScoreCount)에 한 줄로 모아 적는다.
+  return `${c.score !== undefined ? `스코어 ${c.score}` : '조·시상'} 보관 · 참석 시 복원`;
 }
+
+// 참석 칸 아래 주의 글자 한 줄. 보관(불참 중)과 시상 미복원(참석으로 되돌린 직후)은 동시에 생기지 않는다.
+function attendanceNote(memberId: string): string | null {
+  if (rankNotRestored[memberId]) return '시상 미복원 · 다른 회원 지정됨';
+  return clearedSummary(memberId);
+}
+
+// 불참 전환으로 스코어를 보관 중인 회원 수. 이대로 저장하면 그 스코어는 지워진다.
+const heldScoreCount = computed(
+  () => Object.entries(clearedOnAbsent).filter(([id, c]) => c.score !== undefined && localAttendance[id] !== true).length,
+);
+
 
 function setPresent(memberId: string, present: boolean): void {
   localAttendance[memberId] = present;
+  // 시상 미복원 안내는 바로 직전 복원에 대한 것이라 다시 누르면 지운다.
+  delete rankNotRestored[memberId];
   if (present) {
     restoreCleared(memberId);
     return;
@@ -295,6 +316,8 @@ function restoreCleared(memberId: string): void {
   if (c.manualRank && c.rank && !rankTaken) {
     localRanks[memberId] = c.rank;
     manualRanks[memberId] = true;
+  } else if (c.manualRank && rankTaken) {
+    rankNotRestored[memberId] = true;
   }
   computeAutoFields();
 }
@@ -404,6 +427,8 @@ function setManualGroup(memberId: string, value: string): void {
 function setManualRank(memberId: string, value: string): void {
   localRanks[memberId] = value;
   manualRanks[memberId] = true;
+  // 관리자가 시상을 직접 다시 골랐으면 미복원 안내는 끝난 일이다.
+  delete rankNotRestored[memberId];
 }
 
 const manualCount = computed(() => Object.keys(manualGroups).length + Object.keys(manualRanks).length);
@@ -489,12 +514,13 @@ function handleSave(): void {
   }
   validationError.value = null;
   const lines = saveSummaryLines();
+  const hasDelete = lines.some((l) => typeof l !== 'string');
   askConfirm({
     title: '저장 확인',
     lines,
-    // 기록이 지워지는 저장이면 확인 버튼도 위험 표시로 바꾼다.
-    destructive: lines.some((l) => typeof l !== 'string'),
-    okLabel: '저장',
+    // 기록이 지워지는 저장이면 확인 버튼도 위험 표시로 바꾼다. 색만으로 가르지 않도록 문구도 바꾼다.
+    destructive: hasDelete,
+    okLabel: hasDelete ? '삭제 포함 저장' : '저장',
     cancelLabel: '돌아가기',
     onOk: doSave,
   });
@@ -651,6 +677,24 @@ function acceptConfirm(): void {
 const compact = useCompactTable('md');
 // 좁은 화면의 편집 모드에서는 표가 가로 스크롤을 맡는다. (3-3)
 const tableScrolls = computed(() => isEditing.value && compact.value);
+
+// 좁은 화면 편집 모드의 표 상자 높이. 표 상자는 main(스크롤 영역) 안에서 하단 고정 저장 줄과
+// 겹치지 않아야 마지막 회원 줄이 가리지 않는다. main 높이 = 화면 − 상단 헤더(h-14, sm 이상 h-16)
+// − 하단 탭 바(h-14 + 안전 영역) − 두 테두리(Layout.vue). 큰 쪽(4rem + 3.5rem)에 테두리·여유 0.25rem을
+// 더해 7.75rem 을 빼고, 저장 줄은 실패 사유·주의 문구로 줄 수가 바뀌므로 실제 높이를 재서 뺀다.
+// 재기 전(첫 그림)에는 한 줄짜리 저장 줄 높이(약 4rem)로 둔다.
+const saveBarEl = ref<HTMLElement | null>(null);
+const saveBarHeight = ref(0);
+useResizeObserver(saveBarEl, (entries) => {
+  const entry = entries[0];
+  if (!entry) return;
+  saveBarHeight.value = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height);
+});
+const tableMaxHeightStyle = computed(() => ({
+  '--monthly-table-max-h': `calc(100dvh - 7.75rem - env(safe-area-inset-bottom, 0px) - ${
+    saveBarHeight.value > 0 ? `${saveBarHeight.value}px` : '4rem'
+  })`,
+}));
 // 아직 치르지 않은 달의 읽기 화면은 차월 핸디·스코어·Net·결과가 전부 '-' 라 열을 뺀다.
 const showResultCols = computed(() => !props.isFutureMonth || isEditing.value);
 
@@ -663,8 +707,10 @@ const detailOpen = ref(false);
 // 본인 줄의 이름·참석 칸. 이름 칸은 상세가 아니라 참석 창이 열리므로, 상세(점선·회색)와
 // 달리 실선·초록·달력 아이콘으로 구분한다.
 // 모바일은 줄 높이를 늘리지 않고 칸 여백(py-2)을 버튼이 먹어 44px 를 채운다.
+// 분기점은 상세 버튼(RowDetailButton compact-below="md")·useCompactTable('md')와 같은 md.
+// 가로 휴대폰(640~767px)에서도 두 버튼이 44px·같은 음수 여백이라 줄 높이가 갈리지 않는다.
 const ATTENDANCE_BUTTON_CLASS =
-  '-mx-1 -my-2 sm:my-0 inline-flex min-h-11 sm:min-h-8 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  '-mx-1 -my-2 md:my-0 inline-flex min-h-11 md:min-h-8 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function openDetail(row: MonthlyRow): void {
   detailRow.value = row;
@@ -825,7 +871,6 @@ const RANK_OPTIONS: SelectOption[] = [
 // 표 안 편집 칸 공통 규격. 모바일은 터치 44px·16px(iOS 확대 방지), sm 이상은 줄 높이에 맞춘 28px.
 // Input 의 props 에 없는 속성은 루트 <input> 으로 그대로 내려간다(타입 검사는 객체 바인딩으로 우회).
 const SCORE_INPUT_ATTRS = { enterkeyhint: 'next', 'data-score-input': '' } as Record<string, string>;
-const CELL_SELECT_CLASS = 'h-11 sm:h-7 pl-1 pr-7 sm:pl-1 sm:pr-7 text-center text-base sm:text-sm cursor-pointer';
 
 const courseOptions = computed<SelectOption[]>(() => [
   ...GOLF_COURSES.map((c) => ({ value: c.name, label: c.name })),
@@ -889,7 +934,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
 </script>
 
 <template>
-  <div ref="rootEl" class="space-y-3">
+  <div ref="rootEl" class="space-y-3" :style="tableScrolls ? tableMaxHeightStyle : undefined">
     <!-- 표제 줄. 연간 랭킹·나의 기록과 같은 "제목 + 오른쪽 컨트롤" 한 줄이다.
          sticky 로 붙잡지 않는다 — 붙잡힌 바 위로 표의 고정 셀이 지나가 겹쳤다.
          화면 위에 남는 것은 표의 열 제목뿐이다. -->
@@ -1164,11 +1209,11 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                화면 밖으로 나간다. 회원 열은 sticky 라 그대로 남는다. (3-3)
                이때 표 상자가 세로 스크롤까지 맡지 않으면 열 제목(sticky top)이 표와 함께
                화면 밖으로 밀려 20여 줄을 입력하는 동안 어느 칸이 스코어인지 잃는다.
-               그래서 상자 높이를 화면(헤더·하단 탭·저장 줄을 뺀 높이)에 맞춰 묶고,
+               그래서 상자 높이를 화면(헤더·하단 탭·저장 줄을 뺀 높이, tableMaxHeightStyle)에 맞춰 묶고,
                열 제목을 그 상자 맨 위에 붙인다. 이 화면 이 모드에만 쓰는 예외다. -->
           <Table
             :scroll="tableScrolls"
-            :max-height-class="tableScrolls ? 'max-h-[calc(100dvh-13rem)]' : undefined"
+            :max-height-class="tableScrolls ? 'max-h-(--monthly-table-max-h)' : undefined"
             class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground max-[359px]:[&_td]:px-1 max-[359px]:[&_th]:px-1"
             :caption="`${heading} 회원별 핸디·스코어 기록`"
           >
@@ -1228,7 +1273,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     :class="ATTENDANCE_BUTTON_CLASS"
                     @click="emit('open-attendance')"
                   >{{ row.member_name }}<CalendarCheck class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /></button>
-                  <RowDetailButton v-else-if="!isEditing" :label="row.member_name" :enabled="compact" compact-below="md" :class="compact ? '-my-2 sm:my-0' : undefined" @click="openDetail(row)">{{ row.member_name }}</RowDetailButton>
+                  <RowDetailButton v-else-if="!isEditing" :label="row.member_name" :enabled="compact" compact-below="md" :class="compact ? '-my-2 md:my-0' : undefined" @click="openDetail(row)">{{ row.member_name }}</RowDetailButton>
                   <template v-else>{{ row.member_name }}</template>
                   <!-- 본인 줄 : 바탕색 말고도 글자로 알린다 (연간 랭킹과 같은 테두리 배지) -->
                   <span
@@ -1253,14 +1298,16 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <!-- 참석 여부. 읽기 모드는 아직 치르지 않은 달의 회원 응답, 편집 모드는 실제 참석 토글이다.
                      토글은 서버 규칙(참석 또는 스코어 있음 = 참석)과 같다: 스코어를 넣으면 켜지고,
                      끄면 그 회원의 스코어·조·시상이 비워진다. 지운 값은 보관해 두고 칸 아래에 보이는 글자로
-                     "보관 · 참석 시 복원 · 저장 시 삭제"를 적는다(hover title 은 터치에서 안 보인다). 다시 켜면 되살린다.
-                     응답과 다르면 칸 아래에 응답을 적는다. -->
+                     "보관 · 참석 시 복원"을 적는다(hover title 은 터치에서 안 보인다). 다시 켜면 되살린다.
+                     저장 시 삭제는 하단 저장 줄에 모아 적는다. 되살리다 시상이 다른 회원에게 가 있으면
+                     같은 자리에 "시상 미복원 · 다른 회원 지정됨"을 적는다. 응답과 다르면 칸 아래에 응답을 적는다. -->
                 <TableCell v-if="isEditing" class="py-1 text-center">
+                  <!-- 접근 이름은 "홍길동 참석 여부 불참"처럼 보이는 글자(참석/불참)를 그대로 포함한다(WCAG 2.5.3).
+                       상태는 글자가 말하므로 aria-pressed 는 두지 않는다 — "참석" 이름에 눌림 꺼짐이 붙으면
+                       보이는 "불참"과 어긋난다. -->
                   <button
                     type="button"
-                    :aria-pressed="localAttendance[row.member_id] === true"
-                    :aria-label="`${row.member_name} 참석`"
-                    :aria-describedby="clearedSummary(row.member_id) ? `monthly-cleared-${row.member_id}` : undefined"
+                    :aria-describedby="attendanceNote(row.member_id) ? `monthly-cleared-${row.member_id}` : undefined"
                     :class="cn('inline-flex h-11 sm:h-7 min-w-16 items-center justify-center gap-1 rounded-md border px-2 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                       localAttendance[row.member_id] === true
                         ? 'border-primary bg-primary/10 text-primary-strong'
@@ -1268,13 +1315,13 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     @click="setPresent(row.member_id, localAttendance[row.member_id] !== true)"
                   >
                     <Check v-if="localAttendance[row.member_id] === true" class="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {{ localAttendance[row.member_id] === true ? '참석' : '불참' }}
+                    <span class="sr-only">{{ row.member_name }} 참석 여부 </span>{{ localAttendance[row.member_id] === true ? '참석' : '불참' }}
                   </button>
                   <span
-                    v-if="clearedSummary(row.member_id)"
+                    v-if="attendanceNote(row.member_id)"
                     :id="`monthly-cleared-${row.member_id}`"
                     class="mx-auto mt-0.5 block max-w-28 text-[13px] leading-tight text-warning"
-                  >{{ clearedSummary(row.member_id) }}</span>
+                  >{{ attendanceNote(row.member_id) }}</span>
                   <span v-if="responseNote(row)" class="block text-[13px] leading-tight text-muted-foreground mt-0.5">{{ responseNote(row) }}</span>
                 </TableCell>
                 <TableCell v-else-if="isFutureMonth" class="text-center">
@@ -1297,7 +1344,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <template v-if="showResultCols">
                 <TableCell class="text-center font-mono hidden sm:table-cell">
                   <template v-if="isEditing && localNextHc[row.member_id] != null">{{ localNextHc[row.member_id] }}</template>
-                  <template v-else-if="!isEditing && row.attended && row.score !== null">{{ row.next_hc }}</template>
+                  <template v-else-if="!isEditing && isPresent(row) && row.score !== null">{{ row.next_hc }}</template>
                   <span v-else class="text-muted-foreground">-</span>
                 </TableCell>
 
@@ -1320,7 +1367,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                         :ariaLabel="`${row.member_name} 스코어`"
                         :ariaInvalid="isScoreInvalid(row.member_id) || undefined"
                         :ariaDescribedby="isScoreInvalid(row.member_id) ? 'monthly-score-hint' : undefined"
-                        :class="cn('w-16 px-1 py-0 text-center font-mono sm:h-7',
+                        size="cell"
+                        :class="cn('w-16 text-center font-mono',
                           isScoreInvalid(row.member_id) && 'text-destructive focus-visible:ring-destructive')"
                         @update:model-value="(v: string) => setScore(row.member_id, v)"
                         @keydown="onScoreKeydown"
@@ -1333,7 +1381,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                       >±</button>
                     </span>
                   </template>
-                  <template v-else-if="row.attended && row.score !== null">{{ row.score }}</template>
+                  <template v-else-if="isPresent(row) && row.score !== null">{{ row.score }}</template>
                   <span v-else class="text-muted-foreground">-</span>
                 </TableCell>
 
@@ -1350,7 +1398,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     </span>
                     <span v-else class="text-muted-foreground">-</span>
                   </template>
-                  <template v-else-if="row.attended && row.net_score !== null">
+                  <template v-else-if="isPresent(row) && row.net_score !== null">
                     <span
                       :class="row.net_score >= 0
                         ? 'text-net-plus font-semibold'
@@ -1373,7 +1421,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                       placeholder=""
                       :aria-label="`${row.member_name} 결과 조${manualGroups[row.member_id] ? ' (직접 지정)' : ''}`"
                       class="w-20"
-                      :select-class="cn(CELL_SELECT_CLASS, manualGroups[row.member_id] ? 'border-dashed border-foreground' : 'border-input')"
+                      size="cell"
+                      :select-class="cn(manualGroups[row.member_id] ? 'border-dashed border-foreground' : 'border-input')"
                       @update:model-value="(v: string) => setManualGroup(row.member_id, v)"
                     />
                     <span v-if="manualGroups[row.member_id]" class="block text-[13px] font-medium leading-tight text-foreground mt-0.5" aria-hidden="true">직접 지정</span>
@@ -1391,7 +1440,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                       placeholder=""
                       :aria-label="`${row.member_name} 시상${manualRanks[row.member_id] ? ' (직접 지정)' : ''}`"
                       class="w-24"
-                      :select-class="cn(CELL_SELECT_CLASS, manualRanks[row.member_id] ? 'border-dashed border-foreground' : 'border-input')"
+                      size="cell"
+                      :select-class="cn(manualRanks[row.member_id] ? 'border-dashed border-foreground' : 'border-input')"
                       @update:model-value="(v: string) => setManualRank(row.member_id, v)"
                     />
                     <span v-if="manualRanks[row.member_id]" class="block text-[13px] font-medium leading-tight text-foreground mt-0.5" aria-hidden="true">직접 지정</span>
@@ -1422,6 +1472,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
          상태 문구는 항상 있는 polite 영역이고, 저장 실패만 alert 노드를 새로 넣어 바로 읽힌다. -->
     <div
       v-if="canManage && isEditing"
+      ref="saveBarEl"
       class="sticky bottom-0 z-20 -mx-1 flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2"
     >
       <div class="min-w-0 flex-1 text-sm">
@@ -1447,17 +1498,21 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <p v-if="attendedNoScoreNames.length && props.saveState !== 'error'" class="m-0 text-warning">
           참석·스코어 없음 {{ attendedNoScoreNames.length }}명({{ namesBrief(attendedNoScoreNames) }}) · 불참이면 참석 해제
         </p>
+        <!-- 참석 칸 아래 '보관'은 편집 중에만 유효하다. 이대로 저장하면 지워진다는 사실은 여기 한 줄로 모은다. -->
+        <p v-if="heldScoreCount && props.saveState !== 'error'" class="m-0 text-warning">
+          불참 전환 {{ heldScoreCount }}명 · 저장 시 스코어 삭제
+        </p>
       </div>
       <Button
-        size="xs"
+        size="bar"
         variant="outline"
-        class="shrink-0 min-h-11 sm:min-h-0"
+        class="shrink-0"
         :disabled="props.saveState === 'saving'"
         @click="requestCancel"
       >취소</Button>
       <Button
-        size="xs"
-        class="shrink-0 min-h-11 sm:min-h-0"
+        size="bar"
+        class="shrink-0"
         :disabled="props.saveState === 'saving' || missingHcNames.length > 0"
         :aria-describedby="missingHcNames.length > 0 ? 'monthly-missing-hc' : undefined"
         @click="handleSave"
@@ -1608,12 +1663,11 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         </p>
         <div class="space-y-1">
           <label for="unlock-reason" class="text-sm font-medium">수정 사유</label>
-          <textarea
+          <Textarea
             id="unlock-reason"
             v-model="unlockInput"
             rows="3"
             maxlength="200"
-            class="w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
             placeholder="예: 홍길동 스코어 오기 정정"
             :aria-invalid="!!unlockError"
             :aria-describedby="unlockError ? 'unlock-error' : undefined"

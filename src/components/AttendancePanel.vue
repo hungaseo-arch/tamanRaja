@@ -133,7 +133,7 @@ function handleSubmit(e: Event): void {
         role="radio"
         :aria-checked="attended === opt.value"
         :tabindex="attended === opt.value || (!hasChoice && i === 0) ? 0 : -1"
-        class="relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border p-3 text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+        class="relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border p-3 text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         :class="[
           attended === opt.value
             ? opt.value === true

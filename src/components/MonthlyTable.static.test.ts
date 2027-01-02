@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { mapSaveErrorText } from './monthly/saveErrors';
 
 // 화면 가드(취소·월 전환·저장 확인)와 모바일 터치·글자 규칙을 소스에서 직접 확인하는 정적 테스트.
 const table = readFileSync('src/components/MonthlyTable.vue', 'utf8');
 const page = readFileSync('src/pages/Monthly.vue', 'utf8');
 const detailButton = readFileSync('src/components/ui/RowDetailButton.vue', 'utf8');
 const groupBadge = readFileSync('src/components/monthly/GroupBadge.vue', 'utf8');
+const panel = readFileSync('src/components/AttendancePanel.vue', 'utf8');
 
 describe('월간 기록 표 가드', () => {
   it('취소 버튼은 편집 모드면 항상 보이고 변경분이 있으면 폐기 확인을 거친다', () => {
@@ -73,9 +75,11 @@ describe('월간 기록 표 모바일 규칙', () => {
   });
 
   it('이름·참석 버튼은 모바일 44px 이다', () => {
-    // sm 이상(터치 태블릿 포함)은 RowDetailButton 과 같은 32px
-    expect(table).toMatch(/ATTENDANCE_BUTTON_CLASS =\s*'[^']*min-h-11 sm:min-h-8/);
-    expect(detailButton).toContain('sm:min-h-8');
+    // md 이상은 RowDetailButton(compact-below="md")과 같은 32px. 가로 휴대폰(640~767px)은 둘 다 44px
+    expect(table).toMatch(/ATTENDANCE_BUTTON_CLASS =\s*'[^']*-my-2 md:my-0[^']*min-h-11 md:min-h-8/);
+    expect(table).toMatch(/compact-below="md" :class="compact \? '-my-2 md:my-0'/);
+    expect(table).not.toMatch(/-my-2 sm:my-0/);
+    expect(detailButton).toContain('md:min-h-8');
     expect(detailButton).toContain('min-h-11');
   });
 
@@ -162,7 +166,10 @@ describe('월간 편집 흐름', () => {
     expect(table).toMatch(/function setPresent\([\s\S]*clearedOnAbsent\[memberId\] = \{/);
     expect(table).toMatch(/if \(present\) \{\s*restoreCleared\(memberId\)/);
     expect(table).toContain('보관 · 참석 시 복원');
-    expect(table).toMatch(/:aria-describedby="clearedSummary\(row\.member_id\) \? `monthly-cleared-/);
+    expect(table).toMatch(/:aria-describedby="attendanceNote\(row\.member_id\) \? `monthly-cleared-/);
+    // 칸 아래는 짧게. 저장 시 삭제는 하단 저장 줄 한 줄로 옮긴다
+    expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
+    expect(table).toContain('불참 전환 {{ heldScoreCount }}명 · 저장 시 스코어 삭제');
     // hover 전용 title 경고는 쓰지 않는다
     expect(table).not.toContain("'불참으로 바꾸면 스코어·조·시상 삭제'");
     // 달 전환·취소 때 보관값도 버린다
@@ -186,12 +193,70 @@ describe('월간 편집 흐름', () => {
 
   it('서버 저장 거절 사유를 개조식 + 다음 행동으로 바꾼다', () => {
     expect(page).toMatch(/function describeSaveError/);
-    expect(page).toContain('직전 달 결과 저장 후 다시 저장');
+    expect(page).toMatch(/mapSaveErrorText\(text\) \?\? text/);
     expect(page).toMatch(/saveError\.value = describeSaveError\(err\)/);
+  });
+
+  // 서버 문장(supabase/migrations/20261021000300_p8_save_meeting_results.sql) 그대로 넣어 규칙마다 고정한다.
+  // 서버 문구가 바뀌어 규칙이 빗나가면 여기서 먼저 깨진다(조용히 원문 노출로 후퇴하지 않게).
+  it.each([
+    ['연월 형식이 올바르지 않습니다.', '조회 중인 달 정보 오류 · 새로고침 후 다시 입력'],
+    ['경기일을 입력해 주세요.', '경기일 없음 · 모임 날짜 입력 후 다시 저장'],
+    ['이 달의 기록을 저장할 권한이 없습니다. (관리자 또는 전월 Host)', '저장 권한 없음(관리자·전월 Host 한정) · 다시 로그인 후 시도'],
+    ['저장할 회원 행이 없습니다.', '저장할 회원 없음 · 새로고침 후 다시 입력'],
+    ['스코어는 -10~99 사이의 정수여야 합니다 — 홍길동(150)', '스코어 범위 오류(-10~99 정수) · 확인할 회원 홍길동(150)'],
+    ['회원 행이 비었거나 중복되었거나 없는 회원입니다.', '회원 목록이 최신과 다름 · 새로고침 후 다시 입력'],
+    ['조는 1등조·2등조 중 하나여야 합니다.', '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장'],
+    ['시상은 Winner·Medalist·Host 중 하나여야 합니다.', '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장'],
+    ['Host 는 한 명만 지정할 수 있습니다.', 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장'],
+    ['Host 지정이 결과 표와 맞지 않습니다. 새로고침 후 다시 저장해 주세요.', 'Host 지정이 최신 기록과 다름 · 새로고침 후 다시 입력'],
+    ['당월 핸디가 없는 회원이 있어 저장할 수 없습니다 — 홍길동, 김철수. 직전 달 결과가 저장되면 당월 핸디가 생깁니다.', '당월 핸디 없는 회원(홍길동, 김철수) · 직전 달 결과 저장 후 다시 저장'],
+  ])('서버 거절 사유 %s 를 사용자 문구로 바꾼다', (server, expected) => {
+    expect(mapSaveErrorText(server)).toBe(expected);
+  });
+
+  it('규칙에 없는 서버 문구는 null 이라 원문을 그대로 쓴다', () => {
+    expect(mapSaveErrorText('알 수 없는 오류')).toBeNull();
   });
 
   it('월 선택의 비활성 사유와 저장 토스트 문구', () => {
     expect(page).toMatch(/disabledReason: .*'기록 없음'/);
     expect(page).toMatch(/참석 \$\{[^}]+\}명 · 스코어 \$\{[^}]+\}명/);
+  });
+});
+
+describe('월간 기록 re4 P3 정리', () => {
+  it('참석 선택 칸 포커스 링은 offset 2px', () => {
+    expect(panel).toContain('focus-visible:ring-offset-2');
+    expect(panel).not.toContain('ring-offset-1');
+  });
+
+  it('스코어가 지워지는 저장은 확인 버튼 문구도 바꾼다(색만으로 구분하지 않음)', () => {
+    expect(table).toMatch(/destructive: hasDelete,\s*okLabel: hasDelete \? '삭제 포함 저장' : '저장'/);
+  });
+
+  it('참석으로 되돌렸는데 시상을 못 되살리면 참석 칸 아래에 적는다', () => {
+    expect(table).toMatch(/else if \(c\.manualRank && rankTaken\) \{\s*rankNotRestored\[memberId\] = true/);
+    expect(table).toContain("'시상 미복원 · 다른 회원 지정됨'");
+    expect(table).toMatch(/function clearLocal\(\)[\s\S]*?delete rankNotRestored\[k\]/);
+  });
+
+  it('읽기 셀의 참석 판정은 isPresent 하나로 쓴다', () => {
+    expect(table).not.toMatch(/v-else-if="(!isEditing && )?row\.attended && row\.(score|net_score) !== null"/);
+    expect(table).toMatch(/v-else-if="isPresent\(row\) && row\.score !== null">\{\{ row\.score \}\}/);
+    expect(table).toMatch(/v-else-if="isPresent\(row\) && row\.net_score !== null"/);
+  });
+
+  it('재조회 실패 알림은 항상 있는 live 영역에 문구만 넣고, 저장 토스트에도 덧붙인다', () => {
+    expect(page).toMatch(/<p role="status" class="sr-only">\{\{ reloadFailed \? RELOAD_FAILED_TEXT : '' \}\}<\/p>/);
+    expect(page).toMatch(/<Alert\s+v-if="reloadFailed"\s+role="none"/);
+    expect(page).toContain("reloadFailed.value ? ' · 표가 이전 값일 수 있음 · 새로고침' : ''");
+  });
+
+  it('모바일 편집 표 높이는 고정 상수가 아니라 저장 줄 실측 높이를 뺀다', () => {
+    expect(table).not.toContain('100dvh-13rem');
+    expect(table).toContain("'max-h-(--monthly-table-max-h)'");
+    expect(table).toMatch(/useResizeObserver\(saveBarEl/);
+    expect(table).toMatch(/ref="saveBarEl"/);
   });
 });
