@@ -488,7 +488,7 @@ describe('핸디 정책 re12 P2·P3', () => {
     expect(table).toContain('<span v-if="confirmEditOf(r)" class="policy-flag pp-flag-edited">확정 후 수정</span>');
     expect(table).toContain('<span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨');
     expect(table).toContain("confirmEditOf(selected) ? '27년 기준 (확정 후 수정)' : '27년 기준 (확정)'");
-    expect(table).toContain('· 1월 월간 핸디 자동 변경 안 됨</template>');
+    expect(table).toContain('<template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template></template>');
     expect(table).toContain('edited: confirmEditOf(r),');
     expect(table).toMatch(/\.pp-flag-edited \{\s+border-color: var\(--humanity\);\s+color: var\(--humanity\);/);
     expect(table).toMatch(/watch\(confirmEdits, \(v\) => emit\('confirm-edits', v\), \{ immediate: true \}\);/);
@@ -526,8 +526,8 @@ describe('핸디 정책 re13 P2·P3', () => {
     const narrow = table.slice(table.indexOf('@media (max-width: 639px)'), table.indexOf('@media (min-width: 640px) and (pointer: coarse)'));
     expect(narrow).toMatch(/\.pp-results tbody th \.pp-flag-edited \{\s+max-width: 100%;\s+white-space: normal;\s+word-break: keep-all;/);
   });
-  it('쉬운 P3 : 제목 아래 확정 후 수정 두 줄, 좁은 화면 계수 캡션 부호색 바인딩 제거, 접기 제목 글자 크기 토큰', () => {
-    expect(policy).toContain('<span class="block text-muted-foreground">1월 월간 핸디 자동 변경 안 됨 · 1번 표에 「확정 후 수정」 표시</span>');
+  it('쉬운 P3 : 제목 아래 확정 후 수정 한 줄(21차 축약), 좁은 화면 계수 캡션 부호색 바인딩 제거, 접기 제목 글자 크기 토큰', () => {
+    expect(policy).not.toContain('1번 표에 「확정 후 수정」 표시');
     expect(policy).toContain('<small class="pw-only">계수 {{ e.coef }}</small>');
     expect(policyCss).toContain('font-size: var(--text-base, 1rem);');
   });
@@ -688,5 +688,36 @@ describe('20차 핸디 정리 (2027-01-02)', () => {
     expect(body).toContain('<strong>시상보정</strong> : 각각 {{ RAISE_SUMMARY.awards }} · 인상 방향으로 작용');
     expect(policy).toContain('중 연 3타 한도로 ${fmtSigned2(c.applied)}만 적용');
     expect(policy).toContain('(잔여분 ${c.carry.toFixed(2)} 는 2028년 산정에 이월)');
+  });
+});
+
+describe('21차 핸디 정리 (2027-01-02)', () => {
+  it('P2-1 : 1월 월간 핸디 안내는 표 범례 한 곳(회원 화면)과 저장 확인 창 주의 상자만, 머리말·상세 ⑨는 짧은 표시', () => {
+    const flat = (s: string) => s.replace(/\s+/g, ' ');
+    expect(flat(table).match(/1월 월간 핸디 자동 변경 안 됨/g)?.length).toBe(1);
+    expect(table).toContain('<span class="policy-flag pp-flag-edited">확정 후 수정</span>2026-12-05 확정 뒤 인간미 변경 · 1월 월간 핸디 자동 변경 안 됨');
+    expect(table).toContain('<strong>확정값 변경</strong> : 2026-12-05 연말모임 확정 27년 기준 수정 · 이미 적용된 1월 월간 핸디는 자동 변경 안 됨');
+    expect(policy).not.toMatch(/1월 월간 핸디 자동 변경/);
+    const head = policy.slice(policy.indexOf('<p v-if="confirmEdits.count > 0"'), policy.indexOf('</header>'));
+    expect(head).toMatch(/<strong>확정 후 수정<\/strong> : \{\{ confirmEdits\.count \}\}명<template v-if="confirmEdits\.latest"> \(최근 \{\{ confirmEdits\.latest \}\}\)<\/template>\s*<\/p>/);
+    const note = table.slice(table.indexOf('#note>확정 후 수정'));
+    expect(note.slice(0, note.indexOf('</HandicapDetailStep>'))).not.toContain('1월 월간 핸디');
+  });
+  it('P2-2 : 정적 회원 이름·수치 목록과 WHS 표 머리에 2026-12-05 확정 시점 기준 표기', () => {
+    const weights = policy.slice(policy.indexOf('id="sec-weights"'), policy.indexOf('id="sec-awards"'));
+    expect(weights.indexOf('<li><strong>기준 시점</strong> : 2026-12-05 확정 시점 기록</li>')).toBeLessThan(weights.indexOf('손동현·이성남·신승민'));
+    const attendSec = policy.slice(policy.indexOf('id="sec-attend"'));
+    expect(attendSec.indexOf('<li><strong>기준 시점</strong> : 2026-12-05 확정 시점 기록</li>')).toBeLessThan(attendSec.indexOf('예외 : 이성남 분모 3'));
+    const whs = policy.slice(policy.indexOf('id="sec-whs"'));
+    expect(whs).toContain('<p class="policy-lead">외부 표준(WHS) 산출 결과와 기준핸디 비교 자료 · 2026-12-05 확정 시점 기록</p>');
+    expect(whs.indexOf('2026-12-05 확정 시점 기록')).toBeLessThan(whs.indexOf('<table'));
+  });
+  it('P2-3 : 표 앞 리드는 한 줄로 축약, 내 줄 요약은 리드·표보다 먼저', () => {
+    expect(table).toContain('<strong>27년 기준</strong> = 27년 제안 + <span class="pp-hum-legend">인간미</span> · 성명 눌러 근거');
+    expect(table).not.toContain('성명 누르면 산식 ①~⑨ 단계별 근거');
+    const self = table.indexOf('<div v-if="selfSummary" class="pp-self-sum">');
+    expect(self).toBeGreaterThan(-1);
+    expect(self).toBeLessThan(table.indexOf('<p class="pp-legend-lead">'));
+    expect(self).toBeLessThan(table.indexOf('<table ref="tableEl"'));
   });
 });

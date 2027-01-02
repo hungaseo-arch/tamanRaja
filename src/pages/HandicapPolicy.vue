@@ -580,10 +580,10 @@ function goBack(): void {
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
         <p class="text-sm text-muted-foreground m-0">2026-12-05(토) 연말모임을 통해 확정된 핸디 · 2027년 1월 모임부터 적용</p>
-        <!-- 확정 뒤 인간미를 고친 회원이 있으면 제목의 "(확정)"만 보고 확정 시점 값으로 읽지 않게 밝힌다. 값은 결과 표가 알려 준다. -->
+        <!-- 확정 뒤 인간미를 고친 회원이 있으면 제목의 "(확정)"만 보고 확정 시점 값으로 읽지 않게 밝힌다. 값은 결과 표가 알려 준다.
+             21차 : 머리말은 인원·최근 날짜 한 줄만. 1월 월간 핸디 안내는 표 아래 범례 한 곳에만 둔다(반복하면 주의 신호가 흐려진다). -->
         <p v-if="confirmEdits.count > 0" class="text-sm m-0">
           <strong>확정 후 수정</strong> : {{ confirmEdits.count }}명<template v-if="confirmEdits.latest"> (최근 {{ confirmEdits.latest }})</template>
-          <span class="block text-muted-foreground">1월 월간 핸디 자동 변경 안 됨 · 1번 표에 「확정 후 수정」 표시</span>
         </p>
       </header>
 
@@ -647,7 +647,9 @@ function goBack(): void {
             </tbody>
           </table>
         </div>
+        <!-- 21차 : 회원 이름·수치는 정적 스냅샷이라 1번 표(DB 현재값)와 어긋나 보이지 않게 기준 시점을 먼저 밝힌다. -->
         <ul class="policy-list policy-list-note">
+          <li><strong>기준 시점</strong> : 2026-12-05 확정 시점 기록</li>
           <li><strong>가중 라운드 3.00 이상</strong> : A구간(최근 7개월) 비중 모두 60.0% 이상, 최근 기량 중심 결과</li>
           <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 위 60.0% 비중 기준 적용 대상 아님</li>
           <li><strong>예시</strong> : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분</li>
@@ -762,6 +764,7 @@ function goBack(): void {
           명부 미등재 모임은 분모에서 제외
         </p>
         <ul class="policy-list">
+          <li><strong>기준 시점</strong> : 2026-12-05 확정 시점 기록</li>
           <li>기본 : 분모 12 (13명)</li>
           <li>예외 : 이성남 분모 3 (2026-04 휴면)</li>
           <li>예외 : 박재현 분모 11 (2026-06-06 모임 명부 미등재)</li>
@@ -1006,7 +1009,7 @@ function goBack(): void {
       </PolicySection>
 
       <PolicySection id="sec-whs" no="8" title="참고: WHS Handicap Index 대조">
-        <p class="policy-lead">외부 표준(WHS) 산출 결과와 기준핸디 비교 자료</p>
+        <p class="policy-lead">외부 표준(WHS) 산출 결과와 기준핸디 비교 자료 · 2026-12-05 확정 시점 기록</p>
         <div v-scroll-region class="policy-table-wrap">
           <table class="policy-table pp-whs">
             <caption class="sr-only">WHS Handicap Index 와 기준핸디 대조</caption>

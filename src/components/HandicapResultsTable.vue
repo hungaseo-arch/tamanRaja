@@ -906,10 +906,11 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <Button v-if="selfRow" variant="outline" size="bar" class="sm:pointer-coarse:h-11" @click="goSelfRow">내 줄 보기</Button>
         </div>
       </div>
-      <!-- 표 앞에는 핵심 한 줄만 둔다. 증감·배지 뜻은 표 아래 "표 읽는 법"에 있다. 관리자 버튼은 같은 줄 오른쪽 끝. -->
+      <!-- 표 앞에는 핵심 한 줄만 둔다(21차 : 375px 한 줄에 들도록 축약, 산식 ①~⑨ 안내는 상세 창 머리가 맡는다).
+           증감·배지 뜻은 표 아래 "표 읽는 법"에 있다. 관리자 버튼은 같은 줄 오른쪽 끝. -->
       <div class="pp-head-row">
         <p class="pp-legend-lead">
-          <strong>27년 기준</strong> = 27년 제안 + <span class="pp-hum-legend">인간미</span> · 성명 누르면 산식 ①~⑨ 단계별 근거
+          <strong>27년 기준</strong> = 27년 제안 + <span class="pp-hum-legend">인간미</span> · 성명 눌러 근거
         </p>
         <div class="pp-head-actions">
           <div v-if="isAdmin" class="pp-edit-bar">
@@ -1246,8 +1247,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <template v-if="humBlocked" #sub>인간미 조회 실패 · 27년 제안 {{ selected.std_hc }} 에 인간미 미반영</template>
           <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
           <!-- 확정 후 수정 안내는 여러 낱말이라 값 아래 오른쪽 정렬(sub)로 접지 않고 줄 전체 폭 왼쪽 정렬(note)로 둔다. -->
-          <template v-if="!humBlocked && confirmEditOf(selected)" #note>확정 후 수정<template v-if="confirmEditOf(selected)?.on"> {{ confirmEditOf(selected)?.on }}</template><template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template>
-            · 1월 월간 핸디 자동 변경 안 됨</template>
+          <template v-if="!humBlocked && confirmEditOf(selected)" #note>확정 후 수정<template v-if="confirmEditOf(selected)?.on"> {{ confirmEditOf(selected)?.on }}</template><template v-if="confirmedFinalOf(selected) !== null"> · 확정 시점 {{ confirmedFinalOf(selected) }}</template></template>
         </HandicapDetailStep>
         <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
         <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
