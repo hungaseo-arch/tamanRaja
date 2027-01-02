@@ -260,7 +260,7 @@ describe('핸디 정책 re8 보강', () => {
     expect(policyCss).toMatch(/\.policy-table thead th\.num,\s+\.policy-table \.num\.num-ko \{\s+font-family: inherit;/);
     expect(table).not.toMatch(/\.pp-results thead th\.num \{\s+font-family/);
     expect(policy).toContain('<td class="num num-ko">{{ l.limit }}</td>');
-    expect(policy).toContain('<td class="num num-ko pp-disadv">2.5타 불리</td>');
+    expect(policy).toContain('<td class="num num-ko" :class="{ \'pp-disadv\': c.vsTarget > 0 }">');
     expect(policy).toContain('<td class="num num-ko">{{ c.over }}</td>');
   });
   it('결과 표 정렬은 빈 값을 0 으로 보지 않고 방향과 관계없이 끝으로 보낸다', () => {
@@ -376,7 +376,7 @@ describe('핸디 정책 re10 P2·P3', () => {
     expect(whs).not.toContain('diffClass');
   });
   it('이성남 안내 산정 줄은 "27로 산정"까지 완결', () => {
-    expect(policy).toContain('<strong>{{ cappedSungnam.after }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
+    expect(policy).toContain('<strong>{{ fmtSigned2(DORMANT_RAISE_2027.applied) }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족');
     expect(policy).not.toMatch(/적용해 27 ·/);
   });
   it('저장 줄 문구는 live 영역이 아니고, 행동 필요 상태만 별도 live 영역이 읽는다', () => {
@@ -632,11 +632,9 @@ describe('17차 핸디 이성남 안내', () => {
 });
 
 describe('19차 핸디 정리 (2027-01-02)', () => {
-  it('6번 사례 카드·이성남 안내 한도 수치는 cappedList 에서 읽는다', () => {
-    expect(policy).toContain("const cappedJaewook = computed(() => cappedOf('정재욱'));");
-    expect(policy).toContain('정재욱 {{ cappedJaewook.before }}');
-    expect(policy).toContain('(잔여분 {{ jaewookCarry }} 는 2028년 산정에 이월)');
-    expect(policy).toContain('<strong>{{ cappedSungnam.before }}</strong>');
+  it('6번 사례 카드·이성남 안내 한도 수치는 본문에 숫자를 박지 않는다 (20차 : 출처는 확정 시점 스냅샷)', () => {
+    expect(policy).toContain('<strong>한도 적용</strong> : {{ RAISE_SUMMARY.limits }}');
+    expect(policy).toContain('<strong>{{ fmtSigned2(DORMANT_RAISE_2027.raise) }}</strong>');
     expect(policy).not.toContain('잔여분 0.89');
     expect(policy).not.toContain('<strong>+6.12</strong>');
   });
@@ -647,3 +645,48 @@ describe('19차 핸디 정리 (2027-01-02)', () => {
   });
 });
 
+describe('20차 핸디 정리 (2027-01-02)', () => {
+  const sec6 = policy.slice(policy.indexOf('id="sec-limits"'), policy.indexOf('id="sec-course"'));
+  const raise = sec6.slice(sec6.indexOf('<summary>사례'));
+  const raiseTpl = raise.replace(/<!--[\s\S]*?-->/g, '');
+  it('P2-1 : 6번 사례 수치는 확정 시점 스냅샷 CASE_RAISE_2027 한 곳 (DB 현재값 cappedList 를 섞지 않는다)', () => {
+    expect(policy).toMatch(/const CASE_RAISE_2027 = \{[\s\S]*?\} as const;/);
+    expect(policy).toContain("{ name: '남정곤', over: 23.7, raise: 3, applied: 3, host: 1.5, award: 0.5 },");
+    expect(policy).toContain("{ name: '정재욱', over: 27.6, raise: 3.89, applied: 3, host: 1.75, award: 0.49 },");
+    expect(policy).toContain('const RAISE_CASES = CASE_RAISE_2027.members.map(');
+    for (const gone of ['cappedOf', 'cappedJaewook', 'jaewookCarry', 'cappedSungnam', 'signedNum']) {
+      expect(policy, gone).not.toContain(gone);
+    }
+    expect(raiseTpl).not.toContain('cappedList');
+    // 사례 문단·비교 표에 수치를 박지 않는다
+    for (const lit of ['+3.00', '+3.89', '1.50', '1.75', '+0.50', '+0.49', '23.7', '27.6', '8.7', '9.6', '2.5타', '3.4타', '목표 6.2', '고영춘(2.00)']) {
+      expect(raiseTpl, lit).not.toContain(lit);
+    }
+    expect(raise).toContain('<tr v-for="c in RAISE_CASES" :key="c.name">');
+    expect(raise).toContain('목표 {{ CASE_RAISE_2027.targetNet }} 대비');
+    // 위 한도 적용자 목록은 그대로 DB capped 행
+    expect(sec6).toContain('<li v-for="m in cappedList" :key="m.name">');
+  });
+  it('P2-1 : 스냅샷 값은 p15 한도 스냅샷(CAPPED_MEMBERS)과 맞는다', () => {
+    expect(policy).toContain("{ name: '정재욱', before: '+3.89', after: '+3.00', rule: '연 인상 3타' },");
+    expect(policy).toContain("{ name: '이성남', before: '+6.12', after: '+1.00', rule: '표본 부족 ±1타' },");
+    expect(policy).toContain('const DORMANT_RAISE_2027 = { raise: 6.12, applied: 1 } as const;');
+  });
+  it('P2-1 : 이성남 안내 산정 줄도 확정 시점 스냅샷에서 읽는다', () => {
+    const note = policy.slice(policy.indexOf('id="sec-dormant-note"'));
+    expect(note).toContain('{{ fmtSigned2(DORMANT_RAISE_2027.raise) }}');
+    expect(note).toContain('{{ fmtSigned2(DORMANT_RAISE_2027.applied) }}');
+  });
+  it('P2-2 : 사례 본문은 확정 시점 표기를 단 결론 한 줄이 먼저, 세부(확정 줄·근거 표·목록)는 그 아래', () => {
+    const body = raise.slice(raise.indexOf('</summary>'));
+    const verdict = body.indexOf('<strong>결론(2026-12-05 확정 시점 값)</strong> : {{ RAISE_SUMMARY.verdict }}');
+    expect(verdict).toBeGreaterThan(-1);
+    expect(verdict).toBeLessThan(body.indexOf('<strong>27년 기준(2026-12-05 확정 시점)</strong>'));
+    expect(verdict).toBeLessThan(body.indexOf('<table'));
+    expect(body.indexOf('<table')).toBeLessThan(body.indexOf('<strong>한도 적용</strong>'));
+    expect(body).toContain('<strong>Host(최하위) 가중 횟수</strong>');
+    expect(body).toContain('<strong>시상보정</strong> : 각각 {{ RAISE_SUMMARY.awards }} · 인상 방향으로 작용');
+    expect(policy).toContain('중 연 3타 한도로 ${fmtSigned2(c.applied)}만 적용');
+    expect(policy).toContain('(잔여분 ${c.carry.toFixed(2)} 는 2028년 산정에 이월)');
+  });
+});

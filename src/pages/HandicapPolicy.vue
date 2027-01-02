@@ -228,23 +228,8 @@ const CAPPED_MEMBERS = [
 const liveCapped = ref<CappedMember[] | null>(null);
 const cappedList = computed<readonly CappedMember[]>(() => liveCapped.value ?? CAPPED_MEMBERS);
 
-// 6번 사례 카드·이성남 안내의 한도 수치도 위 목록과 같은 출처(cappedList)에서 읽는다.
-// 목록에 없으면(한도 미적용으로 바뀐 경우) 스냅샷 값으로 둔다.
-function cappedOf(name: string): CappedMember {
-  const hit = cappedList.value.find((m) => m.name === name);
-  const snap = CAPPED_MEMBERS.find((m) => m.name === name);
-  if (hit) return hit;
-  if (!snap) throw new Error(`CAPPED_MEMBERS 에 ${name} 없음`);
-  return snap;
-}
-function signedNum(v: string): number {
-  return Number(v.replace('\u2212', '-'));
-}
-const cappedJaewook = computed(() => cappedOf('정재욱'));
-const jaewookCarry = computed(() =>
-  (signedNum(cappedJaewook.value.before) - signedNum(cappedJaewook.value.after)).toFixed(2)
-);
-const cappedSungnam = computed(() => cappedOf('이성남'));
+// 6번 사례 카드·9번 이성남 안내의 한도 수치는 cappedList(현재값)가 아니라 2026-12-05 확정 시점 스냅샷
+// (CASE_RAISE_2027 · DORMANT_RAISE_2027)에서 읽는다. 한 문단 안 수치 출처를 하나로 두기 위함.
 
 // 코스 난이도 지수 (3-7절). 산출 창: 2025-07 ~ 2026-12 (전체 평균 Net 7.26)
 const COURSE_DIFFICULTY = [
@@ -314,28 +299,69 @@ const DORMANT_MEAN_ABS_DIFF_2026 = '1.0';
 // 이성남 회원 안내 : 휴면 회원은 WHS_ROWS 에 없어 27년 제안을 여기 한 곳에 둔다. 문구와 인간미 계산이 모두 이 값을 읽는다.
 // 확정 시점 인간미 = CONFIRMED_FINAL_2027 − 제안. 제안이 바뀌면 HandicapAdminStates.static.test.ts 도 함께 고친다.
 const DORMANT_PROPOSAL_2027 = 27;
+// 이성남 2027 산정 기록(2026-12-05 확정 시점) : 산출상 인상폭 → 표본 부족 ±1타 한도 적용 값. p15 재산정 스냅샷(CAPPED_MEMBERS)과 같다.
+// 안내문이 27년 제안·확정값과 함께 확정 시점 기록을 설명하므로 DB 현재값(cappedList)이 아니라 이 상수를 읽는다.
+const DORMANT_RAISE_2027 = { raise: 6.12, applied: 1 } as const;
 const DORMANT_FINAL_2027 = CONFIRMED_FINAL_2027['이성남'];
 if (DORMANT_FINAL_2027 === undefined) throw new Error('CONFIRMED_FINAL_2027 에 이성남 없음');
 const DORMANT_HUMANITY_2027 = DORMANT_FINAL_2027 - DORMANT_PROPOSAL_2027;
 
-// 6번 섹션 사례 : 산정상 +3타 인상 2명의 2026-12-05 확정 시점 결과.
-// 26년 기준·27년 제안은 WHS_ROWS, 확정 시점 27년 기준은 결과 표와 같은 CONFIRMED_FINAL_2027(handicap/confirmed2027.ts)에서 읽고,
-// 확정 시점 인간미(= 확정값 − 27년 제안)와 26년 대비는 여기서 계산한다. 인간미는 ⑧ 한도 적용 뒤에 더하므로 한도 밖이다.
-// 이후 관리자가 결과 표에서 인간미를 고쳐도 이 문장은 "확정 시점 값"으로 남고, 현재값은 1번 표가 맡는다.
-const RAISE_NAMES = ['남정곤', '정재욱'] as const;
-const RAISE_CASES = RAISE_NAMES.map((name) => {
-  const w = WHS_ROWS.find((r) => r.name === name);
-  const final = CONFIRMED_FINAL_2027[name];
-  if (!w || final === undefined) throw new Error(`WHS_ROWS · CONFIRMED_FINAL_2027 에 ${name} 없음`);
-  return { name, std2026: w.std2026, proposal: w.std2027, humanity: final - w.std2027, final, change: final - w.std2026 };
+// 6번 섹션 사례 : 산정상 +3타 인상 2명의 2026-12-05 확정 시점 산정 기록. 사례 문단·비교 표의 수치 출처는 이 스냅샷 하나다.
+// 산정 수치(가중평균 오버파·산출상 인상폭·한도 적용·Host 가중·시상보정)는 CASE_RAISE_2027 (p15 재산정, src/data/handicapPolicy.test.ts 픽스처와 같음),
+// 26년 기준·27년 제안은 WHS_ROWS, 확정 시점 27년 기준은 결과 표와 같은 CONFIRMED_FINAL_2027(handicap/confirmed2027.ts)에서 읽는다.
+// 실질 Net(= 가중평균 오버파 − 26년 기준)·목표 대비·이월분·확정 시점 인간미(= 확정값 − 27년 제안)·26년 대비는 여기서 계산한다.
+// 인간미는 ⑧ 한도 적용 뒤에 더하므로 한도 밖이다. DB 현재값(cappedList)은 읽지 않는다 : 이후 관리자 수정·재산정이 있어도
+// 한 문단 안 수치가 한쪽만 바뀌지 않게 "확정 시점 값"으로 남기고, 현재값은 1번 표가 맡는다.
+const CASE_RAISE_2027 = {
+  /** 목표 Net. 2번 산식 ⑤의 기준점 6.2 와 같다. */
+  targetNet: 6.2,
+  /** Host(최하위) 가중 횟수 최다 회원 (비교 기준). */
+  hostTop: { name: '고영춘', host: 2 },
+  members: [
+    { name: '남정곤', over: 23.7, raise: 3, applied: 3, host: 1.5, award: 0.5 },
+    { name: '정재욱', over: 27.6, raise: 3.89, applied: 3, host: 1.75, award: 0.49 },
+  ],
+} as const;
+const RAISE_CASES = CASE_RAISE_2027.members.map((m) => {
+  const w = WHS_ROWS.find((r) => r.name === m.name);
+  const final = CONFIRMED_FINAL_2027[m.name];
+  if (!w || final === undefined) throw new Error(`WHS_ROWS · CONFIRMED_FINAL_2027 에 ${m.name} 없음`);
+  const net = m.over - w.std2026;
+  return {
+    ...m,
+    std2026: w.std2026,
+    proposal: w.std2027,
+    humanity: final - w.std2027, final, change: final - w.std2026,
+    net,
+    vsTarget: net - CASE_RAISE_2027.targetNet,
+    carry: m.raise - m.applied,
+  };
 });
+/** 소수 둘째 자리 부호 표기 (+3.00, −2.40). */
+function fmtSigned2(v: number): string {
+  const s = Math.abs(v).toFixed(2);
+  return v > 0 ? `+${s}` : v < 0 ? `\u2212${s}` : s;
+}
 /** 6번 접힌 제목 : "사례 : 산정상 +3타 인상 2명 설명 (남정곤 · 정재욱)". 섹션 주제(한도)의 사례라 산정 증감으로 부른다.
- *  산정 증감이 같으면 한 번만 적는다. 확정(인간미 반영) 결과는 본문 첫 줄이 맡는다. */
+ *  산정 증감이 같으면 한 번만 적는다. 확정(인간미 반영) 결과는 본문 확정 줄이 맡는다.
+ *  verdict : 본문 첫 줄 결론, limits : 한도 적용 세부, hosts·awards : 근거 목록 값. 모두 RAISE_CASES 에서 만든다. */
 const RAISE_SUMMARY = (() => {
   const proposals = [...new Set(RAISE_CASES.map((c) => fmtSignedInt(c.proposal - c.std2026)))];
   return {
     names: RAISE_CASES.map((c) => c.name).join(' · '),
     proposals: proposals.join(' · '),
+    verdict: RAISE_CASES.map((c) =>
+      c.carry > 0
+        ? `${c.name} ${fmtSigned2(c.raise)} 중 연 3타 한도로 ${fmtSigned2(c.applied)}만 적용`
+        : `${c.name} ${fmtSigned2(c.raise)} 그대로 적용`
+    ).join(' · '),
+    limits: RAISE_CASES.map((c) =>
+      c.carry > 0
+        ? `${c.name} ${fmtSigned2(c.raise)} → ${fmtSigned2(c.applied)} (잔여분 ${c.carry.toFixed(2)} 는 2028년 산정에 이월)`
+        : `${c.name} ${fmtSigned2(c.raise)} = 한도와 같아 그대로`
+    ).join(' · '),
+    hosts: RAISE_CASES.map((c) => c.host.toFixed(2)).join(' · '),
+    awards: RAISE_CASES.map((c) => fmtSigned2(c.award)).join(' · '),
   };
 })();
 /** 26년 대비 변동 낱말. 6번 확정 줄에 쓴다. */
@@ -819,7 +845,12 @@ function goBack(): void {
         <!-- 접힌 제목은 섹션 주제(한도)의 사례로 부른다. 확정(인간미 반영) 결과는 본문 첫 줄 한 곳에만 적는다. 값은 RAISE_CASES 에서 계산. -->
         <details class="policy-details mt-3">
           <summary>사례 : 산정상 {{ RAISE_SUMMARY.proposals }}타 인상 {{ RAISE_CASES.length }}명 설명 ({{ RAISE_SUMMARY.names }})</summary>
-          <!-- 확정 시점 값 출처 : CONFIRMED_FINAL_2027 (마이그레이션 p17 검증 블록). 남정곤 18 → 16, 정재욱 21 → 17. 인간미 사유는 적지 않고 반영 사실만 적는다. -->
+          <!-- 사례 수치 출처는 2026-12-05 확정 시점 스냅샷 하나 : 산정 수치 CASE_RAISE_2027, 26년 기준·27년 제안 WHS_ROWS,
+               27년 기준 CONFIRMED_FINAL_2027 (마이그레이션 p17 검증 블록, 남정곤 18 → 16, 정재욱 21 → 17). DB 현재값(cappedList)은 읽지 않는다.
+               결론 한 줄을 먼저 두고 세부 수치는 확정 줄·근거 표·목록으로 나눈다. 인간미 사유는 적지 않고 반영 사실만 적는다. -->
+          <p class="policy-note">
+            <strong>결론(2026-12-05 확정 시점 값)</strong> : {{ RAISE_SUMMARY.verdict }}
+          </p>
           <p class="policy-note">
             <strong>27년 기준(2026-12-05 확정 시점)</strong> :
             <template v-for="(c, i) in RAISE_CASES" :key="c.name">{{ i > 0 ? ' · ' : '' }}{{ c.name }} <span class="font-mono">{{ c.final }}</span>
@@ -834,30 +865,36 @@ function goBack(): void {
             <p class="policy-note">두 회원 모두 26년 기준핸디가 실제 기량보다 낮게 묶인 상태</p>
             <div v-scroll-region class="policy-table-wrap mt-2">
               <table class="policy-table pp-whs">
-                <caption class="sr-only">남정곤 · 정재욱 26년 기준과 실질 Net</caption>
+                <caption class="sr-only">{{ RAISE_SUMMARY.names }} 26년 기준과 실질 Net</caption>
                 <thead>
                   <tr>
                     <th scope="col">성명</th>
                     <th scope="col" class="num">26년 기준</th>
                     <th scope="col" class="num">가중평균 오버파</th>
                     <th scope="col" class="num">실질 Net</th>
-                    <th scope="col" class="num">목표 6.2 대비</th>
+                    <th scope="col" class="num">목표 {{ CASE_RAISE_2027.targetNet }} 대비</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><th scope="row">남정곤</th><td class="num">15</td><td class="num">23.7</td><td class="num">8.7</td><td class="num num-ko pp-disadv">2.5타 불리</td></tr>
-                  <tr><th scope="row">정재욱</th><td class="num">18</td><td class="num">27.6</td><td class="num">9.6</td><td class="num num-ko pp-disadv">3.4타 불리</td></tr>
+                  <tr v-for="c in RAISE_CASES" :key="c.name">
+                    <th scope="row">{{ c.name }}</th>
+                    <td class="num">{{ c.std2026 }}</td>
+                    <td class="num">{{ c.over.toFixed(1) }}</td>
+                    <td class="num">{{ c.net.toFixed(1) }}</td>
+                    <td class="num num-ko" :class="{ 'pp-disadv': c.vsTarget > 0 }">{{ Math.abs(c.vsTarget).toFixed(1) }}타 {{ c.vsTarget > 0 ? '불리' : '유리' }}</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
             <ul class="policy-list policy-list-note">
               <li>
-                <strong>산출상 인상폭</strong> : 남정곤 +3.00 · 정재욱 {{ cappedJaewook.before }} → 남정곤은 한도와 같아 그대로 적용,
-                정재욱은 연 3타 한도로 {{ cappedJaewook.after }} 만 적용 (잔여분 {{ jaewookCarry }} 는 2028년 산정에 이월)
+                <strong>한도 적용</strong> : {{ RAISE_SUMMARY.limits }}
               </li>
               <li>
-                <strong>Host(최하위) 가중 횟수</strong> : 각각 1.50 · 1.75 로 고영춘(2.00) 다음으로 많음 · 핸디 대비 고전했다는 뜻,
-                시상보정 +0.50 · +0.49 도 인상 방향으로 작용
+                <strong>Host(최하위) 가중 횟수</strong> : 각각 {{ RAISE_SUMMARY.hosts }} 로 {{ CASE_RAISE_2027.hostTop.name }}({{ CASE_RAISE_2027.hostTop.host.toFixed(2) }}) 다음으로 많음 · 핸디 대비 고전했다는 뜻
+              </li>
+              <li>
+                <strong>시상보정</strong> : 각각 {{ RAISE_SUMMARY.awards }} · 인상 방향으로 작용
               </li>
             </ul>
           </div>
@@ -1050,8 +1087,8 @@ function goBack(): void {
           <ul class="policy-list policy-list-note m-0">
             <li><strong>현황</strong> : 2026년 4월부터 휴면 · 2026년 참석은 1 ~ 3월 중 2회, 가중 라운드 2.00</li>
             <li>
-              <strong>산정</strong> : 산출상 인상폭 <strong>{{ cappedSungnam.before }}</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
-              <strong>{{ cappedSungnam.after }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족
+              <strong>산정</strong> : 산출상 인상폭 <strong>{{ fmtSigned2(DORMANT_RAISE_2027.raise) }}</strong> → 가중 라운드 3.00 미만이라 표본 부족 규칙으로
+              <strong>{{ fmtSigned2(DORMANT_RAISE_2027.applied) }}</strong> 만 적용해 27년 제안 {{ DORMANT_PROPOSAL_2027 }} · 2회 기록만으로 6타 인상은 근거 부족
             </li>
             <li>
               <strong>적용</strong> : <strong>복귀 전까지 적용되지 않는 참고값</strong> · 복귀한 라운드부터 적용,
