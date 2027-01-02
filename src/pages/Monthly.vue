@@ -446,6 +446,11 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
   const blocked = deadlineBlock(payload);
   if (blocked) {
     // 낭독은 저장 줄 alert 하나가 맡는다(아래 catch 와 같음).
+    // 이미 실패 상태면 알림 틀 내용을 한 번 비웠다 채워 같은 문구도 다시 읽히게 한다.
+    if (saveState.value === 'error') {
+      saveState.value = 'idle';
+      await nextTick();
+    }
     saveError.value = blocked.text;
     saveRecovery.value = blocked.recovery;
     saveState.value = 'error';

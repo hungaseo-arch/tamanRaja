@@ -98,7 +98,8 @@ describe('월간 기록 표 모바일 규칙', () => {
 
   it('저장 실패 문구를 하단 고정 저장 줄에 별도 alert 노드로 보이고 평소 문구는 polite 영역이다', () => {
     expect(table).toMatch(/saveError\?: string \| null/);
-    expect(table).toMatch(/v-if="props\.saveState === 'error' && !errorStale" role="alert"/);
+    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 empty:sr-only">');
+    expect(table).toContain(`<template v-if="props.saveState === 'error' && !errorStale">`);
     // 실패 사유 아래에 복구 경로를 적는다(복구 경로별 한 벌, monthly/saveErrors.ts)
     expect(table).toContain("SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry']");
     expect(table).toMatch(/v-show="props\.saveState !== 'error' \|\| errorStale"[\s\S]*?aria-live="polite"/);
@@ -890,3 +891,23 @@ describe('19차 월간 정리 (2027-01-02)', () => {
   });
 });
 
+
+describe('20차 월간 정리 (2027-01-02)', () => {
+  it('저장 실패 알림 틀은 상시 두고 안쪽 내용만 바꾼다', () => {
+    expect(table).toContain('<div role="alert" aria-atomic="true" class="m-0 empty:sr-only">');
+    expect(table).not.toMatch(/v-if="props\.saveState === 'error' && !errorStale" role="alert"/);
+    expect(table).toContain(`v-if="props.saveState === 'error' && errorStale"`);
+    // 기한 차단 재실패도 내용을 비웠다 채워 다시 읽힌다
+    expect(page).toMatch(/if \(saveState\.value === 'error'\) \{\s*saveState\.value = 'idle';\s*await nextTick\(\);/);
+  });
+  it('미래 달 sm 미만 요약은 참석·미응답 두 수, 미정·불참은 낭독용으로 남긴다', () => {
+    expect(table).toContain('whitespace-nowrap max-sm:sr-only"><span class="text-muted-foreground">미정</span>');
+    expect(table).toContain('whitespace-nowrap max-sm:sr-only"><span class="text-muted-foreground">불참</span>');
+    expect(table).toContain('<span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">참석</span>');
+    expect(table).toContain('<span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">미응답</span>');
+  });
+  it('미래 달 내 상태 줄은 sm 미만에서 이름표를 낭독용으로 낮춘다', () => {
+    expect(table).toContain(`<span class="max-sm:sr-only">{{ awaitingResults ? '사전 응답' : '응답' }} </span>`);
+    expect(table).toContain('<span class="max-sm:sr-only">당월 </span>핸디');
+  });
+});

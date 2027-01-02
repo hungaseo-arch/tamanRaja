@@ -1478,13 +1478,15 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
 
         <!-- 그달 요약. sm 이상에서는 sm:ml-auto 로 컨트롤 쪽(오른쪽)에 붙는다.
              좁은 화면에서는 줄이 접혀 제목 아래로 내려간다. Winner·Medalist 는 편집 중에만 sm 미만에서 숨는다.
-             아직 치르지 않은 달은 응답 분포 네 수(참석·미정·불참·미응답)다. -->
+             아직 치르지 않은 달은 응답 분포 네 수(참석·미정·불참·미응답)다. sm 미만은 참석·미응답 두 수만
+             보이고 미정·불참은 낭독용(max-sm:sr-only)으로 남긴다. 두 수는 표 '참석 여부' 열에도 있어
+             첫 회원 줄이 첫 화면 안에 들어오게 요약을 한 줄로 줄인다. -->
         <div v-if="isFutureMonth" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:ml-auto sm:justify-end">
           <!-- 모임일이 지난 달의 네 수는 실제 참석이 아니라 사전 응답이다. 묶음 앞에 이름을 붙인다. -->
           <span v-if="awaitingResults" class="font-medium text-muted-foreground whitespace-nowrap">사전 응답</span>
           <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">참석</span><span class="font-bold font-mono">{{ responseCounts.attend }}</span>명</span>
-          <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">미정</span><span class="font-bold font-mono">{{ responseCounts.undecided }}</span>명</span>
-          <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">불참</span><span class="font-bold font-mono">{{ responseCounts.absent }}</span>명</span>
+          <span class="flex items-center gap-1 whitespace-nowrap max-sm:sr-only"><span class="text-muted-foreground">미정</span><span class="font-bold font-mono">{{ responseCounts.undecided }}</span>명</span>
+          <span class="flex items-center gap-1 whitespace-nowrap max-sm:sr-only"><span class="text-muted-foreground">불참</span><span class="font-bold font-mono">{{ responseCounts.absent }}</span>명</span>
           <span class="flex items-center gap-1 whitespace-nowrap"><span class="text-muted-foreground">미응답</span><span class="font-bold font-mono">{{ responseCounts.none }}</span>명</span>
           <Button
             v-if="responseCounts.none > 0"
@@ -1742,8 +1744,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <span :class="SELF_BADGE_CLASS">나</span>
         <span class="sr-only">내 상태</span>
         <template v-if="isFutureMonth">
-          <span class="whitespace-nowrap">{{ awaitingResults ? '사전 응답' : '응답' }} <span :class="cn('font-semibold', responseLabel(responses[selfRow.member_id]).class)">{{ responseLabel(responses[selfRow.member_id]).text }}</span></span>
-          <span class="whitespace-nowrap">당월 핸디 <span class="font-mono font-semibold">{{ selfRow.app_hc ?? '산정 전' }}</span></span>
+          <!-- sm 미만은 이름표(응답·당월)를 낭독용으로 낮춰 '나 참석 · 핸디 12 · 참석 바꾸기' 한 줄에 담는다. -->
+          <span class="whitespace-nowrap"><span class="max-sm:sr-only">{{ awaitingResults ? '사전 응답' : '응답' }} </span><span :class="cn('font-semibold', responseLabel(responses[selfRow.member_id]).class)">{{ responseLabel(responses[selfRow.member_id]).text }}</span></span>
+          <span class="whitespace-nowrap"><span class="max-sm:sr-only">당월 </span>핸디 <span class="font-mono font-semibold">{{ selfRow.app_hc ?? '산정 전' }}</span></span>
           <Button
             v-if="attendanceMemberId === selfRow.member_id"
             type="button"
@@ -2106,12 +2109,17 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <!-- 오류·상태·주의를 따로 둔다. 실패 사유 아래에 복구 경로(saveRecovery)를 적는다 — 입력이 지워지는
              행동(새로고침·재로그인·취소)을 먼저 권하지 않는다. 실패 뒤 입력을 고치면(errorStale) 실패 문구는
              '지난 저장 실패' 보조 줄로 낮추고 아래 실시간 상태 줄을 다시 보인다. 주의 줄은 실패 중에도 남는다. -->
-        <div v-if="props.saveState === 'error' && !errorStale" role="alert" class="m-0">
-          <p id="monthly-save-error" class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
-          <p class="m-0 text-muted-foreground">{{ SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry'] }}</p>
+        <!-- 알림 틀은 상시 둔다(관리·로그인 화면과 같은 규칙). 틀이 오류 시점에 생기면 일부 스크린리더가
+             첫 안내를 놓친다. 저장을 다시 누르면 saveState 가 saving 을 거쳐 내용이 비었다 다시 채워져
+             같은 문구의 재실패도 다시 읽힌다. 비었을 때는 empty:sr-only 로 자리를 차지하지 않는다. -->
+        <div role="alert" aria-atomic="true" class="m-0 empty:sr-only">
+          <template v-if="props.saveState === 'error' && !errorStale">
+            <p id="monthly-save-error" class="m-0 font-semibold text-destructive wrap-break-word">{{ props.saveError || '저장 실패' }}</p>
+            <p class="m-0 text-muted-foreground">{{ SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry'] }}</p>
+          </template>
         </div>
         <p
-          v-else-if="props.saveState === 'error'"
+          v-if="props.saveState === 'error' && errorStale"
           id="monthly-save-error"
           class="m-0 text-muted-foreground wrap-break-word"
         >지난 저장 실패: {{ props.saveError || '저장 실패' }}</p>
