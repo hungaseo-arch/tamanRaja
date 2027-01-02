@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { setPageTitle } from '@/lib/title';
 import { supabase } from '@/lib/supabase';
 import { describeError, errorCause } from '@/lib/errors';
@@ -306,6 +306,17 @@ onBeforeUnmount(() => {
   else window.clearTimeout(courseRatingsIdle);
 });
 
+// 다시 시도 : 버튼 자리를 지킨 채 다시 읽는다. 성공하면 버튼이 사라지므로 초점을 새 표로 옮기고, 실패하면 버튼에 둔다.
+const courseRatingsRetrying = ref(false);
+const courseTableEl = ref<HTMLElement | null>(null);
+async function retryCourseRatings(): Promise<void> {
+  if (courseRatingsRetrying.value) return;
+  courseRatingsRetrying.value = true;
+  await loadCourseRatings();
+  courseRatingsRetrying.value = false;
+  if (!courseRatingsError.value) void nextTick(() => courseTableEl.value?.focus({ preventScroll: true }));
+}
+
 async function loadCourseRatings(): Promise<void> {
   courseRatingsLoading.value = true;
   courseRatingsError.value = null;
@@ -376,6 +387,21 @@ function onTableRefJump(targetId: string, returnTo: HTMLElement | null, reopen: 
   setReturn(returnTo, reopen);
   openPolicySection(targetId);
 }
+
+/** "읽던 곳으로" 등장 안내 (상시 live 영역). 버튼이 문서 끝에 있어 Esc 단축을 함께 알린다. */
+const RETURN_HINT = '읽던 곳으로 버튼 표시 · Esc 키로 복귀';
+
+// 복귀 단축키 : 복귀 지점이 있을 때 Esc. 열린 모달·입력 칸·다른 처리가 Esc 를 먼저 쓰면 건드리지 않는다.
+function onReturnKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented || !returnEl.value) return;
+  if (document.querySelector('[aria-modal="true"]')) return;
+  const t = e.target as HTMLElement | null;
+  if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+  goBack();
+}
+onMounted(() => document.addEventListener('keydown', onReturnKey));
+onBeforeUnmount(() => document.removeEventListener('keydown', onReturnKey));
 
 function goBack(): void {
   const el = returnEl.value;
@@ -460,7 +486,7 @@ function goBack(): void {
         </div>
         <ul class="policy-list policy-list-note">
           <li><strong>가중 라운드 3.00 이상</strong> : A구간(최근 7개월) 비중 모두 60.0% 이상, 최근 기량 중심 결과</li>
-          <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 해당 없음</li>
+          <li><strong>3.00 미만</strong> : 손동현·이성남·신승민은 A구간 라운드 0~1회라 위 60% 비중 기준 적용 대상 아님</li>
           <li><strong>예시</strong> : 정기혁 가중 라운드 10.50 중 7.00(66.7%)이 A구간분</li>
         </ul>
       </PolicySection>
@@ -488,7 +514,7 @@ function goBack(): void {
         </div>
         <p class="policy-note mt-2">
           <strong>부호 설명</strong> : 시상 횟수는 양수로 집계하고 위 계수가 핸디 증감 방향을 결정.
-          화면의 「가중 시상횟수」 열이 모두 양수인 것은 정상
+          성명을 눌러 여는 상세 창 ④의 「가중 시상 W · M · H」 값이 모두 양수인 것은 정상
         </p>
         <p class="policy-note">
           <strong>시상 원점수 계산</strong> : 시상 1건마다 <span class="font-mono">계수 × 그 날의 구간가중</span>을
@@ -735,47 +761,58 @@ function goBack(): void {
           <p class="policy-note">
             2027년 산정 미사용. 2028년 WHS 전환 대비 수집값
           </p>
-          <p v-if="courseRatingsLoading" class="policy-note" role="status">
-            <span class="print:hidden">불러오는 중</span>
-            <span class="hidden print:inline">참고 표 불러오기 전 인쇄됨 · 화면에서 표를 연 뒤 다시 인쇄</span>
-          </p>
-          <p v-else-if="courseRatingsError" class="policy-note" role="alert">
-            불러오기 실패 : {{ courseRatingsError }}
-            <button type="button" class="policy-link" @click="loadCourseRatings">다시 시도</button>
-          </p>
-          <p v-else-if="courseRatings.length === 0" class="policy-note">등록된 Course Rating 없음 · 2028년 WHS 전환 전 수집 예정</p>
-          <div v-else class="policy-table-wrap">
-            <table class="policy-table pp-fixed pp-center-all pp-rating">
-              <caption class="sr-only">골프장별 Course Rating · Slope</caption>
-              <thead>
-                <tr>
-                  <th scope="col" class="pr-name">골프장</th>
-                  <th scope="col" class="num pr-tee">Tee</th>
-                  <th scope="col" class="num pr-par">Par</th>
-                  <th scope="col" class="num pr-cr">CR</th>
-                  <th scope="col" class="num pr-slope">Slope</th>
-                  <th scope="col" class="pw-hide pr-var">코스 구분</th>
-                  <th scope="col" class="pw-hide pr-note">비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="c in courseRatings" :key="c.id">
-                  <th scope="row">
-                    {{ c.name }}
-                    <small v-if="c.course_variant || c.rating_note" class="pw-only">
-                      {{ [c.course_variant, c.rating_note].filter(Boolean).join(' · ') }}
-                    </small>
-                  </th>
-                  <td class="num">{{ c.tee_box ?? '—' }}</td>
-                  <td class="num">{{ c.par ?? '—' }}</td>
-                  <td class="num">{{ c.course_rating?.toFixed(1) ?? '—' }}</td>
-                  <td class="num">{{ c.slope_rating ?? '—' }}</td>
-                  <td class="pw-hide pp-left">{{ c.course_variant ?? '—' }}</td>
-                  <td class="pw-hide pp-left">{{ c.rating_note ?? '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
+          <!-- 조회 중·실패 안내는 늘 있는 live 영역 안에서 문구만 바꾼다 (새로 생긴 live 영역 첫 문구를 놓치는 낭독기 대비).
+               다시 시도 버튼은 영역 밖에 두고, 다시 불러오는 동안에도 자리를 지켜 초점을 잃지 않게 한다. -->
+          <div role="status" aria-live="polite">
+            <p v-if="courseRatingsLoading" class="policy-note">
+              <span class="print:hidden">불러오는 중</span>
+              <span class="hidden print:inline">참고 표 불러오기 전 인쇄됨 · 화면에서 표를 연 뒤 다시 인쇄</span>
+            </p>
+            <p v-else-if="courseRatingsError" class="policy-note">불러오기 실패 : {{ courseRatingsError }}</p>
           </div>
+          <p v-if="courseRatingsError || courseRatingsRetrying" class="policy-note print:hidden">
+            <button
+              type="button"
+              class="policy-link"
+              :aria-disabled="courseRatingsRetrying || undefined"
+              @click="retryCourseRatings"
+            >{{ courseRatingsRetrying ? '다시 불러오는 중…' : '다시 시도' }}</button>
+          </p>
+          <template v-if="!courseRatingsLoading && !courseRatingsError">
+            <p v-if="courseRatings.length === 0" class="policy-note">등록된 Course Rating 없음 · 2028년 WHS 전환 전 수집 예정</p>
+            <div v-else class="policy-table-wrap">
+              <table ref="courseTableEl" tabindex="-1" class="policy-table pp-fixed pp-center-all pp-rating">
+                <caption class="sr-only">골프장별 Course Rating · Slope</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" class="pr-name">골프장</th>
+                    <th scope="col" class="num pr-tee">Tee</th>
+                    <th scope="col" class="num pr-par">Par</th>
+                    <th scope="col" class="num pr-cr">CR</th>
+                    <th scope="col" class="num pr-slope">Slope</th>
+                    <th scope="col" class="pw-hide pr-var">코스 구분</th>
+                    <th scope="col" class="pw-hide pr-note">비고</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="c in courseRatings" :key="c.id">
+                    <th scope="row">
+                      {{ c.name }}
+                      <small v-if="c.course_variant || c.rating_note" class="pw-only">
+                        {{ [c.course_variant, c.rating_note].filter(Boolean).join(' · ') }}
+                      </small>
+                    </th>
+                    <td class="num">{{ c.tee_box ?? '—' }}</td>
+                    <td class="num">{{ c.par ?? '—' }}</td>
+                    <td class="num">{{ c.course_rating?.toFixed(1) ?? '—' }}</td>
+                    <td class="num">{{ c.slope_rating ?? '—' }}</td>
+                    <td class="pw-hide pp-left">{{ c.course_variant ?? '—' }}</td>
+                    <td class="pw-hide pp-left">{{ c.rating_note ?? '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
         </details>
       </PolicySection>
 
@@ -870,14 +907,18 @@ function goBack(): void {
           </p>
         </div>
       </PolicySection>
-      <!-- 참조로 이동한 뒤에만 보인다. 스크롤 영역 아래에 붙어 따라온다. -->
-      <div v-if="returnEl" class="policy-return sticky z-30 flex justify-end">
+      <!-- 참조로 이동한 뒤에만 보인다. 스크롤 영역 아래에 붙어 따라온다.
+           래퍼는 화면 폭 전체 띠라 pointer-events 를 끄고 버튼만 켠다 (띠 아래 본문·표 행 탭을 가로채지 않게).
+           DOM 끝이라 키보드로 닿기 멀어 Esc 단축을 두고, 등장 사실은 아래 상시 live 영역이 읽는다. -->
+      <div v-if="returnEl" class="policy-return pointer-events-none sticky z-30 flex justify-end">
         <button
           type="button"
-          class="min-h-11 rounded-full border border-primary bg-card px-4 text-sm font-medium hover:bg-muted"
+          class="pointer-events-auto min-h-11 rounded-full border border-primary bg-card px-4 text-sm font-medium hover:bg-muted"
+          aria-keyshortcuts="Escape"
           @click="goBack"
         >읽던 곳으로</button>
       </div>
+      <p class="sr-only" role="status" aria-live="polite">{{ returnEl ? RETURN_HINT : '' }}</p>
     </div>
   </div>
 </template>
@@ -1158,6 +1199,11 @@ function goBack(): void {
   }
   .policy-toc-link:hover {
     background: var(--muted);
+  }
+  /* hover 바탕(--muted) 위 --primary 번호는 4.48:1 이라 AA 미달. 상세 창 번호(.hds-no:hover)처럼 진한 초록으로 바꾼다. */
+  .policy-toc-link:hover .policy-toc-no {
+    border-color: var(--primary-strong);
+    color: var(--primary-strong);
   }
   .policy-toc-link:focus-visible {
     outline: 2px solid var(--ring);

@@ -84,7 +84,7 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
     border: 1px solid var(--primary);
     border-radius: 999px;
     color: var(--primary);
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     font-weight: 700;
     cursor: pointer;
   }

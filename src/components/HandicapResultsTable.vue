@@ -11,8 +11,9 @@ import Dialog from '@/components/ui/Dialog.vue';
 import RowDetailDialog from '@/components/ui/RowDetailDialog.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
+import Alert from '@/components/ui/Alert.vue';
 import HandicapDetailStep from '@/components/handicap/HandicapDetailStep.vue';
-import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-vue-next';
+import { ArrowDown, ArrowUp, ChevronsUpDown, RefreshCw } from 'lucide-vue-next';
 import '@/components/handicap/policy.css';
 
 // 회원별 27년 기준핸디 산정결과(2026-12-05 연말모임 확정). v_handicap_annual 에서 year=2027 을 읽는다.
@@ -104,7 +105,8 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
     error.value = null;
   }
   // 두 조회는 서로 의존하지 않으므로 병렬로 보낸다.
-  // 인간미는 별도 테이블이다. 아직 마이그레이션 전이거나 읽기에 실패해도 산정결과 표는 그대로 보여 준다.
+  // 인간미는 별도 테이블이다. 읽기에 실패해도 산정결과(27년 제안)는 보여 주되, 실패를 빈 값으로 삼키지 않는다 :
+  // humError 가 서면 27년 기준·증감·총합을 막고 인간미 수정도 잠근다(빈 칸을 보고 저장된 값을 덮어쓰지 않게).
   const [{ data, error: err }, hum] = await Promise.all([
     supabase.from('v_handicap_annual').select('*').in('year', [COMPARE_YEAR, YEAR]),
     supabase.from('handicap_humanity').select('member_id, adj').eq('year', YEAR),
@@ -114,9 +116,8 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
     if (!opts.silent) error.value = describeError(err, '산정결과를 불러오지 못했음');
     return false;
   }
-  const humMap = new Map<number, number>(
-    (hum.error ? [] : (hum.data ?? [])).map((h) => [h.member_id as number, Number(h.adj)]),
-  );
+  humError.value = hum.error ? errorCause(describeError(hum.error, '인간미를 불러오지 못했음')) : null;
+  const humMap = humanityMap(hum.error ? [] : (hum.data ?? []));
   // numeric 열이 문자열로 올 수 있어 숫자로 맞춘다 (null 은 그대로 둔다).
   const all = data ?? [];
   const std2025 = new Map<number, number>(
@@ -131,9 +132,45 @@ async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
       out.humanity = humMap.get(r.member_id as number) ?? null;
       return out as unknown as Row;
     });
-  return true;
+  return !hum.error;
 }
 onMounted(() => void load());
+
+function humanityMap(list: { member_id: unknown; adj: unknown }[]): Map<number, number> {
+  return new Map<number, number>(list.map((h) => [h.member_id as number, Number(h.adj)]));
+}
+
+// ── 인간미 조회 실패 ─────────────────────────────────────────────────────────
+// 실패 사유(원인·조치만). 값이 있으면 27년 기준 열·증감·총합·상세 ⑨ 를 '—' 로 막고 인간미 수정을 잠근다.
+const humError = ref<string | null>(null);
+const humBlocked = computed(() => humError.value !== null);
+const humRetrying = ref(false);
+/** 다시 시도 결과를 읽어 주는 상시 live 영역 문구 (알림 상자는 성공하면 사라지므로 따로 둔다). */
+const humStatus = ref('');
+const HUM_ERROR_ID = 'pp-hum-load-error';
+const tableEl = ref<HTMLElement | null>(null);
+/** 인간미만 다시 읽는다. 표는 골격으로 바꾸지 않는다. 성공하면 알림 상자가 사라지므로
+ *  초점을 "인간미 수정"(관리자) 또는 표로 옮기고, 실패하면 누른 버튼에 그대로 둔다. */
+async function retryHumanity(): Promise<void> {
+  if (humRetrying.value) return;
+  humRetrying.value = true;
+  humStatus.value = '';
+  const { data, error: err } = await supabase.from('handicap_humanity').select('member_id, adj').eq('year', YEAR);
+  humRetrying.value = false;
+  if (err) {
+    humError.value = errorCause(describeError(err, '인간미를 불러오지 못했음'));
+    humStatus.value = `인간미 다시 불러오기 실패 · ${humError.value}`;
+    return;
+  }
+  const m = humanityMap(data ?? []);
+  rows.value = rows.value.map((r) => ({ ...r, humanity: m.get(r.member_id) ?? null }));
+  humError.value = null;
+  humStatus.value = '인간미 불러오기 완료 · 27년 기준 표시';
+  void nextTick(() => {
+    const target = document.getElementById(EDIT_BUTTON_ID) ?? tableEl.value;
+    target?.focus({ preventScroll: true });
+  });
+}
 
 // 수정 중 입력이 남아 있으면 새로고침·탭 닫기 때 브라우저 경고를 띄운다 (입력 소실 방지).
 function warnBeforeUnload(e: BeforeUnloadEvent): void {
@@ -159,6 +196,7 @@ function finalOf(r: Row): number {
 }
 /** 27년 기준 표기. 수정 중 형식이 틀린 입력이면 NaN 대신 '—'. */
 function fmtFinal(r: Row): string {
+  if (humBlocked.value) return '—';
   const f = finalOf(r);
   return Number.isNaN(f) ? '—' : String(f);
 }
@@ -168,7 +206,7 @@ function savedFinalOf(r: Row): number {
 }
 /** 증감 = 27년 기준 − 26년 기준 (인간미 포함 최종 변동). 비교값이 없거나 입력이 틀리면 null. */
 function finalChange(r: Row): number | null {
-  if (r.prev_std_hc === null) return null;
+  if (r.prev_std_hc === null || humBlocked.value) return null;
   const f = finalOf(r);
   return Number.isNaN(f) ? null : f - r.prev_std_hc;
 }
@@ -190,6 +228,8 @@ function setSort(key: SortKey): void {
 
 function sortValue(r: Row, k: SortKey): string | number | null | undefined {
   // 수정 중에는 저장된 값으로만 정렬해 입력 칸이 키 입력마다 움직이지 않게 한다. 저장·취소 후 반영된다.
+  // 인간미 조회 실패 중에는 인간미가 들어간 열을 모두 '—' 로 막았으므로 정렬 값도 비운다.
+  if (humBlocked.value && (k === 'final' || k === 'final_change' || k === 'humanity')) return null;
   if (k === 'final') return savedFinalOf(r);
   if (k === 'final_change') return r.prev_std_hc === null ? null : savedFinalOf(r) - r.prev_std_hc;
   if (k === 'humanity') return savedHumanity(r);
@@ -337,6 +377,8 @@ const totalFinal = computed(() =>
   }, 0),
 );
 const totalChange = computed(() => totalFinal.value - totalPrev.value);
+/** 합계 줄의 27년 기준 합. 인간미 조회 실패 중에는 인간미가 빠진 값이라 숫자 대신 사유를 쓴다. */
+const totalFinalText = computed(() => (humBlocked.value ? '— (인간미 조회 실패)' : String(totalFinal.value)));
 
 // ── 본인 행 ──────────────────────────────────────────────────────────────────
 const { isAdmin, currentMember } = useAuth();
@@ -443,6 +485,8 @@ function focusEditButton(): void {
 }
 
 function startEdit(focusId?: number): void {
+  // 인간미를 못 읽은 상태에서 빈 칸을 보고 입력하면 저장된 값을 덮어쓴다. 다시 불러올 때까지 막는다.
+  if (humBlocked.value) return;
   draft.value = Object.fromEntries(rows.value.map((r) => [r.member_id, r.humanity == null ? '' : String(r.humanity)]));
   touched.value = new Set();
   saveAttempted.value = false;
@@ -522,7 +566,7 @@ async function confirmSave(): Promise<void> {
   if (ok) focusEditButton();
 }
 async function saveEdit(): Promise<boolean> {
-  if (hasInvalid.value || changed.value.length === 0 || saving.value) return false;
+  if (hasInvalid.value || changed.value.length === 0 || saving.value || humBlocked.value) return false;
   saving.value = true;
   saveError.value = null;
   try {
@@ -642,6 +686,27 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       empty-hint="27년 산정결과가 등록되면 표시 · 관리자에게 문의"
       @retry="load()"
     >
+      <!-- 인간미 조회 실패 : 빈 값으로 삼키지 않고 표 위에 사유·영향·다시 시도를 둔다.
+           27년 기준·증감·총합은 '—' 로 막고 인간미 수정은 잠근다. 다시 시도 결과는 아래 상시 live 영역이 읽는다. -->
+      <Alert v-if="humError" variant="warning" class="pp-hum-alert">
+        <div class="pp-hum-alert-body">
+          <p :id="HUM_ERROR_ID" class="m-0">
+            <strong>인간미 불러오기 실패</strong> : {{ humError }}
+            <br />27년 기준·증감·총합 표시 중지 (인간미 미반영 값) · 27년 제안만 표시<template v-if="isAdmin"> · 인간미 수정 잠금</template>
+          </p>
+          <Button
+            variant="outline"
+            size="bar"
+            class="gap-1.5 shrink-0"
+            :aria-disabled="humRetrying || undefined"
+            @click="retryHumanity"
+          >
+            <RefreshCw class="h-4 w-4" aria-hidden="true" />
+            {{ humRetrying ? '다시 불러오는 중…' : '다시 시도' }}
+          </Button>
+        </div>
+      </Alert>
+      <p class="sr-only" role="status" aria-live="polite">{{ humStatus }}</p>
       <!-- 범례는 왼쪽, 관리자 버튼은 같은 줄 오른쪽 끝. 수정 중 저장·취소는 표 아래 고정 줄에 있다. -->
       <div class="pp-head-row">
         <ul class="pp-legend">
@@ -657,12 +722,20 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           <!-- 로그인 회원 본인 행 바로 가기. 본인 행이 표에 있을 때만 보인다. -->
           <Button v-if="selfRow" variant="outline" size="bar" @click="goSelfRow">내 줄 보기</Button>
           <div v-if="isAdmin" class="pp-edit-bar">
-            <Button v-if="!editing" :id="EDIT_BUTTON_ID" variant="outline" size="bar" @click="startEdit()">인간미 수정</Button>
+            <Button
+              v-if="!editing"
+              :id="EDIT_BUTTON_ID"
+              variant="outline"
+              size="bar"
+              :disabled="humBlocked"
+              :aria-describedby="humBlocked ? HUM_ERROR_ID : undefined"
+              @click="startEdit()"
+            >인간미 수정</Button>
           </div>
         </div>
       </div>
       <div class="policy-table-wrap pp-results-wrap">
-        <table class="policy-table pp-results" :aria-busy="saving || undefined">
+        <table ref="tableEl" tabindex="-1" class="policy-table pp-results" :aria-busy="saving || undefined">
           <caption class="sr-only">회원별 27년 기준핸디 산정결과 · 열 머리글을 누르면 정렬</caption>
           <thead>
             <tr>
@@ -724,6 +797,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                     @keydown.enter.prevent="requestSave"
                   />
                   <!-- 버튼 이름은 보이는 값으로 시작한다(WCAG 2.5.3). 누구의 무슨 칸인지는 sr-only 로 덧붙인다. -->
+                  <!-- 인간미 조회 실패 : 빈 칸을 보고 입력해 저장된 값을 덮어쓰지 않게 칸 버튼도 거둔다. -->
+                  <template v-else-if="humBlocked">—<span class="sr-only"> 조회 실패</span></template>
                   <button
                     v-else-if="isAdmin"
                     type="button"
@@ -733,7 +808,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                   <template v-else>{{ r.humanity == null ? '—' : fmtSignedInt(r.humanity) }}</template>
                 </td>
                 <td class="num pp-std pp-final">
-                  {{ fmtFinal(r) }}
+                  {{ fmtFinal(r) }}<span v-if="humBlocked" class="sr-only"> 인간미 조회 실패로 표시 중지</span>
                   <!-- 좁은 화면은 숨은 증감 열(26년 기준 대비 최종 변동)을 이 칸 아래 캡션으로 합친다. -->
                   <small v-if="finalChange(r) !== null" class="pp-sm-cap">
                     <span :class="deltaClass(finalChange(r))">
@@ -756,18 +831,18 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                 <strong>핸디 총합</strong>
                 <span class="pp-foot-step">26년 기준 {{ totalPrev }}</span>
                 <span class="pp-foot-step">27년 제안 {{ totalProposal }}</span>
-                <span class="pp-foot-step"><strong>27년 기준 {{ totalFinal }}</strong>
-                  (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)</span>
+                <span class="pp-foot-step"><strong>27년 기준 {{ totalFinalText }}</strong>
+                  <template v-if="!humBlocked">(<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)</template></span>
               </td>
               <td colspan="6" class="pp-foot-md">
                 <strong>핸디 총합</strong> : 26년 기준 {{ totalPrev }} → 27년 제안 {{ totalProposal }} →
-                <strong>27년 기준 {{ totalFinal }}</strong>
-                (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)
+                <strong>27년 기준 {{ totalFinalText }}</strong>
+                <template v-if="!humBlocked">(<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)</template>
               </td>
               <td colspan="9" class="pp-foot-lg">
                 <strong>핸디 총합</strong> : 26년 기준 {{ totalPrev }} → 27년 제안 {{ totalProposal }} →
-                <strong>27년 기준 {{ totalFinal }}</strong>
-                (<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)
+                <strong>27년 기준 {{ totalFinalText }}</strong>
+                <template v-if="!humBlocked">(<span :class="deltaClass(totalChange)">{{ fmtSignedInt(totalChange) }} {{ deltaLabel(totalChange) }}</span>)</template>
               </td>
             </tr>
           </tfoot>
@@ -816,7 +891,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
               <th scope="col">① C 평균</th>
               <th scope="col">② 가중 라운드</th>
               <th scope="col">③ 가중평균 오버파</th>
-              <th scope="col">④ 시상횟수 W/M/H</th>
+              <th scope="col">④ 가중 시상 W/M/H</th>
               <th scope="col">④ 시상 원점수</th>
               <th scope="col">⑤ 시상보정</th>
               <th scope="col">⑥ 산출핸디</th>
@@ -895,7 +970,8 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
         <HandicapDetailStep label="26년 기준 → 27년 기준" strong>
           <span>{{ selected.prev_std_hc ?? '—' }} → <span class="pp-std">{{ fmtFinal(selected) }}</span></span>
           <template #sub>
-            <span :class="deltaClass(finalChange(selected))">{{ fmtChange(finalChange(selected)) }} {{ deltaLabel(finalChange(selected)) }}</span> · 인간미 포함
+            <template v-if="humBlocked">인간미 조회 실패 · 표 위 다시 시도</template>
+            <template v-else><span :class="deltaClass(finalChange(selected))">{{ fmtChange(finalChange(selected)) }} {{ deltaLabel(finalChange(selected)) }}</span> · 인간미 포함</template>
           </template>
         </HandicapDetailStep>
         <HandicapDetailStep no="①" :step="1" label="보정 오버파 구간 평균" :formula="formulaOf(1)" @jump="goFormulaStep">
@@ -935,9 +1011,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           </template>
         </HandicapDetailStep>
         <!-- 수정 중이면 값·인간미 모두 입력 중인 값(humanityOf)이고, 이름도 "(입력 중)"으로 바꿔 확정값으로 읽히지 않게 한다. -->
-        <HandicapDetailStep no="⑨" :step="9" :label="editing ? '27년 기준 (입력 중)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
+        <HandicapDetailStep no="⑨" :step="9" :label="humBlocked ? '27년 기준 (표시 중지)' : editing ? '27년 기준 (입력 중)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
           <span class="pp-std">{{ fmtFinal(selected) }}</span>
-          <template #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
+          <template v-if="humBlocked" #sub>인간미 조회 실패 · 27년 제안 {{ selected.std_hc }} 에 인간미 미반영</template>
+          <template v-else #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
         </HandicapDetailStep>
         <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
         <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
@@ -993,6 +1070,23 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     font-weight: 600;
   }
 
+  .pp-hum-alert {
+    margin-bottom: 0.625rem;
+    padding: 0.625rem 0.75rem;
+  }
+  .pp-hum-alert-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .pp-hum-alert-body > p {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
   .pp-head-row {
     display: flex;
     flex-wrap: wrap;
@@ -1142,10 +1236,14 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     text-decoration-style: dotted;
     text-underline-offset: 3px;
   }
-  .pp-sort:focus-visible,
-  .pp-expand:focus-visible {
+  .pp-sort:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+  /* 표 이름 칸 글자 버튼은 DESIGN.md 초점 예외(offset 0)를 따른다. 좁은 성명 칸에서 바깥 링이 옆 칸에 잘리지 않게. */
+  .pp-expand:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
   }
 
   /* ── 인간미 칸 ── */

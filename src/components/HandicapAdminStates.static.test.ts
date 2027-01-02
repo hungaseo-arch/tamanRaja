@@ -72,7 +72,7 @@ describe('핸디 정책 F2 보강', () => {
 describe('핸디 정책 2027-01-01 감사 보강', () => {
   it('증감과 총합은 인간미를 더한 27년 기준으로 계산한다', () => {
     expect(table).toMatch(/function finalChange\(r: Row\)[\s\S]*finalOf\(r\)/);
-    expect(table).toMatch(/27년 제안 \{\{ totalProposal \}\} →\s*<strong>27년 기준 \{\{ totalFinal \}\}/);
+    expect(table).toMatch(/27년 제안 \{\{ totalProposal \}\} →\s*<strong>27년 기준 \{\{ totalFinalText \}\}/);
   });
   it('저장 중 확인 창은 닫히지 않고, 저장 뒤 편집 버튼으로 포커스를 돌려준다', () => {
     expect(table).toContain(':busy="saving"');
@@ -180,7 +180,8 @@ describe('핸디 정책 2027-01-01 3회차 보강', () => {
   });
   it('머리·저장 줄 버튼은 공용 size="bar" 규격을 쓰고 높이를 덮어쓰지 않는다', () => {
     expect(table).not.toContain('min-h-11 sm:min-h-0');
-    expect(table.match(/size="bar"/g)?.length).toBe(4);
+    // 내 줄 보기 · 인간미 수정 · 저장 줄 취소·저장 · 인간미 조회 실패 다시 시도
+    expect(table.match(/size="bar"/g)?.length).toBe(5);
   });
   it('로그인 회원 행이 있을 때만 "내 줄 보기"를 보인다', () => {
     expect(table).toMatch(/<Button v-if="selfRow"[^>]*@click="goSelfRow">내 줄 보기<\/Button>/);
@@ -192,5 +193,48 @@ describe('핸디 정책 2027-01-01 3회차 보강', () => {
   it('상세 창은 형식이 틀린 입력에도 NaN 대신 "—"를 보인다', () => {
     expect(table).not.toMatch(/\{\{ finalOf\(selected\) \}\}/);
     expect(table).toContain('{{ fmtFinal(selected) }}');
+  });
+});
+
+describe('핸디 정책 re7 보강', () => {
+  it('인간미 조회 실패를 빈 값으로 삼키지 않고 상태로 보관한다', () => {
+    expect(table).not.toMatch(/hum\.error \? \[\] : \(hum\.data \?\? \[\]\)\)\.map/);
+    expect(table).toContain("humError.value = hum.error ? errorCause(describeError(hum.error, '인간미를 불러오지 못했음')) : null;");
+    expect(table).toContain('return !hum.error;');
+  });
+  it('실패 중에는 27년 기준·증감·총합·상세 ⑨ 를 막는다', () => {
+    expect(table).toMatch(/function fmtFinal\(r: Row\): string \{\s+if \(humBlocked\.value\) return '—';/);
+    expect(table).toMatch(/function finalChange[\s\S]*?humBlocked\.value\) return null;/);
+    expect(table).toContain("humBlocked.value ? '— (인간미 조회 실패)'");
+    expect(table.match(/<template v-if="!humBlocked">\(<span :class="deltaClass\(totalChange\)">/g)?.length).toBe(3);
+    expect(table).toContain("humBlocked ? '27년 기준 (표시 중지)'");
+  });
+  it('실패 중에는 인간미 수정·칸 버튼·저장을 막는다', () => {
+    expect(table).toMatch(/:id="EDIT_BUTTON_ID"[\s\S]*?:disabled="humBlocked"/);
+    expect(table).toMatch(/v-else-if="humBlocked">—<span class="sr-only"> 조회 실패<\/span><\/template>\s+<button\s+v-else-if="isAdmin"/);
+    expect(table).toMatch(/function startEdit[\s\S]*?if \(humBlocked\.value\) return;/);
+    expect(table).toMatch(/function saveEdit[\s\S]*?\|\| humBlocked\.value\) return false;/);
+  });
+  it('표 위 알림에 사유와 다시 시도를 두고, 결과는 상시 live 영역이 읽는다', () => {
+    expect(table).toMatch(/<Alert v-if="humError" variant="warning"[\s\S]*?인간미 불러오기 실패[\s\S]*?@click="retryHumanity"/);
+    expect(table).toContain('<p class="sr-only" role="status" aria-live="polite">{{ humStatus }}</p>');
+    expect(table).toMatch(/async function retryHumanity[\s\S]*?humError\.value = null;[\s\S]*?focus\(/);
+  });
+  it('"읽던 곳으로" 띠는 탭을 가로채지 않고 Esc 로 닿는다', () => {
+    expect(policy).toMatch(/class="policy-return pointer-events-none[^"]*"/);
+    expect(policy).toMatch(/class="pointer-events-auto[^"]*"\s+aria-keyshortcuts="Escape"/);
+    expect(policy).toContain("{{ returnEl ? RETURN_HINT : '' }}");
+    expect(policy).toMatch(/function onReturnKey[\s\S]*?aria-modal="true"[\s\S]*?goBack\(\)/);
+  });
+  it('4번 섹션은 없는 열 대신 상세 창 ④ 를 가리킨다', () => {
+    expect(policy).not.toContain('「가중 시상횟수」 열');
+    expect(policy).toContain('상세 창 ④의 「가중 시상 W · M · H」');
+    expect(table).toContain('<template #sub>가중 시상 W');
+  });
+  it('참고 표 조회 안내는 상시 live 영역, 목차 번호 hover 는 진한 초록, 성명 버튼 초점 offset 0', () => {
+    expect(policy).not.toMatch(/courseRatingsError" class="policy-note" role="alert"/);
+    expect(policy).toMatch(/<div role="status" aria-live="polite">\s+<p v-if="courseRatingsLoading"/);
+    expect(policy).toMatch(/\.policy-toc-link:hover \.policy-toc-no \{[^}]*color: var\(--primary-strong\);/);
+    expect(table).toMatch(/\.pp-expand:focus-visible \{[^}]*outline-offset: 0;/);
   });
 });
