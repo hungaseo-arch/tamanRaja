@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attendedNoScore, droppedScores, hasDangerLine, rankHeldByOther, scoreRangeText, summarizeNotices } from './saveErrors';
+import { attendedNoScore, droppedScores, hasDangerLine, missingHcText, prevMonthLabel, rankHeldByOther, SAVE_RECOVERY_TEXT, scoreRangeText, summarizeNotices } from './saveErrors';
 
 const row = (member_id: string, score: number | null) => ({ member_id, member_name: member_id.toUpperCase(), score });
 
@@ -89,5 +89,38 @@ describe('mapSaveError 복구 경로', () => {
     expect(mapSaveError('이 달의 기록을 저장할 권한이 없습니다.')?.recovery).toBe('relogin');
     expect(mapSaveError('Host 는 한 명만 지정할 수 있습니다.')?.recovery).toBe('retry');
     expect(mapSaveError('알 수 없는 오류')).toBeNull();
+  });
+});
+
+describe('missingHcText: 당월 핸디 없는 회원 안내', () => {
+  it('전원 해당이면 이름 없이 원인 한 줄로 묶는다', () => {
+    const r = missingHcText(['홍길동', '김철수', '이영희'], 3, '2026년 12월');
+    expect(r.all).toBe(true);
+    expect(r.text).toBe('저장 불가 · 당월 핸디 산정 전(전원 3명) · 2026년 12월 결과 저장 뒤 자동 산정');
+    expect(r.text).not.toContain('홍길동');
+    expect(r.bar).toBe('2026년 12월 결과 저장 전 · 저장 불가');
+  });
+
+  it('일부만 해당이면 이름을 적는다', () => {
+    const r = missingHcText(['가'], 3, '2026년 12월');
+    expect(r.all).toBe(false);
+    expect(r.text).toContain('1명(가)');
+  });
+
+  it('해당 없으면 빈 문구', () => {
+    expect(missingHcText([], 3, '2026년 12월')).toEqual({ text: '', bar: '', all: false });
+  });
+
+  it('직전 달 표기는 1월이면 전년 12월', () => {
+    expect(prevMonthLabel('2027-01')).toBe('2026년 12월');
+    expect(prevMonthLabel('2027-05')).toBe('2027년 4월');
+    expect(prevMonthLabel('bad')).toBe('직전 달');
+  });
+});
+
+describe('복구 안내는 위치가 아니라 버튼 이름으로 가리킨다', () => {
+  it("'아래 버튼' 표현 없음, 재로그인은 로그인 위치 명시", () => {
+    expect(Object.values(SAVE_RECOVERY_TEXT).join(' ')).not.toContain('아래 버튼');
+    expect(SAVE_RECOVERY_TEXT.relogin).toContain('화면 위 계정(로그인) 버튼');
   });
 });

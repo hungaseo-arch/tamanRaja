@@ -9,6 +9,8 @@ import {
   attendedNoScore,
   droppedScores,
   hasDangerLine,
+  missingHcText,
+  prevMonthLabel,
   rankHeldByOther,
   scoreRangeText,
   summarizeNotices,
@@ -309,9 +311,11 @@ function enterEdit(): void {
     const res = responses.value;
     for (const row of props.monthlyData) localAttendance[row.member_id] = res[row.member_id] === true;
   } else {
+    // 참석 판정은 읽기 화면과 같은 isPresent(참석 표시 또는 스코어 있음)다. attended 가 false 인데 스코어가
+    // 있는 예전 행을 불참·빈 스코어로 시드하면 손대지 않아도 '저장 시 스코어 삭제'가 뜬다.
     for (const row of props.monthlyData) {
-      localAttendance[row.member_id] = row.attended;
-      if (row.attended && row.score !== null) {
+      localAttendance[row.member_id] = isPresent(row);
+      if (row.score !== null) {
         localScores[row.member_id] = String(row.score);
       }
     }
@@ -329,15 +333,16 @@ function enterEdit(): void {
 // 좁은 폭 보조 줄의 차월 핸디. 편집 중이면 입력으로 계산한 값, 아니면 저장된 값이다.
 function miniNextHc(row: MonthlyRow): number | null {
   if (isEditing.value) return localNextHc[row.member_id] ?? null;
-  return row.attended && row.score !== null ? row.next_hc : null;
+  // 읽기 칸(차월 핸디 열)과 같은 기준: 스코어가 있으면 곧 참석(isPresent).
+  return row.score !== null ? row.next_hc : null;
 }
 
 function getLocalNet(row: MonthlyRow): string {
   const raw = localScores[row.member_id];
   if (!raw) return '';
   if (row.app_hc === null) return '';
-  const score = parseInt(raw, 10);
-  if (isNaN(score)) return '';
+  const score = parseScore(raw);
+  if (score === null) return '';
   const net = score - row.app_hc;
   return (net >= 0 ? '+' : '') + net;
 }
@@ -474,14 +479,14 @@ function scoredRows(): ScoredRow[] {
       // 스코어와 같아져 조 편성·Winner 판정까지 어긋나므로 아예 뺀다.
       if (row.app_hc === null) return false;
       const val = localScores[row.member_id];
-      return val !== undefined && val !== '' && !isNaN(parseInt(val, 10));
+      return parseScore(val) !== null;
     })
     .map((row) => ({
       member_id: row.member_id,
       std_hc: row.std_hc,
       app_hc: row.app_hc as number,
       prev_result_group: row.prev_result_group,
-      score: parseInt(localScores[row.member_id], 10),
+      score: parseScore(localScores[row.member_id]) as number,
     }));
 }
 
@@ -521,7 +526,8 @@ function computeAutoFields(): void {
 // 저장값이 비어 있으면 자동 계산에 맡긴다(없는 값을 만들어 내지 않는다).
 function preserveStoredManual(): void {
   for (const row of props.monthlyData) {
-    if (!row.attended || row.score === null) continue;
+    // 시드(enterEdit)와 같은 기준: 스코어가 있는 행(isPresent)만 본다.
+    if (row.score === null) continue;
     const id = row.member_id;
     // 공백 차이만 있는 저장값은 계산과 같은 값으로 본다(수동 지정 오탐 방지).
     if (row.result_group?.trim() && row.result_group.trim() !== localGroups[id]) {
@@ -624,12 +630,20 @@ function requestResetManual(): void {
 // 저장 전에 막는다.
 const SCORE_MIN = -20;
 const SCORE_MAX = 60;
+// 서버(save_meeting_results)는 손질한 원문 문자열을 ^-?\d{1,3}$ 로 검사한다. 화면 검증·Net·조 계산도
+// 같은 규칙 하나로 읽어야 "5.0"·"+5"·"1e1" 처럼 화면에서 통과하고 저장에서 거절되는 값이 생기지 않는다.
+const SCORE_PATTERN = /^-?\d{1,3}$/;
+function parseScore(raw: string | undefined): number | null {
+  const t = (raw ?? '').trim();
+  if (!SCORE_PATTERN.test(t)) return null;
+  const n = Number(t);
+  return n < SCORE_MIN || n > SCORE_MAX ? null : n;
+}
 
 function isScoreInvalid(memberId: string): boolean {
   const raw = localScores[memberId];
   if (raw === undefined || raw.trim() === '') return false;
-  const n = Number(raw);
-  return !Number.isInteger(n) || n < SCORE_MIN || n > SCORE_MAX;
+  return parseScore(raw) === null;
 }
 
 // 표와 같은 이름순이라 첫 이름이 곧 표에서 첫 오류 칸이다.
@@ -671,6 +685,15 @@ const missingHcNames = computed(() =>
       || !!localScores[row.member_id]?.trim(),
     )
     .map((row) => row.member_name),
+);
+// 표 위 문단·저장 줄·진입 전 안내 공용 문구. 전원 해당(직전 달 결과 미저장)이면 이름 대신 원인 한 줄이다.
+const missingHc = computed(() =>
+  missingHcText(missingHcNames.value, props.monthlyData.length, prevMonthLabel(props.yearMonth)),
+);
+// '기록 입력' 버튼을 누르기 전에 저장 가능 여부를 알린다. 치르기 전 달에서 막힐 일을 편집에 들어간 뒤에야
+// 알게 되지 않게 한다. 진입은 막지 않는다(참석 응답·날짜 확인은 가능). 저장은 handleSave 가 막는다.
+const entryHcNote = computed(() =>
+  canManage.value && !isEditing.value && props.isFutureMonth ? missingHc.value.text : '',
 );
 
 // Winner·Medalist·Host 는 월 1명. 예전 저장값이 겹쳐 들어온 경우처럼 편집 중 중복이 남아 있으면 저장을 막는다.
@@ -720,7 +743,7 @@ function handleSave(): void {
   if (props.saveState === 'saving') return;
   // aria-disabled 버튼은 눌린다. 반응 없이 끝나지 않게 막힌 사유를 한 번 더 읽힌다.
   if (missingHcNames.value.length > 0) {
-    announce('당월 핸디 없어 저장 불가 · 직전 달 결과 저장 후 저장 가능');
+    announce(missingHc.value.all ? missingHc.value.text : '당월 핸디 없어 저장 불가 · 직전 달 결과 저장 후 저장 가능');
     return;
   }
   if (invalidScoreNames.value.length > 0) {
@@ -739,6 +762,8 @@ function handleSave(): void {
   }
   validationError.value = false;
   const lines = saveSummaryLines();
+  // 변경 없이 누른 저장. 차월 핸디 재계산 등으로 다시 저장할 수는 있어 막지 않고, 확인 창 첫 줄에 알린다.
+  if (!isDirty.value) lines.unshift('변경 없음 · 같은 값으로 다시 저장');
   const hasDelete = hasDangerLine(lines);
   askConfirm({
     title: '저장 확인',
@@ -971,6 +996,13 @@ const tableMaxHeightStyle = computed(() => ({
     saveBarHeight.value > 0 ? `${saveBarHeight.value}px` : '4rem'
   })`,
 }));
+// 저장 줄에 상태 한 줄 말고 실패·시상 이동·주의 문구가 붙었는지. 좁은 화면에서는 글 칸을 한 줄 전체로 펴고
+// 버튼 줄을 아래로 내린다(버튼 옆 약 200px 에서 문구가 여러 줄로 접혀 표 상자 높이를 먹던 문제).
+const barStacked = computed(() =>
+  props.saveState === 'error' || !!rankMoveNote.value || !!saveBarNotice.value.brief,
+);
+// 좁은 화면 저장 줄 글 칸 높이 상한: 약 4줄(5rem), 낮은 가로 화면은 화면 높이의 20%. 넘치면 칸 안에서 스크롤한다.
+const BAR_TEXT_CAP = 'max-md:basis-full max-md:max-h-[min(5rem,20dvh)] max-md:overflow-y-auto';
 // 아직 치르지 않은 달의 읽기 화면은 차월 핸디·스코어·Net·결과가 전부 '-' 라 열을 뺀다.
 const showResultCols = computed(() => !props.isFutureMonth || isEditing.value);
 
@@ -1056,7 +1088,8 @@ function responseNote(row: MonthlyRow): string | null {
   if (!props.isFutureMonth) return null;
   const v = responses.value[row.member_id];
   if ((v === true) === (localAttendance[row.member_id] === true)) return null;
-  return `응답 ${responseLabel(v).text}`;
+  // 미응답 회원은 "응답 미응답"이 아니라 "응답 없음"이다.
+  return v === undefined ? '응답 없음' : `응답 ${responseLabel(v).text}`;
 }
 // 골프장이 아직 없으면 구분자('-')를 아예 붙이지 않는다 — "2026년 8월 1일 - "
 // 처럼 구분자만 남는 문제 (P1-1)
@@ -1395,7 +1428,15 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             @click="requestCancel"
           >취소</Button>
           <!-- 아직 치르지 않은 달은 조회 상태로 열고 이 버튼으로 입력에 들어간다. -->
-          <Button v-else size="xs" variant="outline" class="flex-1 gap-1 sm:flex-none" ref="editEntryRef" @click="enterEdit">
+          <Button
+            v-else
+            size="xs"
+            variant="outline"
+            class="flex-1 gap-1 sm:flex-none"
+            ref="editEntryRef"
+            :aria-describedby="entryHcNote ? 'monthly-entry-hc' : undefined"
+            @click="enterEdit"
+          >
             <PenLine class="h-4 w-4" aria-hidden="true" />{{ isFutureMonth ? '기록 입력' : '수정' }}
           </Button>
         </template>
@@ -1470,6 +1511,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
 
       <!-- 편집 기한 규칙. 기한이 지나 '수정' 버튼이 사라지거나 잠금 해제로 바뀌는 이유를 버튼 가까이 적는다. -->
       <p v-if="editRuleNote" id="monthly-edit-rule" class="m-0 text-sm text-muted-foreground">{{ editRuleNote }}</p>
+      <!-- 치르기 전 달의 저장 가능 여부(진입 전). '기록 입력' 버튼이 aria-describedby 로 잇는다. -->
+      <p v-if="entryHcNote" id="monthly-entry-hc" class="m-0 text-sm text-muted-foreground">{{ entryHcNote }}</p>
 
       <!-- 잠금 해제로 확정된 달을 고치는 중. 저장 확인 창에서만 보이던 사유를 여기 둔다. -->
       <p v-if="isEditing && unlockReason" class="m-0 flex items-start gap-1.5 text-sm text-muted-foreground">
@@ -1486,7 +1529,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         id="monthly-missing-hc"
         class="m-0 text-sm text-destructive"
       >
-        당월 핸디 없는 회원({{ missingHcNames.join(', ') }}) · 직전 달 결과 저장 후 저장 가능
+        {{ missingHc.text }}
       </p>
       <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
       <p
@@ -1588,7 +1631,6 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                 <!-- 가로 스크롤에도 회원명은 남는다 — 어느 행인지 잃지 않도록 -->
                 <TableHead
                   class="font-bold text-foreground whitespace-nowrap sticky left-0 z-30 bg-card"
-                  :aria-sort="canSortByNet ? (netSortActive ? 'none' : 'ascending') : undefined"
                 >회원</TableHead>
                 <TableHead v-if="isFutureMonth || isEditing" class="font-bold text-center whitespace-nowrap">{{ isEditing ? '참석' : '참석 여부' }}</TableHead>
                 <TableHead class="font-bold text-center hidden sm:table-cell">기준핸디</TableHead>
@@ -1860,13 +1902,16 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
     <!-- 편집 모드 하단 고정 저장 줄. 긴 표를 입력하는 동안에도 저장·취소가 엄지 닿는 곳에
          남는다. main 이 스크롤을 맡으므로 sticky bottom-0 이 하단 탭 바로 위에 붙는다.
          sm 이상은 위쪽 툴바의 저장·취소도 함께 둔다. 그림자 대신 테두리로 표와 구분한다.
-         상태 문구는 항상 있는 polite 영역이고, 저장 실패만 alert 노드를 새로 넣어 바로 읽힌다. -->
+         상태 문구는 항상 있는 polite 영역이고, 저장 실패만 alert 노드를 새로 넣어 바로 읽힌다.
+         좁은 화면(md 미만, 표가 스스로 스크롤하는 폭)에서 실패·주의 문구가 붙으면(barStacked) 글 칸을
+         버튼 옆 약 200px 에 묶지 않고 한 줄 전체로 펴고, 버튼 줄(복구·취소·저장)을 그 아래로 내린다.
+         글 칸은 높이 상한(BAR_TEXT_CAP, 넘치면 칸 안 스크롤)을 둬 표 상자 높이(--monthly-table-max-h)를 지킨다. -->
     <div
       v-if="canManage && isEditing"
       ref="saveBarEl"
-      class="sticky bottom-0 z-20 -mx-1 flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2"
+      :class="cn('sticky bottom-0 z-20 -mx-1 flex items-center gap-2 rounded-md border border-input bg-card px-3 py-2', barStacked && 'max-md:flex-wrap')"
     >
-      <div class="min-w-0 flex-1 text-sm">
+      <div :class="cn('min-w-0 flex-1 text-sm', barStacked && BAR_TEXT_CAP)">
         <!-- 오류·상태·주의를 따로 둔다. 실패 사유 아래에 복구 경로(saveRecovery)를 적는다 — 입력이 지워지는
              행동(새로고침·재로그인·취소)을 먼저 권하지 않는다. 실패 뒤 입력을 고치면(errorStale) 실패 문구는
              '지난 저장 실패' 보조 줄로 낮추고 아래 실시간 상태 줄을 다시 보인다. 주의 줄은 실패 중에도 남는다. -->
@@ -1879,30 +1924,6 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           id="monthly-save-error"
           class="m-0 text-muted-foreground wrap-break-word"
         >지난 저장 실패: {{ props.saveError || '저장 실패' }}</p>
-        <Button
-          v-if="props.saveState === 'error' && props.saveRecovery === 'reload'"
-          size="bar"
-          variant="outline"
-          class="mt-1"
-          :disabled="props.reloading"
-          @click="emit('reload-keep-input')"
-        >{{ props.reloading ? '불러오는 중…' : '최신 기록 불러오기' }}</Button>
-        <!-- 수정 기한 지남(관리자): 입력을 그대로 둔 채 사유만 적고 다시 저장한다. 취소 후 재입력을 시키지 않는다. -->
-        <Button
-          v-if="props.saveState === 'error' && props.saveRecovery === 'unlock' && showUnlock"
-          size="bar"
-          variant="outline"
-          class="mt-1 gap-1"
-          @click="openUnlock"
-        ><LockOpen class="h-4 w-4" aria-hidden="true" />잠금 해제 후 저장</Button>
-        <!-- 재로그인·기한 지남(전월 Host): 입력이 지워지기 전에 글자로 복사해 둔다. 손으로 옮겨 적지 않는다. -->
-        <Button
-          v-if="props.saveState === 'error' && (props.saveRecovery === 'relogin' || props.saveRecovery === 'blocked')"
-          size="bar"
-          variant="outline"
-          class="mt-1 gap-1"
-          @click="copyInput"
-        ><Copy class="h-4 w-4" aria-hidden="true" />{{ copyState === 'done' ? '복사 완료 · 다시 복사' : '입력값 복사' }}</Button>
         <p
           v-show="props.saveState !== 'error' || errorStale"
           class="m-0"
@@ -1911,7 +1932,9 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         >
           <template v-if="props.saveState === 'saving'">저장 중…</template>
           <!-- 이름은 낭독에서 뺀다. 스코어를 칠 때마다 이름이 바뀌어 polite 영역이 끼어들지 않게,
-               상태(막힘·오류 있음)가 바뀔 때만 읽힌다. 이름 전체는 표 위 문단(aria-describedby 대상)에 있다. -->
+               상태(막힘·오류 있음)가 바뀔 때만 읽힌다. 이름 전체는 표 위 문단(aria-describedby 대상)에 있다.
+               전원 해당(직전 달 결과 미저장)이면 이름 대신 원인 한 줄(missingHc.bar)이다. -->
+          <template v-else-if="missingHc.all">{{ missingHc.bar }}</template>
           <template v-else-if="missingHcNames.length">당월 핸디 없어 저장 불가<span aria-hidden="true">: {{ namesBrief(missingHcNames) }}</span></template>
           <template v-else-if="invalidScoreNames.length">스코어 범위 오류<span aria-hidden="true">: {{ namesBrief(invalidScoreNames) }}</span></template>
           <template v-else-if="duplicateRankText">시상 중복 · 월 1명<span aria-hidden="true">: {{ duplicateRankText }}</span></template>
@@ -1936,23 +1959,50 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
           <span class="sr-only">{{ saveBarNotice.full }}</span>
         </p>
       </div>
-      <Button
-        size="bar"
-        variant="outline"
-        class="shrink-0"
-        :disabled="props.saveState === 'saving'"
-        @click="requestCancel"
-      >취소</Button>
-      <Button
-        size="bar"
-        class="shrink-0"
-        ref="saveBarSaveRef"
-        :class="SAVE_BLOCKED_CLASS"
-        :disabled="props.saveState === 'saving'"
-        :aria-disabled="!!saveBlockedBy || undefined"
-        :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
-        @click="handleSave"
-      >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
+      <!-- 버튼 줄. 복구 버튼은 글 칸 안이 아니라 취소·저장 옆에 둔다 — 글 칸 높이 상한에 밀려 가려지지 않고,
+           좁은 화면에서도 별도 줄을 차지하지 않는다. 복구 안내 문구는 버튼 이름('최신 기록 불러오기' 등)으로 가리킨다. -->
+      <div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <Button
+          v-if="props.saveState === 'error' && props.saveRecovery === 'reload'"
+          size="bar"
+          variant="outline"
+          :disabled="props.reloading"
+          @click="emit('reload-keep-input')"
+        >{{ props.reloading ? '불러오는 중…' : '최신 기록 불러오기' }}</Button>
+        <!-- 수정 기한 지남(관리자): 입력을 그대로 둔 채 사유만 적고 다시 저장한다. 취소 후 재입력을 시키지 않는다. -->
+        <Button
+          v-if="props.saveState === 'error' && props.saveRecovery === 'unlock' && showUnlock"
+          size="bar"
+          variant="outline"
+          class="gap-1"
+          @click="openUnlock"
+        ><LockOpen class="h-4 w-4" aria-hidden="true" />잠금 해제 후 저장</Button>
+        <!-- 재로그인·기한 지남(전월 Host): 입력이 지워지기 전에 글자로 복사해 둔다. 손으로 옮겨 적지 않는다. -->
+        <Button
+          v-if="props.saveState === 'error' && (props.saveRecovery === 'relogin' || props.saveRecovery === 'blocked')"
+          size="bar"
+          variant="outline"
+          class="gap-1"
+          @click="copyInput"
+        ><Copy class="h-4 w-4" aria-hidden="true" />{{ copyState === 'done' ? '복사 완료 · 다시 복사' : '입력값 복사' }}</Button>
+        <Button
+          size="bar"
+          variant="outline"
+          class="shrink-0"
+          :disabled="props.saveState === 'saving'"
+          @click="requestCancel"
+        >취소</Button>
+        <Button
+          size="bar"
+          class="shrink-0"
+          ref="saveBarSaveRef"
+          :class="SAVE_BLOCKED_CLASS"
+          :disabled="props.saveState === 'saving'"
+          :aria-disabled="!!saveBlockedBy || undefined"
+          :aria-describedby="saveBlockedBy ?? (props.saveState === 'error' ? 'monthly-save-error' : undefined)"
+          @click="handleSave"
+        >{{ props.saveState === 'saving' ? '저장 중…' : '저장' }}</Button>
+      </div>
     </div>
 
     <!-- 회원 한 명의 그달 기록 전부 -->

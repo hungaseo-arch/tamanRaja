@@ -44,10 +44,10 @@ export function mapSaveErrorText(text: string): string | null {
 // 어느 경우에도 입력이 지워지는 행동(새로고침·재로그인)을 먼저 권하지 않는다.
 export const SAVE_RECOVERY_TEXT: Record<SaveRecovery, string> = {
   retry: '입력값 그대로 유지 · 확인 후 다시 저장',
-  reload: '입력값 그대로 유지 · 아래 버튼으로 최신 기록만 다시 불러오기',
-  relogin: '다시 로그인하면 입력 삭제 · 아래 버튼으로 입력값 복사 후 로그인',
-  blocked: '다시 저장해도 같은 결과 · 취소하면 입력 삭제 · 아래 버튼으로 입력값 복사 후 취소',
-  unlock: '입력값 그대로 유지 · 아래 버튼으로 사유 기록 후 다시 저장',
+  reload: "입력값 그대로 유지 · '최신 기록 불러오기'로 최신 기록만 다시 받기",
+  relogin: "다시 로그인하면 입력 삭제 · '입력값 복사' 후 화면 위 계정(로그인) 버튼으로 다시 로그인",
+  blocked: "다시 저장해도 같은 결과 · 취소하면 입력 삭제 · '입력값 복사' 후 취소",
+  unlock: "입력값 그대로 유지 · '잠금 해제 후 저장'으로 사유 기록 후 다시 저장",
 };
 
 // ── 저장 확인 창·저장 줄 공용 판정 ─────────────────────────────────────────────
@@ -123,4 +123,39 @@ export function summarizeNotices(notices: readonly string[]): { brief: string; f
 // 스코어 범위 오류 문구. 평소 힌트와 저장 시도 뒤 문구가 같은 한 벌이다.
 export function scoreRangeText(min: number, max: number, names: readonly string[]): string {
   return `스코어 범위 오류(오버파 ${min}~${max} 정수, 총타수 아님): ${names.join(', ')}`;
+}
+
+// 당월 핸디 없는 회원 안내. 치르기 전 달에서 직전 달 결과가 아직 저장되지 않았으면 전원이 해당한다 —
+// 이름 20여 개를 빨강으로 나열하면 개인 문제로 읽힌다. 전원이면 원인(직전 달 결과 저장 뒤 산정) 한 줄로 묶고,
+// 일부면 이름을 적는다. 저장은 그대로 막는다(서버 save_meeting_results no_handicap 이 거절한다).
+// prevLabel: 직전 달 표기(예: '2026년 12월'). bar 는 저장 줄 한 줄용 짧은 문구.
+export function missingHcText(
+  names: readonly string[],
+  total: number,
+  prevLabel: string,
+): { text: string; bar: string; all: boolean } {
+  if (names.length === 0) return { text: '', bar: '', all: false };
+  const all = total > 0 && names.length >= total;
+  if (all) {
+    return {
+      text: `저장 불가 · 당월 핸디 산정 전(전원 ${names.length}명) · ${prevLabel} 결과 저장 뒤 자동 산정`,
+      bar: `${prevLabel} 결과 저장 전 · 저장 불가`,
+      all,
+    };
+  }
+  return {
+    text: `당월 핸디 없는 회원 ${names.length}명(${names.join(', ')}) · ${prevLabel} 결과 저장 후 저장 가능`,
+    bar: '당월 핸디 없어 저장 불가',
+    all,
+  };
+}
+
+// 직전 달 표기. 'YYYY-MM' → 'YYYY년 M월'. 형식이 어긋나면 '직전 달'.
+export function prevMonthLabel(yearMonth: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(yearMonth);
+  if (!m) return '직전 달';
+  let y = Number(m[1]);
+  let mo = Number(m[2]) - 1;
+  if (mo === 0) { y -= 1; mo = 12; }
+  return `${y}년 ${mo}월`;
 }

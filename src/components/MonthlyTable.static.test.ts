@@ -590,3 +590,71 @@ describe('월간 9차 P2 정리 (2027-01-02)', () => {
     expect(page).toContain("c.name.replace(/\\s+/g, '') === courseKey");
   });
 });
+
+describe('월간 기록 re11 P2·P3 정리', () => {
+  it('다음 달 계획: 전원 당월 핸디 없음은 이름 나열 대신 원인 한 줄로 묶고 저장은 계속 막는다', () => {
+    expect(table).toContain('missingHcText(missingHcNames.value, props.monthlyData.length, prevMonthLabel(props.yearMonth))');
+    expect(table).not.toContain("당월 핸디 없는 회원({{ missingHcNames.join(', ') }})");
+    expect(table).toContain('{{ missingHc.text }}');
+    expect(table).toContain('<template v-else-if="missingHc.all">{{ missingHc.bar }}</template>');
+    // 저장 차단은 그대로(서버 no_handicap 거절과 같은 규칙)
+    expect(table).toContain("if (missingHcNames.value.length > 0) return 'monthly-missing-hc';");
+    expect(table).toMatch(/if \(missingHcNames\.value\.length > 0\) \{\s*announce\([\s\S]*?\);\s*return;/);
+  });
+
+  it("'기록 입력' 진입 전에 저장 가능 여부를 버튼 설명으로 알린다", () => {
+    expect(table).toMatch(/const entryHcNote = computed\(\(\) =>\s*canManage\.value && !isEditing\.value && props\.isFutureMonth \? missingHc\.value\.text : ''/);
+    expect(table).toContain('<p v-if="entryHcNote" id="monthly-entry-hc"');
+    expect(table).toContain(":aria-describedby=\"entryHcNote ? 'monthly-entry-hc' : undefined\"");
+  });
+
+  it('375px 저장 줄: 문구가 붙으면 글 칸을 한 줄 전체로 펴고 높이 상한, 복구 버튼은 버튼 줄로', () => {
+    expect(table).toContain("barStacked && 'max-md:flex-wrap'");
+    expect(table).toContain("const BAR_TEXT_CAP = 'max-md:basis-full max-md:max-h-[min(5rem,20dvh)] max-md:overflow-y-auto';");
+    expect(table).toContain("cn('min-w-0 flex-1 text-sm', barStacked && BAR_TEXT_CAP)");
+    // 복구 버튼이 글 칸 안(mt-1 줄)으로 돌아가지 않는다
+    expect(table).not.toMatch(/size="bar"\s+variant="outline"\s+class="mt-1/);
+    const buttonRow = table.slice(table.indexOf('<div class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">'));
+    expect(buttonRow.indexOf("'최신 기록 불러오기'")).toBeGreaterThan(-1);
+    expect(buttonRow.indexOf("'최신 기록 불러오기'")).toBeLessThan(buttonRow.indexOf('@click="handleSave"'));
+  });
+
+  it('치른 달 편집 시드는 읽기 화면과 같은 isPresent 기준(참석 false·스코어 있음 행도 참석·스코어 유지)', () => {
+    expect(table).toContain('localAttendance[row.member_id] = isPresent(row);');
+    expect(table).not.toContain('localAttendance[row.member_id] = row.attended;');
+    expect(table).not.toContain('if (row.attended && row.score !== null) {');
+    expect(table).not.toContain('if (!row.attended || row.score === null) continue;');
+  });
+
+  it('회원 머리글은 정렬 조작이 없어 aria-sort 를 두지 않는다(Net 머리글만)', () => {
+    expect(table).not.toContain("(netSortActive ? 'none' : 'ascending')");
+    expect((table.match(/:aria-sort=/g) ?? []).length).toBe(1);
+  });
+
+  it('미응답 회원 응답 메모는 "응답 없음", 변경 없는 저장은 확인 창 첫 줄에 알린다', () => {
+    expect(table).toContain("return v === undefined ? '응답 없음' : `응답 ${responseLabel(v).text}`;");
+    expect(table).toContain("if (!isDirty.value) lines.unshift('변경 없음 · 같은 값으로 다시 저장');");
+  });
+});
+
+describe('스코어 검증 : 서버 규칙과 한 기준', () => {
+  const server = readFileSync('supabase/migrations/20261021000300_p8_save_meeting_results.sql', 'utf8');
+  it('화면 정규식이 서버 save_meeting_results 정규식과 같다', () => {
+    const src = table.match(/const SCORE_PATTERN = \/(.+)\/;/)?.[1];
+    expect(src).toBe('^-?\\d{1,3}$');
+    expect(server).toContain("btrim(e->>'score') ~ '^-?\\d{1,3}$'");
+  });
+  it('"5.0"·"+5"·"1e1"·" 5 " 판정이 서버와 일치한다', () => {
+    const re = new RegExp(table.match(/const SCORE_PATTERN = \/(.+)\/;/)![1]);
+    const ok = (v: string) => re.test(v.trim());
+    expect(['5.0', '+5', '1e1', '0x5', '5a', '']).toEqual(['5.0', '+5', '1e1', '0x5', '5a', ''].filter((v) => !ok(v)));
+    expect(['5', '-3', ' 12 ', '-05', '60'].every(ok)).toBe(true);
+  });
+  it('검증·Net·조 계산이 모두 parseScore 하나를 쓴다', () => {
+    expect(table).not.toMatch(/parseInt\(/);
+    expect(table).not.toMatch(/const n = Number\(raw\)/);
+    expect(table).toMatch(/function isScoreInvalid[\s\S]{0,200}parseScore\(raw\) === null/);
+    expect(table).toMatch(/const score = parseScore\(raw\);/);
+    expect(table).toMatch(/return parseScore\(val\) !== null;/);
+  });
+});
