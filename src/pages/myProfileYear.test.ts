@@ -741,6 +741,6 @@ describe('15차 P2 : 랭킹 상세 지표 순서·반올림 안내', () => {
     expect(ranking).toContain("rankBasis === key ? '평균 스코어 · 기준' : '평균 스코어'");
   });
   it('순위 규칙에 반올림 전 값 비교를 적는다', () => {
-    expect(ranking).toContain('평균 비교 : 반올림 전 값 기준 · 화면(소수 1자리)이 같아도 순위가 다를 수 있음');
+    expect(ranking).toContain('평균 비교 : 반올림 전 값 기준 · 화면 표시(평균 스코어 소수 1자리, 평균 Net 소수 2자리)가 같아도 순위가 다를 수 있음');
   });
 });
