@@ -3,29 +3,49 @@
 // null 을 돌려주고, 부르는 쪽이 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
 // 규칙마다 실제 서버 문장으로 테스트를 고정해 두었다(MonthlyTable.static.test.ts).
 // 아래쪽에는 저장 확인 창·저장 줄 공용 판정(삭제 인원·시상 충돌·주의 요약)도 둔다(saveErrors.test.ts).
-export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string }[] = [
-  { pattern: /연월 형식이 올바르지 않습니다/, text: () => '조회 중인 달 정보 오류 · 새로고침 후 다시 입력' },
-  { pattern: /저장할 회원 행이 없습니다/, text: () => '저장할 회원 없음 · 새로고침 후 다시 입력' },
-  { pattern: /경기일을 입력/, text: () => '경기일 없음 · 모임 날짜 입력 후 다시 저장' },
-  { pattern: /저장할 권한이 없습니다/, text: () => '저장 권한 없음(관리자·전월 Host 한정) · 다시 로그인 후 시도' },
-  { pattern: /스코어는 (-?\d+)~(-?\d+) 사이의 정수여야 합니다\s*[—-]\s*(.+)$/, text: (m) => `스코어 범위 오류(${m[1]}~${m[2]} 정수) · 확인할 회원 ${m[3].trim()}` },
-  { pattern: /당월 핸디가 없는 회원이 있어 저장할 수 없습니다\s*[—-]\s*([^.]+)/, text: (m) => `당월 핸디 없는 회원(${m[1].trim()}) · 직전 달 결과 저장 후 다시 저장` },
-  { pattern: /Host 는 한 명만/, text: () => 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장' },
-  { pattern: /Host 지정이 결과 표와 맞지 않습니다/, text: () => 'Host 지정이 최신 기록과 다름 · 새로고침 후 다시 입력' },
-  { pattern: /회원 행이 비었거나/, text: () => '회원 목록이 최신과 다름 · 새로고침 후 다시 입력' },
-  { pattern: /조는 1등조·2등조/, text: () => '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장' },
-  { pattern: /시상은 Winner·Medalist·Host/, text: () => '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장' },
+// 실패 뒤 입력을 살리는 복구 경로. 저장 줄 둘째 줄과 버튼이 이 값으로 갈린다.
+// - retry  : 입력을 고쳐 그대로 다시 저장
+// - reload : 화면 안에서 최신 기록만 다시 불러온 뒤 저장(입력값 유지). 새로고침은 입력을 지우므로 권하지 않는다
+// - relogin: 다시 로그인해야 함. 로그인하면 입력이 지워지므로 먼저 입력값을 옮겨 두라고 적는다
+// - blocked: 이 편집으로는 저장할 수 없음(수정 기한 지남). 취소하면 입력이 지워지므로 먼저 옮겨 두라고 적는다
+export type SaveRecovery = 'retry' | 'reload' | 'relogin' | 'blocked';
+
+export const SAVE_ERROR_RULES: { pattern: RegExp; text: (m: RegExpMatchArray) => string; recovery: SaveRecovery }[] = [
+  { pattern: /연월 형식이 올바르지 않습니다/, text: () => '조회 중인 달 정보 오류 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
+  { pattern: /저장할 회원 행이 없습니다/, text: () => '저장할 회원 없음 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
+  { pattern: /경기일을 입력/, text: () => '경기일 없음 · 모임 날짜 입력 후 다시 저장', recovery: 'retry' },
+  { pattern: /저장할 권한이 없습니다/, text: () => '저장 권한 없음(관리자·전월 Host 한정) · 로그인 계정 확인 필요', recovery: 'relogin' },
+  { pattern: /스코어는 (-?\d+)~(-?\d+) 사이의 정수여야 합니다\s*[—-]\s*(.+)$/, text: (m) => `스코어 범위 오류(${m[1]}~${m[2]} 정수) · 확인할 회원 ${m[3].trim()}`, recovery: 'retry' },
+  { pattern: /당월 핸디가 없는 회원이 있어 저장할 수 없습니다\s*[—-]\s*([^.]+)/, text: (m) => `당월 핸디 없는 회원(${m[1].trim()}) · 직전 달 결과 저장 후 다시 저장`, recovery: 'retry' },
+  { pattern: /Host 는 한 명만/, text: () => 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장', recovery: 'retry' },
+  { pattern: /Host 지정이 결과 표와 맞지 않습니다/, text: () => 'Host 지정이 최신 기록과 다름 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
+  { pattern: /회원 행이 비었거나/, text: () => '회원 목록이 최신과 다름 · 최신 기록 불러온 뒤 다시 저장', recovery: 'reload' },
+  { pattern: /조는 1등조·2등조/, text: () => '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장', recovery: 'retry' },
+  { pattern: /시상은 Winner·Medalist·Host/, text: () => '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장', recovery: 'retry' },
   // 20270102000100_p22 배제 제약. RPC 안에서 나는 제약 위반이라 서버 문장 대신 제약 이름으로 맞춘다.
-  { pattern: /meeting_results_single_award/, text: () => 'Winner·Medalist 중복 · 월 1명만 남긴 뒤 다시 저장' },
+  { pattern: /meeting_results_single_award/, text: () => 'Winner·Medalist 중복 · 월 1명만 남긴 뒤 다시 저장', recovery: 'retry' },
 ];
 
-export function mapSaveErrorText(text: string): string | null {
+export function mapSaveError(text: string): { text: string; recovery: SaveRecovery } | null {
   for (const rule of SAVE_ERROR_RULES) {
     const m = text.match(rule.pattern);
-    if (m) return rule.text(m);
+    if (m) return { text: rule.text(m), recovery: rule.recovery };
   }
   return null;
 }
+
+export function mapSaveErrorText(text: string): string | null {
+  return mapSaveError(text)?.text ?? null;
+}
+
+// 저장 줄 둘째 줄(복구 안내). 첫 줄의 다음 행동과 어긋나지 않게 복구 경로마다 한 벌이다.
+// 어느 경우에도 입력이 지워지는 행동(새로고침·재로그인)을 먼저 권하지 않는다.
+export const SAVE_RECOVERY_TEXT: Record<SaveRecovery, string> = {
+  retry: '입력값 그대로 유지 · 확인 후 다시 저장',
+  reload: '입력값 그대로 유지 · 아래 버튼으로 최신 기록만 다시 불러오기',
+  relogin: '다시 로그인하면 입력 삭제 · 입력값 옮겨 적은 뒤 로그인',
+  blocked: '다시 저장해도 같은 결과 · 취소하면 입력 삭제, 입력값 옮겨 적은 뒤 취소',
+};
 
 // ── 저장 확인 창·저장 줄 공용 판정 ─────────────────────────────────────────────
 // 화면 상태에 의존하지 않는 순수 함수로 두어 단위 테스트로 기준을 고정한다(saveErrors.test.ts).

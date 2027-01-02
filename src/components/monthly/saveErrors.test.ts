@@ -80,3 +80,14 @@ describe('scoreRangeText', () => {
     expect(scoreRangeText(-20, 60, ['A', 'B'])).toBe('스코어 범위 오류(오버파 -20~60 정수, 총타수 아님): A, B');
   });
 });
+
+describe('mapSaveError 복구 경로', () => {
+  it('최신 기록과 다른 거절은 화면 안 불러오기(reload), 권한은 relogin, 입력 문제는 retry', async () => {
+    const { mapSaveError } = await import('./saveErrors');
+    expect(mapSaveError('회원 행이 비었거나 중복되었거나 없는 회원입니다.')?.recovery).toBe('reload');
+    expect(mapSaveError('Host 지정이 결과 표와 맞지 않습니다.')?.recovery).toBe('reload');
+    expect(mapSaveError('이 달의 기록을 저장할 권한이 없습니다.')?.recovery).toBe('relogin');
+    expect(mapSaveError('Host 는 한 명만 지정할 수 있습니다.')?.recovery).toBe('retry');
+    expect(mapSaveError('알 수 없는 오류')).toBeNull();
+  });
+});

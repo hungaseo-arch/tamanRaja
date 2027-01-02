@@ -16,7 +16,7 @@ import DialogTitle from '@/components/ui/DialogTitle.vue';
 import DialogFooter from '@/components/ui/DialogFooter.vue';
 import Button from '@/components/ui/Button.vue';
 import Alert from '@/components/ui/Alert.vue';
-import { mapSaveErrorText } from '@/components/monthly/saveErrors';
+import { mapSaveError, type SaveRecovery } from '@/components/monthly/saveErrors';
 
 const availableMonths = computed(() => getAvailableMonths());
 const { currentMember, isAdmin } = useAuth();
@@ -79,9 +79,13 @@ const selectedMonth = ref<string>(defaultMonth);
 
 // 주소의 달을 버리고 다른 달을 보여 줄 때 이유를 알린다. 주소도 보이는 달로 고친다.
 function rejectQueryMonth(m: string): void {
+  // 형식이 틀린 주소(2027-1 등)와 형식은 맞지만 기록이 없는 달을 따로 적는다. 원인이 다르다.
+  const malformed = !MONTH_PATTERN.test(m);
   toast({
-    title: '없는 달',
-    description: `주소의 달(${m.slice(0, 20)}) 기록 없음 · ${formatYearMonth(selectedMonth.value)} 표시`,
+    title: malformed ? '주소 형식 오류' : '없는 달',
+    description: malformed
+      ? `주소의 달 형식 오류(${m.slice(0, 20)}, 예: 2027-01) · ${formatYearMonth(selectedMonth.value)} 표시`
+      : `주소의 달(${m.slice(0, 20)}) 기록 없음 · ${formatYearMonth(selectedMonth.value)} 표시`,
   });
   if (route.path === ROUTE_PATHS.MONTHLY) {
     void router.replace({ query: { ...route.query, month: selectedMonth.value } });
@@ -367,6 +371,8 @@ async function appendEditNote(yearMonth: string, reason: string): Promise<void> 
 }
 
 const saveError = ref<string | null>(null);
+// 실패 뒤 복구 경로(입력을 잃지 않는 행동). 저장 줄 둘째 줄과 '최신 기록 불러오기' 버튼이 이 값을 본다.
+const saveRecovery = ref<SaveRecovery>('retry');
 const reloadFailed = ref(false);
 const RELOAD_FAILED_TEXT = '저장 완료 · 최신 기록 불러오기 실패로 표가 이전 값일 수 있음';
 const reloading = ref(false);
@@ -388,7 +394,30 @@ function clearSaveError(): void {
   if (saveState.value === 'error') {
     saveState.value = 'idle';
     saveError.value = null;
+    saveRecovery.value = 'retry';
   }
+}
+
+// 저장 실패(회원 목록·Host 가 최신과 다름) 뒤 편집을 닫지 않고 최신 기록만 다시 받는다.
+// 새로고침은 입력을 지우므로 이 길을 둔다. 표는 reloading 동안 달 판정이 바뀌어도 입력을 비우지 않고
+// (MonthlyTable 의 초기화 감시자), 입력값은 회원 id 로 묶여 있어 새 목록에 그대로 붙는다.
+async function reloadKeepInput(): Promise<void> {
+  if (reloading.value || saveState.value === 'saving') return;
+  reloading.value = true;
+  await loadData();
+  // 표의 감시자가 reloading 을 본 뒤에 내린다.
+  await nextTick();
+  reloading.value = false;
+  if (dataError.value) {
+    saveError.value = '최신 기록 불러오기 실패 · 입력값 그대로 유지 · 잠시 후 다시 불러오기';
+    saveRecovery.value = 'reload';
+    saveState.value = 'error';
+    return;
+  }
+  saveState.value = 'idle';
+  saveError.value = null;
+  saveRecovery.value = 'retry';
+  toast({ title: '최신 기록 불러옴', description: '입력값 그대로 유지 · 확인 후 다시 저장' });
 }
 const saveState = ref<'idle' | 'saving' | 'error'>('idle');
 watch(selectedMonth, clearSaveError);
@@ -396,9 +425,9 @@ watch(selectedMonth, clearSaveError);
 // save_meeting_results 거절 사유는 monthly/saveErrors.ts 가 개조식 + 다음 행동으로 바꾼다.
 // 맞는 규칙이 없으면 describeError 결과(서버 원문 또는 일반 안내)를 그대로 쓴다.
 // 입력값이 남아 있다는 복구 경로는 표 하단 저장 줄이 따로 적는다.
-function describeSaveError(err: unknown): string {
+function describeSaveError(err: unknown): { text: string; recovery: SaveRecovery } {
   const text = describeError(err, '저장 실패');
-  return mapSaveErrorText(text) ?? text;
+  return mapSaveError(text) ?? { text, recovery: 'retry' };
 }
 
 async function handleSaveMonth(payload: SavePayload): Promise<void> {
@@ -407,6 +436,7 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
   if (blocked) {
     // 낭독은 저장 줄 alert 하나가 맡는다(아래 catch 와 같음).
     saveError.value = blocked;
+    saveRecovery.value = 'blocked';
     saveState.value = 'error';
     return;
   }
@@ -417,7 +447,9 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
     // 실패하면 서버가 전부 되돌리므로, 그 달 결과가 비는 일이 없다.
     // 스코어가 있으면 참석으로 보는 규칙·입력 검증은 서버가 다시 한다.
     const courseName = manualCourse.value.trim();
-    const existingCourse = GOLF_COURSES.find((c) => c.name.trim() === courseName);
+    // 띄어쓰기만 다른 이름('레이크 사이드'·'레이크사이드')은 같은 골프장으로 본다. 새로 만들면 중복 골프장이 생긴다.
+    const courseKey = courseName.replace(/\s+/g, '');
+    const existingCourse = GOLF_COURSES.find((c) => c.name.replace(/\s+/g, '') === courseKey);
     const hostMemberId = Object.entries(payload.ranks).find(([, v]) => v === 'Host')?.[0] ?? null;
 
     const rows = monthlyData.value.map((row) => ({
@@ -476,7 +508,9 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
   } catch (err) {
     // 실패 사유는 하단 고정 저장 줄(role=alert)이 다시 저장할 때까지 보이고 한 번 읽는다.
     // 같은 사유를 토스트(status)로도 띄우면 낭독기가 두 번 읽으므로 토스트는 두지 않는다.
-    saveError.value = describeSaveError(err);
+    const mapped = describeSaveError(err);
+    saveError.value = mapped.text;
+    saveRecovery.value = mapped.recovery;
     saveState.value = 'error';
   }
 }
@@ -525,11 +559,14 @@ async function handleSaveMonth(payload: SavePayload): Promise<void> {
         v-model:manual-course="manualCourse"
         :save-state="saveState"
         :save-error="saveError"
+        :save-recovery="saveRecovery"
+        :reloading="reloading"
         :attendance-member-id="attendanceMemberId"
         :select-revision="selectRevision"
         @dirty-change="hasUnsaved = $event"
         @save="handleSaveMonth"
         @clear-save-error="clearSaveError"
+        @reload-keep-input="reloadKeepInput"
         @open-attendance="openAttendance"
       />
 

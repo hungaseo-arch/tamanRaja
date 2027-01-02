@@ -84,7 +84,9 @@ describe('월간 기록 표 모바일 규칙', () => {
   });
 
   it('좁은 폭 읽기 모드에서도 이름 아래 보조 줄에 당월·차월 핸디를 보인다', () => {
-    expect(table).toMatch(/isEditing \? 'md:hidden' : 'sm:hidden'/);
+    // 편집 중에도 sm 기준. 바깥이 md 라면 sm~md 에서 내용 없는 빈 줄(mt-0.5)만 남는다.
+    expect(table).toContain('class="block text-sm font-normal font-mono leading-tight text-muted-foreground mt-0.5 sm:hidden"');
+    expect(table).not.toMatch(/isEditing \? 'md:hidden' : 'sm:hidden'/);
     expect(table).toContain("당월 {{ row.app_hc ?? '산정 전' }}");
     // 차월 핸디가 없으면 '차월 -' 를 반복하지 않는다
     expect(table).toMatch(/v-if="miniNextHc\(row\) !== null"[\s\S]*차월 \{\{ miniNextHc\(row\) \}\}/);
@@ -93,10 +95,10 @@ describe('월간 기록 표 모바일 규칙', () => {
 
   it('저장 실패 문구를 하단 고정 저장 줄에 별도 alert 노드로 보이고 평소 문구는 polite 영역이다', () => {
     expect(table).toMatch(/saveError\?: string \| null/);
-    expect(table).toMatch(/v-if="props\.saveState === 'error'" role="alert"/);
-    // 실패 사유 아래에 복구 경로(입력값 유지 · 다시 저장)를 적는다
-    expect(table).toContain('입력값 그대로 유지 · 확인 후 다시 저장');
-    expect(table).toMatch(/v-show="props\.saveState !== 'error'"[\s\S]*?aria-live="polite"/);
+    expect(table).toMatch(/v-if="props\.saveState === 'error' && !errorStale" role="alert"/);
+    // 실패 사유 아래에 복구 경로를 적는다(복구 경로별 한 벌, monthly/saveErrors.ts)
+    expect(table).toContain("SAVE_RECOVERY_TEXT[props.saveRecovery ?? 'retry']");
+    expect(table).toMatch(/v-show="props\.saveState !== 'error' \|\| errorStale"[\s\S]*?aria-live="polite"/);
     expect(page).toContain(':save-error="saveError"');
   });
 
@@ -166,7 +168,8 @@ describe('월간 편집 흐름', () => {
     expect(table).toMatch(/function setPresent\([\s\S]*clearedOnAbsent\[memberId\] = \{/);
     expect(table).toMatch(/if \(present\) \{\s*restoreCleared\(memberId\)/);
     expect(table).toContain('보관 · 참석 시 복원');
-    expect(table).toMatch(/:aria-describedby="attendanceNote\(row\.member_id\) \? `monthly-cleared-/);
+    expect(table).toContain(':aria-describedby="attendanceDescribedBy(row)"');
+    expect(table).toContain("attendanceNote(row.member_id) ? `monthly-cleared-${row.member_id}` : ''");
     // 칸 아래는 짧게. 저장 시 삭제는 하단 저장 줄 한 줄로 옮긴다
     expect(table).not.toContain('참석 시 복원 · 저장 시 삭제');
     expect(table).toContain('`저장 시 스코어 삭제 ${droppedScoreList.value.length}명`');
@@ -197,24 +200,24 @@ describe('월간 편집 흐름', () => {
 
   it('서버 저장 거절 사유를 개조식 + 다음 행동으로 바꾼다', () => {
     expect(page).toMatch(/function describeSaveError/);
-    expect(page).toMatch(/mapSaveErrorText\(text\) \?\? text/);
-    expect(page).toMatch(/saveError\.value = describeSaveError\(err\)/);
+    expect(page).toMatch(/mapSaveError\(text\) \?\? \{ text, recovery: 'retry' \}/);
+    expect(page).toMatch(/const mapped = describeSaveError\(err\);\s*saveError\.value = mapped\.text;\s*saveRecovery\.value = mapped\.recovery;/);
   });
 
   // 서버 문장(supabase/migrations/20261021000300_p8_save_meeting_results.sql) 그대로 넣어 규칙마다 고정한다.
   // 서버 문구가 바뀌어 규칙이 빗나가면 여기서 먼저 깨진다(조용히 원문 노출로 후퇴하지 않게).
   it.each([
-    ['연월 형식이 올바르지 않습니다.', '조회 중인 달 정보 오류 · 새로고침 후 다시 입력'],
+    ['연월 형식이 올바르지 않습니다.', '조회 중인 달 정보 오류 · 최신 기록 불러온 뒤 다시 저장'],
     ['경기일을 입력해 주세요.', '경기일 없음 · 모임 날짜 입력 후 다시 저장'],
-    ['이 달의 기록을 저장할 권한이 없습니다. (관리자 또는 전월 Host)', '저장 권한 없음(관리자·전월 Host 한정) · 다시 로그인 후 시도'],
-    ['저장할 회원 행이 없습니다.', '저장할 회원 없음 · 새로고침 후 다시 입력'],
+    ['이 달의 기록을 저장할 권한이 없습니다. (관리자 또는 전월 Host)', '저장 권한 없음(관리자·전월 Host 한정) · 로그인 계정 확인 필요'],
+    ['저장할 회원 행이 없습니다.', '저장할 회원 없음 · 최신 기록 불러온 뒤 다시 저장'],
     ['스코어는 -10~99 사이의 정수여야 합니다 — 홍길동(150)', '스코어 범위 오류(-10~99 정수) · 확인할 회원 홍길동(150)'],
-    ['회원 행이 비었거나 중복되었거나 없는 회원입니다.', '회원 목록이 최신과 다름 · 새로고침 후 다시 입력'],
+    ['회원 행이 비었거나 중복되었거나 없는 회원입니다.', '회원 목록이 최신과 다름 · 최신 기록 불러온 뒤 다시 저장'],
     ['조는 1등조·2등조 중 하나여야 합니다.', '결과조 값 오류 · 1등조·2등조 중 선택 후 다시 저장'],
     ['시상은 Winner·Medalist·Host 중 하나여야 합니다.', '시상 값 오류 · Winner·Medalist·Host 중 선택 후 다시 저장'],
     ['conflicting key value violates exclusion constraint "meeting_results_single_award"', 'Winner·Medalist 중복 · 월 1명만 남긴 뒤 다시 저장'],
     ['Host 는 한 명만 지정할 수 있습니다.', 'Host 중복 지정 · 한 명만 남긴 뒤 다시 저장'],
-    ['Host 지정이 결과 표와 맞지 않습니다. 새로고침 후 다시 저장해 주세요.', 'Host 지정이 최신 기록과 다름 · 새로고침 후 다시 입력'],
+    ['Host 지정이 결과 표와 맞지 않습니다. 새로고침 후 다시 저장해 주세요.', 'Host 지정이 최신 기록과 다름 · 최신 기록 불러온 뒤 다시 저장'],
     ['당월 핸디가 없는 회원이 있어 저장할 수 없습니다 — 홍길동, 김철수. 직전 달 결과가 저장되면 당월 핸디가 생깁니다.', '당월 핸디 없는 회원(홍길동, 김철수) · 직전 달 결과 저장 후 다시 저장'],
   ])('서버 거절 사유 %s 를 사용자 문구로 바꾼다', (server, expected) => {
     expect(mapSaveErrorText(server)).toBe(expected);
@@ -279,7 +282,7 @@ describe('월간 기록 re5 P3 정리', () => {
     expect(table).not.toContain('h-11 sm:h-7');
     expect(table.match(/<Button\s+size="cell"\s+variant="outline"/g)?.length).toBe(2);
     // 참석 토글 접근 이름: aria-pressed 없이 sr-only 이름 + 보이는 참석/불참
-    const toggle = table.match(/<Button\s+size="cell"\s+variant="outline"\s+:aria-describedby="attendanceNote[\s\S]*?<\/Button>/)?.[0] ?? '';
+    const toggle = table.match(/<Button\s+size="cell"\s+variant="outline"\s+:aria-describedby="attendanceDescribedBy\(row\)"[\s\S]*?<\/Button>/)?.[0] ?? '';
     expect(toggle).not.toBe('');
     expect(toggle).not.toContain('aria-pressed');
     expect(table).toContain('<span class="sr-only">{{ row.member_name }} 참석 여부 </span>');
@@ -484,5 +487,56 @@ describe('연간 순위 규칙 통일 (2027-01-02 결정)', () => {
   it('CSV 연간 순위는 랭킹 화면과 같은 assignRanks, 서버 일련번호를 쓰지 않는다', () => {
     expect(data).toContain('assignRanks(yearSummary, minRoundsFor(played), DEFAULT_RANK_BASIS)');
     expect(data).not.toContain('yearly_rank: summary?.rank');
+  });
+});
+
+describe('월간 9차 P2 정리 (2027-01-02)', () => {
+  it('저장 실패 뒤 입력을 고치면 실패 문구를 보조 줄로 낮추고 상태·주의 줄을 다시 보인다', () => {
+    expect(table).toContain('const errorStale = computed(() => props.saveState === \'error\' && snapshot() !== errorSnapshot.value);');
+    expect(table).toMatch(/now === 'error'\) \{\s*errorSnapshot\.value = snapshot\(\);/);
+    expect(table).toContain('지난 저장 실패: {{ props.saveError');
+    // 주의 줄(저장 시 스코어 삭제)은 실패 중에도 숨기지 않는다
+    expect(table).toContain('v-if="saveBarNotice.brief"');
+    expect(table).not.toContain("saveBarNotice.brief && props.saveState !== 'error'");
+  });
+
+  it('실패 복구 안내는 입력이 지워지는 행동(새로고침)을 권하지 않고, 화면 안 최신 기록 불러오기를 둔다', async () => {
+    const { SAVE_ERROR_RULES, SAVE_RECOVERY_TEXT } = await import('./monthly/saveErrors');
+    const samples = ['연월 형식이 올바르지 않습니다.', '저장할 회원 행이 없습니다.', '회원 행이 비었거나', 'Host 지정이 결과 표와 맞지 않습니다.', '저장할 권한이 없습니다'];
+    for (const rule of SAVE_ERROR_RULES) {
+      const sample = samples.find((t) => rule.pattern.test(t));
+      if (sample) expect(rule.text(sample.match(rule.pattern)!)).not.toContain('새로고침');
+    }
+    expect(Object.values(SAVE_RECOVERY_TEXT).join(' ')).not.toMatch(/새로고침 후 다시 입력|다시 로그인 후 시도/);
+    expect(SAVE_RECOVERY_TEXT.reload).toContain('입력값 그대로 유지');
+    expect(table).toContain("v-if=\"props.saveState === 'error' && props.saveRecovery === 'reload'\"");
+    expect(table).toContain("@click=\"emit('reload-keep-input')\"");
+    // 불러오는 동안 달 판정이 바뀌어도 입력을 비우지 않는다
+    expect(table).toContain('if (before && props.reloading && isEditing.value && now[0] === before[0] && now[2]) return;');
+    expect(page).toContain('@reload-keep-input="reloadKeepInput"');
+    expect(page).toMatch(/async function reloadKeepInput\(\)[\s\S]*?await loadData\(\);\s*\/\/[^\n]*\n\s*await nextTick\(\);\s*reloading\.value = false;/);
+    // 수정 기한 차단은 '다시 저장' 안내 대신 취소 전 입력 옮기기를 적는다
+    expect(page).toContain("saveRecovery.value = 'blocked';");
+  });
+
+  it('편집 중 본인 줄 이름 칸은 참석 창을 열지 않는다(참석 조작은 토글 하나)', () => {
+    expect(table).toContain('v-if="row.member_id === attendanceMemberId && !isEditing"');
+  });
+
+  it('잠금 해제 편집에서 변경 없이 저장하면 저장하지 않아 수정 사유가 메모에 남지 않는다', () => {
+    expect(table).toMatch(/if \(unlockReason\.value && !isDirty\.value\) \{\s*announce\(UNLOCK_NO_CHANGE_TEXT\);\s*return;/);
+    expect(table).toContain('변경 없음 · 저장 불필요');
+  });
+
+  it('P3 문구 정리: 사유 콜론, 시상 열 제목, 조 편성 홀수, 주소 형식 오류, 응답 메모 낭독 연결', () => {
+    expect(table).toContain('`수정 사유: ${unlockReason.value}`');
+    expect(table).toContain('· 사유: {{ unlockReason }}');
+    expect(table).toContain('<TableHead class="font-bold text-center whitespace-nowrap">시상</TableHead>');
+    expect(table).toContain('<DetailItem label="시상">');
+    expect(table).toContain('홀수면 2등조 1명 더');
+    expect(table).toContain(':id="`monthly-response-${row.member_id}`"');
+    expect(table).toContain('기록 확정 전 · ${editDeadlineLabel.value}까지 수정 가능');
+    expect(page).toContain('주소의 달 형식 오류');
+    expect(page).toContain("c.name.replace(/\\s+/g, '') === courseKey");
   });
 });
