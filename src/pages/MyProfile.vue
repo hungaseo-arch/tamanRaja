@@ -387,6 +387,16 @@ const myRank = computed<RankSummary>(() => {
   };
 });
 
+const rankRefreshFailed = computed(() => {
+  const year = historyYear.value;
+  return (
+    (myRank.value.kind === 'ranked' || myRank.value.kind === 'none') &&
+    !!year &&
+    !!getYearlySummaryError(year) &&
+    !isYearlySummaryLoading(year)
+  );
+});
+
 // 다시 시도를 누르면 순위가 "불러오는 중"으로 바뀌며 버튼이 사라져 키보드 초점이 body 로
 // 떨어졌다. 다시 받는 동안에는 오류 묶음과 버튼을 남기고(aria-disabled) 문장만 바꾼다.
 // 재실패면 같은 버튼이 남아 초점도 그대로, 성공하면 버튼에 초점이 있었을 때만 순위 줄로 옮긴다.
@@ -661,7 +671,24 @@ function handleExport(): void {
                   <p class="m-0 text-[13px] text-muted-foreground">순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만</p>
                 </template>
                 <p role="status" :class="rankLoadingShown ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankLoadingShown ? '순위 불러오는 중' : '' }}</p>
+                <!-- 받아 둔 순위가 있는데 다시 받기가 실패 : 순위는 남기고 최신이 아님을 알린다. -->
+                <p role="alert" aria-atomic="true" :class="rankRefreshFailed ? 'm-0 text-[13px] text-destructive' : 'sr-only'">
+                  <template v-if="rankRefreshFailed">최신 순위 불러오기 실패 · 직전 기록 기준</template>
+                </p>
               </div>
+              <!-- 오류 묶음의 다시 시도와 동시에 있을 수 없어 같은 id 로 초점 복귀 규칙을 함께 쓴다. -->
+              <Button
+                v-if="rankRefreshFailed || (rankRetrying && (myRank.kind === 'ranked' || myRank.kind === 'none'))"
+                id="rank-retry"
+                variant="outline"
+                size="sm"
+                class="gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                :aria-disabled="rankRetrying || undefined"
+                @click="retryRank"
+              >
+                <RefreshCw class="w-4 h-4" aria-hidden="true" />
+                다시 시도
+              </Button>
               <RouterLink
                 v-if="myRank.kind === 'ranked' || myRank.kind === 'none'"
                 :to="{ path: ROUTE_PATHS.RANKING, query: { year: historyYear } }"

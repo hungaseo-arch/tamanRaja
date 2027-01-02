@@ -154,6 +154,15 @@ const tableFirstLoading = computed(
   () => rankingPending.value && !(!!selectedYear.value && hasYearlySummary(selectedYear.value))
 );
 const tableRefreshing = computed(() => rankingPending.value && !tableFirstLoading.value);
+// 받아 둔 표가 있는데 다시 받기(기록 저장 뒤 재조회·다시 시도)가 실패한 경우.
+// 표는 남기되 최신이 아님을 알리고 다시 시도를 둔다. 지난 표가 최신처럼 보이지 않게.
+const refreshFailed = computed(
+  () =>
+    !!selectedYear.value &&
+    hasYearlySummary(selectedYear.value) &&
+    !!getYearlySummaryError(selectedYear.value) &&
+    !isYearlySummaryLoading(selectedYear.value)
+);
 const rankingError = computed(() =>
   selectedYear.value && hasYearlySummary(selectedYear.value) ? null : getYearlySummaryError(selectedYear.value)
 );
@@ -883,7 +892,17 @@ watch(rankable, (ok) => {
           v-else-if="currentMember && !rankingPending && !rankingError"
           class="m-0 rounded-lg border border-border bg-row-self px-3 py-2 text-sm text-foreground"
         >
-          <strong>순위 제외</strong><span class="text-muted-foreground"> · {{ selectedYear }}년 참석 0회</span>
+          <template v-if="ranksOn">
+            <strong>순위 제외</strong><span class="text-muted-foreground">(참석 기준 미달)</span>
+            <span class="text-muted-foreground"> · </span>
+            참석 <span class="font-mono font-semibold">0</span>회(기준 {{ minRoundsNum }}회)
+            <span class="block text-[13px] text-muted-foreground">
+              현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ roundsShort(0) }}</span>회 부족 · 치른 경기 늘면 기준도 상승
+            </span>
+          </template>
+          <template v-else>
+            <strong>순위 제외</strong><span class="text-muted-foreground"> · {{ selectedYear }}년 참석 0회</span>
+          </template>
         </p>
       </section>
       <!-- 치른 경기가 아직 없는 해 : 기준이 0회가 되므로 순위를 매기지 않는다 -->
@@ -964,6 +983,16 @@ watch(rankable, (ok) => {
             @retry="retryRanking"
           >
           <div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">
+            <!-- 다시 받기 실패 : 알림 틀은 늘 두고 내용만 바꾼다. 버튼은 틀 밖 형제로. -->
+            <div :class="refreshFailed ? 'mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-destructive/50 px-3 py-2 text-sm' : ''">
+              <p role="alert" aria-atomic="true" :class="refreshFailed ? 'm-0 mr-auto min-w-0 text-destructive' : 'sr-only'">
+                <template v-if="refreshFailed">최신 순위 불러오기 실패 · 아래 표는 직전 기록 기준<span class="block text-[13px] text-muted-foreground">{{ errorCause(getYearlySummaryError(selectedYear) ?? '') }}</span></template>
+              </p>
+              <Button v-if="refreshFailed" variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRanking">
+                <RefreshCw class="w-4 h-4" aria-hidden="true" />
+                다시 시도
+              </Button>
+            </div>
             <!-- 열 정렬 버튼 공용 설명. 버튼마다 붙이면 칸 이동마다 되풀이되어 한 곳에만 둔다. -->
             <span :id="SORT_HINT_ID" class="sr-only">누르면 이 열 순으로 정렬 · 순위는 그대로</span>
             <!-- 순위가 아닌 열로 정렬했을 때 : 순위는 그대로라는 것과 되돌릴 길을 보인다 -->

@@ -759,6 +759,7 @@ describe('17차 랭킹 정리', () => {
   it('그해 참석 0회 회원에게 순위 제외 한 줄', () => {
     expect(ranking).toContain('v-else-if="currentMember && !rankingPending && !rankingError"');
     expect(ranking).toContain('{{ selectedYear }}년 참석 0회');
+    expect(ranking).toContain('참석 <span class="font-mono font-semibold">0</span>회(기준 {{ minRoundsNum }}회)');
   });
 });
 
@@ -770,6 +771,19 @@ describe('18차 랭킹 정리 (2027-01-02)', () => {
   it('용어 구분 줄과 상세 창 연도 표기 기준핸디', () => {
     expect(ranking).toContain('aria-hidden="true">용어</li>');
     expect(ranking).toContain(':label="`${selectedYear.slice(2)}년 기준핸디`"');
+  });
+});
+
+describe('19차 랭킹 정리 (2027-01-02)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  it('받아 둔 표가 있는데 다시 받기가 실패하면 직전 기록임을 알리고 다시 시도', () => {
+    expect(ranking).toContain('최신 순위 불러오기 실패 · 아래 표는 직전 기록 기준');
+    expect(ranking).toContain('const refreshFailed = computed(');
+    expect(vue).toContain('최신 순위 불러오기 실패 · 직전 기록 기준');
+    expect(vue).toContain('const rankRefreshFailed = computed(');
+  });
+  it('참석 0회 안내는 나의 기록과 같은 판정·부족 횟수 문구', () => {
+    expect(ranking).toContain('현재 기준까지 참석 <span class="font-mono font-semibold text-foreground">{{ roundsShort(0) }}</span>회 부족');
   });
 });
 
