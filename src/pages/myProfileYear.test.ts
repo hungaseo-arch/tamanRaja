@@ -80,7 +80,8 @@ describe('순위 규칙 일치 (re1)', () => {
     const setSort = ranking.slice(ranking.indexOf('function setSort'), ranking.indexOf('function setRankBasis'));
     expect(setSort).not.toMatch(/rankBasis\.value =/);
     expect(ranking).toMatch(/role="radiogroup"/);
-    expect(ranking).toContain('열 제목 정렬은 보기 순서만 변경');
+    expect(ranking).not.toContain('<li>열 제목 정렬은 보기 순서만 변경</li>');
+    expect(ranking).toContain('열 정렬은 보기 순서만 바꿈');
   });
   it('나의 기록 순위는 기준을 밝히고, 실패하면 다시 시도를 보인다', () => {
     expect(vue).toMatch(/rankBasisLabel \}\} 기준/);
@@ -760,3 +761,15 @@ describe('17차 랭킹 정리', () => {
     expect(ranking).toContain('{{ selectedYear }}년 참석 0회');
   });
 });
+
+describe('18차 랭킹 정리 (2027-01-02)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  it('sm 미만 월별 표 월 칸 아래에 당월 핸디 한 줄', () => {
+    expect(vue).toContain('<span class="sr-only">당월 핸디 {{ formatValue(row.app_hc) }}</span>');
+  });
+  it('용어 구분 줄과 상세 창 연도 표기 기준핸디', () => {
+    expect(ranking).toContain('aria-hidden="true">용어</li>');
+    expect(ranking).toContain(':label="`${selectedYear.slice(2)}년 기준핸디`"');
+  });
+});
+

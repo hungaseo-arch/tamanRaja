@@ -84,7 +84,7 @@ describe('진행 중 요청이 버려질 때 (reload·캐시 초기화가 끼어
     rpc.mockReturnValueOnce(d1.promise).mockResolvedValueOnce({ data: [row], error: null });
 
     const csv = loadYearlySummary('2032');
-    const refetch = loadData(); // resetYearlyRanking 이 동기로 돈다
+    const refetch = loadData(); // markYearlyRankingStale 이 동기로 돈다
     d1.resolve({ data: [row], error: null }); // 초기화 전 요청이라 버려진다
     await csv;
     await refetch;
@@ -112,4 +112,21 @@ describe('진행 중 요청이 버려질 때 (reload·캐시 초기화가 끼어
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(getYearlySummaryError('2034')).not.toBeNull();
   });
+
+  it('기록 재조회 뒤에도 받아 둔 표는 남아 있고(깜빡임 없음), 다음 요청은 새로 받는다', async () => {
+    rpc.mockReset();
+    rpc.mockResolvedValueOnce({ data: [row], error: null });
+    await loadYearlySummary('2035');
+    expect(getYearlySummary('2035')).toHaveLength(1);
+
+    await loadData(); // 오래된 값으로 표시만 하고 지우지 않는다
+    expect(hasYearlySummary('2035')).toBe(true);
+    expect(getYearlySummary('2035')).toHaveLength(1);
+
+    rpc.mockResolvedValueOnce({ data: [row, { ...row, member_id: 2, rank: 2 }], error: null });
+    await loadYearlySummary('2035');
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(getYearlySummary('2035')).toHaveLength(2);
+  });
 });
+

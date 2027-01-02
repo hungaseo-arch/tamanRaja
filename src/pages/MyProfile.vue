@@ -789,6 +789,10 @@ function handleExport(): void {
                         @click="openDetail(row)"
                       >{{ formatMonth(row.year_month) }}</RowDetailButton>
                       <template v-else>{{ formatMonth(row.year_month) }}</template>
+                      <!-- 좁은 폭(sm 미만) 보조 줄 : 숨은 당월 핸디 열 대신. Net 의 근거를 달마다 상세 창을 열지 않고 본다. -->
+                      <span v-if="row.app_hc !== null" class="block text-[13px] font-normal font-mono leading-tight text-muted-foreground sm:hidden">
+                        <span aria-hidden="true">핸디 {{ formatValue(row.app_hc) }}</span><span class="sr-only">당월 핸디 {{ formatValue(row.app_hc) }}</span>
+                      </span>
                     </TableCell>
                     <TableCell
                       class="whitespace-nowrap hidden sm:table-cell"

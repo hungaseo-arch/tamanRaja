@@ -828,10 +828,11 @@ watch(rankable, (ok) => {
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <!-- 판정은 반올림 전 평균으로 한다(lib/ranking.ts). 화면 숫자가 같아도 순위가 갈리는 이유를 밝힌다. -->
             <li>평균 비교 : 반올림 전 값 기준 · 화면 표시(평균 스코어 소수 1자리, 평균 Net 소수 2자리)가 같아도 순위가 다를 수 있음</li>
+            <!-- 위는 순위 규칙, 아래는 용어. 정렬 안내는 표 캡션 낭독·정렬 상태 줄이 맡아 여기서 뺀다. -->
+            <li class="-ml-6 mt-1.5 list-none text-[13px] font-medium text-foreground" aria-hidden="true">용어</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
             <li>스코어: 파 대비 오버 타수</li>
             <li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>
-            <li>열 제목 정렬은 보기 순서만 변경</li>
             <!-- 기준핸디 산정 근거로 가는 길. 표의 기준핸디 열을 보고 메뉴를 뒤지지 않게 한다. -->
             <li>
               기준핸디 산정:
@@ -1130,7 +1131,7 @@ watch(rankable, (ok) => {
             <span v-else class="text-muted-foreground text-sm">순위 미산정({{ recordsFromYear() }}년 이전 연도)</span>
           </DetailItem>
           <DetailItem label="참석 횟수"><span class="font-mono">{{ detailEntry.row.attended_count }}</span>회</DetailItem>
-          <DetailItem v-if="rankable" label="기준핸디">
+          <DetailItem v-if="rankable" :label="`${selectedYear.slice(2)}년 기준핸디`">
             <span class="font-mono">{{ stdHcMap.get(detailEntry.row.member_id) ?? '-' }}</span>
           </DetailItem>
           <!-- 표·상위 카드와 같은 순서(metricOrder) : 순위를 정한 지표가 먼저, 이름에 '· 기준'. -->

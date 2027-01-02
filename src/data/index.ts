@@ -162,8 +162,9 @@ export async function loadData(retries = 1): Promise<void> {
 async function _fetchAll(): Promise<void> {
   const from = defaultFromYearMonth();
 
-  // 기록을 다시 받으므로 서버 집계 캐시는 버린다 (저장 직후 재조회 포함).
-  resetYearlyRanking();
+  // 기록을 다시 받으므로 서버 집계 캐시는 낡은 값으로 표시한다 (저장 직후 재조회 포함).
+  // 값은 지우지 않는다. 지우면 랭킹 표·평균 카드가 '표 유지 + 받는 중' 대신 첫 로드 골격으로 바뀐다.
+  markYearlyRankingStale();
   resetHistory();
   yearlyRankingVersion.value += 1;
 
@@ -532,7 +533,25 @@ export function getYearlySummaryError(year: string): string | null {
   return (year && YEARLY_RANKING_ERROR[year]) || null;
 }
 
+// 다시 받아야 하는 해. 값은 화면에 남겨 두고, 다음 loadYearlySummary 가 새로 받는다.
+const YEARLY_RANKING_STALE: Record<string, true> = {};
+
+/** 그 해 값이 있고 낡지 않았는지 (다시 받을 필요 없음). */
+function isYearlyFresh(year: string): boolean {
+  return YEARLY_RANKING[year] !== undefined && !YEARLY_RANKING_STALE[year];
+}
+
+/** 값은 두고 진행 중 요청·오류만 버린 뒤 모든 해를 낡음으로 표시한다. 늦게 온 옛 응답은 isLatest 로 버려진다. */
+function markYearlyRankingStale(): void {
+  for (const key of Object.keys(YEARLY_RANKING)) YEARLY_RANKING_STALE[key] = true;
+  for (const key of Object.keys(YEARLY_RANKING_LOADING)) delete YEARLY_RANKING_LOADING[key];
+  for (const key of Object.keys(YEARLY_RANKING_ERROR)) delete YEARLY_RANKING_ERROR[key];
+  for (const key of Object.keys(yearlyRankingRequest)) delete yearlyRankingRequest[key];
+  for (const key of Object.keys(yearlyRankingInflight)) delete yearlyRankingInflight[key];
+}
+
 function resetYearlyRanking(): void {
+  for (const key of Object.keys(YEARLY_RANKING_STALE)) delete YEARLY_RANKING_STALE[key];
   for (const key of Object.keys(YEARLY_RANKING)) delete YEARLY_RANKING[key];
   for (const key of Object.keys(YEARLY_RANKING_LOADING)) delete YEARLY_RANKING_LOADING[key];
   for (const key of Object.keys(YEARLY_RANKING_ERROR)) delete YEARLY_RANKING_ERROR[key];
@@ -564,7 +583,7 @@ export function loadYearlySummary(year: string, reload = false): Promise<void> {
   if (!year) return Promise.resolve();
   // 다시 시도(reload)는 자기 요청만 돌려준다. 누른 쪽은 값을 읽지 않고 화면이 캐시를 지켜본다.
   if (reload) return startYearlySummary(year);
-  if (YEARLY_RANKING[year] !== undefined) return Promise.resolve();
+  if (isYearlyFresh(year)) return Promise.resolve();
   return followYearlySummary(year, yearlyRankingInflight[year] ?? startYearlySummary(year));
 }
 
@@ -584,7 +603,7 @@ async function followYearlySummary(year: string, first: Promise<void>): Promise<
   let p = first;
   for (let round = 0; round < 3; round++) {
     await p;
-    if (YEARLY_RANKING[year] !== undefined || YEARLY_RANKING_ERROR[year]) return;
+    if (isYearlyFresh(year) || YEARLY_RANKING_ERROR[year]) return;
     const next = yearlyRankingInflight[year];
     if (next && next !== p) {
       p = next;
@@ -609,12 +628,13 @@ async function fetchYearlySummary(year: string): Promise<void> {
 
     // numeric 은 postgrest 가 문자열로 내려보낸다. 화면에서 toFixed 를 쓰므로
     // 여기서 숫자로 바꿔 둔다 — 안 그러면 정렬이 문자열 비교가 된다.
+    delete YEARLY_RANKING_STALE[year];
     YEARLY_RANKING[year] = ((data ?? []) as Record<string, unknown>[]).map((r) => ({
       member_id: String(r.member_id),
       member_name: r.member_name as string,
       // 값이 없으면 Number(null)=0 이 되어 "+0.00"으로 보인다. NaN 으로 두면 화면이 '-' 로 그린다.
       avg_net_score: r.avg_net_score === null || r.avg_net_score === undefined ? Number.NaN : Number(r.avg_net_score),
-      avg_score: r.avg_score === null ? null : Number(r.avg_score),
+      avg_score: r.avg_score == null ? null : Number(r.avg_score),
       attended_count: Number(r.attended_count),
       winner_count: Number(r.winner_count),
       medalist_count: Number(r.medalist_count),
