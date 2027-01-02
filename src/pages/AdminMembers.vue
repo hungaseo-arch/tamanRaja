@@ -8,7 +8,7 @@ import { useAuth } from '@/composables/useAuth';
 import { useCompactTable } from '@/composables/useCompactTable';
 import { useToast } from '@/composables/useToast';
 import { ROUTE_PATHS } from '@/lib';
-import { describeError } from '@/lib/errors';
+import { describeError, describeFailure } from '@/lib/errors';
 import { DASH, formatYearMonth } from '@/lib/format';
 import Alert from '@/components/ui/Alert.vue';
 import AlertDescription from '@/components/ui/AlertDescription.vue';
@@ -145,6 +145,9 @@ const REASONS: Record<string, string> = {
   last_admin: '마지막 관리자 · 다른 회원을 먼저 관리자로 올리기 필요',
 };
 
+/** 서버가 모르는 사유를 돌려줬을 때 토스트 설명. 제목만 남으면 할 일을 알 수 없다. */
+const UNKNOWN_REASON = '잠시 후 다시 시도 · 반복 시 새로고침';
+
 function describeReason(reason: string | undefined, fallback: string): string {
   return (reason && REASONS[reason]) || fallback;
 }
@@ -220,6 +223,8 @@ async function callRpc(
   fallback: string,
   onError?: (message: string) => void
 ): Promise<RpcResult | null> {
+  // fallback 은 "회원 추가 실패" 같은 명사형 주어다. 원인·조치 줄은 describeFailure 가
+  // 한 번만 만든다 — 창 안에서는 주어를 한 번 붙이고, 토스트는 제목이 주어를 맡는다.
   const fail = (description: string): null => {
     if (onError) onError(`${fallback} · ${description}`);
     else toast({ title: fallback, description, variant: 'destructive' });
@@ -227,7 +232,7 @@ async function callRpc(
   };
 
   const { data, error: rpcError } = await supabase.rpc(fn, args);
-  if (rpcError) return fail(describeError(rpcError, '네트워크 상태 확인 후 다시 시도'));
+  if (rpcError) return fail(describeFailure(rpcError, fallback));
 
   const res = (data ?? null) as RpcResult | null;
   if (!res) return fail('서버 응답 없음 · 다시 시도');
@@ -463,7 +468,7 @@ async function restore(row: AdminMemberRow): Promise<void> {
   if (!res.ok) {
     toast({
       title: '복귀 처리 실패',
-      description: describeReason(res.reason, ''),
+      description: describeReason(res.reason, UNKNOWN_REASON),
       variant: 'destructive',
     });
     return;
@@ -489,7 +494,7 @@ async function undoRestore(row: AdminMemberRow, from: string): Promise<void> {
 
   if (!res) return;
   if (!res.ok) {
-    toast({ title: '되돌리기 실패', description: describeReason(res.reason, ''), variant: 'destructive' });
+    toast({ title: '되돌리기 실패', description: describeReason(res.reason, UNKNOWN_REASON), variant: 'destructive' });
     return;
   }
   toast({ title: `${row.name} · ${formatYearMonth(from)}부터 휴면 상태로 되돌림` });
@@ -700,7 +705,7 @@ watch(compact, (isCompact) => {
           size="xs"
           class="shrink-0 gap-1"
           :disabled="loading"
-          aria-label="회원 목록 다시 불러오기"
+          :aria-label="loading ? '불러오는 중 · 회원 목록' : '새로고침 · 회원 목록'"
           @click="load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
@@ -807,6 +812,7 @@ watch(compact, (isCompact) => {
                       <DropdownMenu
                         v-if="compact"
                         :label="`${row.name} 관리`"
+                        size="cell"
                         :disabled="busyId === row.id"
                         :items="menuItems(row)"
                       />
@@ -984,8 +990,13 @@ watch(compact, (isCompact) => {
           </Alert>
           <DialogFooter>
             <Button variant="outline" :disabled="roleSaving" @click="roleOpen = false">취소</Button>
-            <Button :disabled="roleSaving" @click="submitRole()">
-              {{ roleSaving ? '변경 중…' : '변경' }}
+            <!-- 해제는 권한 축소라 삭제·PIN 초기화와 같은 destructive 색, 버튼 이름도 동작명으로 -->
+            <Button
+              :variant="roleNext === 'member' ? 'destructive' : 'default'"
+              :disabled="roleSaving"
+              @click="submitRole()"
+            >
+              {{ roleSaving ? '변경 중…' : roleNext === 'member' ? '관리자 해제' : '관리자 지정' }}
             </Button>
           </DialogFooter>
         </div>

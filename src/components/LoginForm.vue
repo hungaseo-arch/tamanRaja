@@ -48,7 +48,8 @@ const submitting = ref(false);
 // 공용 기기에 남는 위험은 무활동 자동 로그아웃(회원 3시간·관리자 30분)이 막고,
 // 유지를 켜도 그 한도는 똑같이 걸린다. 공용 기기라면 본인이 끈다.
 const remember = ref(true);
-const idleLabel = idleTimeoutLabel('member');
+// 로그인 전에는 역할을 모른다(회원 목록에 역할이 없음). 두 한도를 함께 적는다.
+const idleLabel = `회원 ${idleTimeoutLabel('member')}·관리자 ${idleTimeoutLabel('admin')}`;
 
 // 회원 목록은 members(id, name) 만 사용한다. PIN 은 어떤 형태로도 내려오지 않는다.
 const memberOptions = computed(() =>

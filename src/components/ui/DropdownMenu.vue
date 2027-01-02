@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
 import { onClickOutside, useEventListener } from '@vueuse/core';
 import { Ellipsis } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
@@ -28,8 +28,14 @@ interface Props {
   /** 버튼의 이름. 화면 낭독기가 읽는다 (예: "홍길동 관리"). */
   label: string;
   disabled?: boolean;
+  /**
+   * 트리거 규격. 툴바에 놓이면 xs(모바일 32px), 표 칸 안이면 cell(모바일 44px).
+   * 표 행 조작은 오탭 비용이 커서 손가락 44px 를 지킨다.
+   */
+  size?: 'xs' | 'cell';
 }
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { size: 'xs' });
+const hintBase = useId();
 
 const open = ref(false);
 const anchor = useTemplateRef<HTMLElement>('anchor');
@@ -43,7 +49,8 @@ const menuStyle = computed(() => ({
 }));
 
 function itemEls(): HTMLButtonElement[] {
-  return [...(menu.value?.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not([disabled])') ?? [])];
+  // 막힌 항목도 초점은 받는다(aria-disabled). 그래야 키보드·낭독기 사용자도 막힌 이유를 듣는다.
+  return [...(menu.value?.querySelectorAll<HTMLButtonElement>('[role=menuitem]') ?? [])];
 }
 
 async function show(): Promise<void> {
@@ -58,7 +65,8 @@ async function show(): Promise<void> {
   if (rect.bottom + 4 + h > window.innerHeight - 8) {
     pos.value = { bottom: window.innerHeight - rect.top + 4, right: pos.value.right };
   }
-  itemEls()[0]?.focus();
+  const els = itemEls();
+  (els.find((el) => el.getAttribute('aria-disabled') !== 'true') ?? els[0])?.focus();
 }
 
 function close(returnFocus = true): void {
@@ -99,7 +107,7 @@ useEventListener(window, 'resize', () => close(false));
   <span ref="anchor" class="inline-flex">
     <Button
       variant="outline"
-      size="xs"
+      :size="props.size"
       class="w-11 px-0 sm:w-8"
       :disabled="props.disabled"
       aria-haspopup="menu"
@@ -122,15 +130,17 @@ useEventListener(window, 'resize', () => close(false));
       @keydown="onKeydown"
     >
       <button
-        v-for="item in props.items"
+        v-for="(item, i) in props.items"
         :key="item.label"
         type="button"
         role="menuitem"
         tabindex="-1"
-        :disabled="item.disabled"
+        :aria-disabled="item.disabled ? 'true' : undefined"
+        :aria-describedby="item.disabled && item.hint ? `${hintBase}-${i}` : undefined"
         :class="cn(
           'flex min-h-11 w-full flex-col items-start justify-center rounded-sm px-2 py-2 text-left text-sm sm:min-h-0',
-          'focus:outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring hover:bg-accent disabled:pointer-events-none',
+          'focus:outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+          item.disabled ? 'cursor-not-allowed' : 'hover:bg-accent',
           item.destructive && 'text-destructive'
         )"
         @click="select(item)"
@@ -138,7 +148,7 @@ useEventListener(window, 'resize', () => close(false));
         <!-- 막힌 항목은 이름만 흐리게 한다. 이유 문구까지 흐리면 가장 필요한
              설명이 가장 읽기 어려워진다 — 이유는 불투명 그대로 둔다. -->
         <span :class="item.disabled && 'opacity-50'">{{ item.label }}</span>
-        <span v-if="item.disabled && item.hint" class="text-sm text-muted-foreground">{{ item.hint }}</span>
+        <span v-if="item.disabled && item.hint" :id="`${hintBase}-${i}`" class="text-sm text-muted-foreground">{{ item.hint }}</span>
       </button>
     </div>
   </Teleport>

@@ -17,6 +17,28 @@ function messageOf(err: unknown): string {
   return String(err ?? '');
 }
 
+/** PostgrestError·AuthError 의 code·status 필드. 문장보다 먼저 본다. */
+function codeOf(err: unknown): { code: string; status: number | null } {
+  if (!err || typeof err !== 'object') return { code: '', status: null };
+  const { code, status } = err as Record<string, unknown>;
+  return {
+    code: typeof code === 'string' ? code : '',
+    status: typeof status === 'number' ? status : null,
+  };
+}
+
+/**
+ * 권한·세션 만료로 볼 실패인지. 숫자 401·403 은 단어 경계가 있을 때만 본다 —
+ * "row 1403", "code 40123" 같은 원문을 권한 오류로 오인하면 불필요한 재로그인을 부른다.
+ * 42501 은 Postgres insufficient_privilege, PGRST30x 는 PostgREST JWT 오류.
+ */
+function isAuthFailure(err: unknown, raw: string): boolean {
+  const { code, status } = codeOf(err);
+  if (status === 401 || status === 403) return true;
+  if (code === '42501' || /^PGRST30\d$/.test(code)) return true;
+  return /\bjwt\b|permission denied|not authorized|unauthorized|\b40[13]\b/i.test(raw);
+}
+
 /**
  * 서버 RPC 가 직접 내는 한국어 거절 문장(존댓말 완결문) → 앱 문구(개조식 + 다음 행동).
  * 조회 RPC(관리자 조회)뿐 아니라 회원 관리 RPC("관리자만 사용할 수 있습니다")와
@@ -44,12 +66,14 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
   if (/timeout|timed out|statement_timeout/i.test(raw)) {
     return `${fallback} · 서버 응답 지연 · 잠시 후 다시 시도`;
   }
-  if (/jwt|permission denied|not authorized|unauthorized|401|403/i.test(raw)) {
-    return `${fallback} · 접근 권한 없음 · 다시 로그인 후 시도`;
-  }
   // 서버 거절 문장(존댓말 완결문)은 앱 문구 규칙(개조식 + 다음 행동)으로 바꾼다.
+  // 권한 판정보다 먼저 본다. "관리자만 …" 문장은 errcode 42501 로 오므로 순서가 바뀌면
+  // 더 구체적인 "관리자 전용" 안내를 잃는다.
   for (const rule of READ_ERROR_RULES) {
     if (rule.pattern.test(raw)) return rule.text;
+  }
+  if (isAuthFailure(err, raw)) {
+    return `${fallback} · 접근 권한 없음 · 다시 로그인 후 시도`;
   }
   // 그 밖의 한국어 서버 안내는 원문 그대로 둔다. 저장 거절 사유는 부르는 쪽
   // (monthly/saveErrors.ts)이 이 원문을 규칙으로 다시 바꾸므로 여기서 손대면 안 된다.
@@ -66,5 +90,18 @@ export function describeError(err: unknown, fallback = '오류 발생'): string 
 export function errorCause(text: string): string {
   const head = text.split(' · ')[0] ?? '';
   const rest = /(불러오기 실패|못했음)$/.test(head.trim()) ? text.slice(head.length).replace(/^\s*·\s*/, '') : text;
+  return rest.trim() || '잠시 후 다시 시도';
+}
+
+/**
+ * 제목(subject, 예: "회원 추가 실패")을 따로 보이는 자리의 원인·조치 줄.
+ * describeError 결과에서 subject 접두를 떼고, 원인이 없으면 할 일만 알린다.
+ * subject 는 명사형 주어만 넘긴다. "네트워크 상태 확인 후 다시 시도" 같은 행동 문구를
+ * 넘기면 원인 분기(권한·시간 초과)와 겹쳐 안내가 둘로 갈린다.
+ */
+export function describeFailure(err: unknown, subject: string): string {
+  const text = describeError(err, subject);
+  const prefix = `${subject} · `;
+  const rest = text.startsWith(prefix) ? text.slice(prefix.length) : text === subject ? '' : text;
   return rest.trim() || '잠시 후 다시 시도';
 }

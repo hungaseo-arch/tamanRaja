@@ -1,6 +1,7 @@
 import { onUnmounted, watch } from 'vue';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
+import { useToast } from '@/composables/useToast';
 import { idleRemainingMs, touchSession } from '@/lib/session';
 
 /**
@@ -31,8 +32,39 @@ const CHECK_INTERVAL_MS = 20 * 1000;
 // 서버의 유휴 기준이 프런트보다 5분 넉넉한 것이 이 간격 때문이다.
 const SERVER_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
+// 만료 이만큼 전에 예고한다 (WCAG 2.2.1 · 연장 수단). 점검 간격이 20초라
+// 실제로는 남은 시간 2분~1분 40초 사이에 뜬다. 응답 시간 20초 이상을 넉넉히 넘는다.
+export const IDLE_WARNING_MS = 2 * 60 * 1000;
+const IDLE_WARNING_LABEL = '2분';
+
+/** 예고 토스트 안을 눌렀는지. Toaster 가 각 토스트에 id="toast-<id>" 를 단다. */
+function insideToast(target: EventTarget | null, id: string): boolean {
+  return target instanceof Element && target.closest(`#toast-${id}`) !== null;
+}
+
 export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
   const { isLoggedIn } = useAuth();
+  const { toast, dismiss, toasts } = useToast();
+  // 떠 있는 예고 토스트 id. 없으면 null.
+  let warningId: string | null = null;
+
+  function hideWarning(): void {
+    if (warningId) dismiss(warningId);
+    warningId = null;
+  }
+
+  function showWarning(): void {
+    // 닫기(×)로 직접 걷었으면 id 만 남아 있다. 목록에 없으면 새로 띄운다.
+    if (warningId && toasts.value.some((t) => t.id === warningId)) return;
+    // 닫기 시간 0 : 사용자가 조작하거나 만료될 때까지 남는다. 버튼을 누르면 그 조작
+    // 자체가 유휴 시계를 되돌린다(onActivity). 버튼 없이 아무 곳이나 눌러도 연장된다.
+    warningId = toast({
+      title: '자동 로그아웃 예고',
+      description: `사용이 없어 ${IDLE_WARNING_LABEL} 안에 로그아웃 · 계속 쓰려면 화면 조작`,
+      action: { label: '계속 사용', onClick: () => undefined },
+      duration: 0,
+    });
+  }
 
   let lastServerTouchAt = 0;
   // 만료 처리는 한 번만. 점검 타이머와 조작 감지가 같은 순간에 겹칠 수 있다.
@@ -41,6 +73,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
   async function expire(): Promise<void> {
     if (expiring) return;
     expiring = true;
+    hideWarning();
     try {
       await onTimeout();
     } finally {
@@ -53,9 +86,17 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     // currentMember 가 이 앱이 아는 "로그인 상태"다. 저장된 세션 쪽은 유휴가
     // 지나는 순간 스스로 비워지므로, 그것만 봐서는 원래 로그인이 아니었던
     // 경우와 방금 만료된 경우를 구분할 수 없다.
-    if (!isLoggedIn.value || expiring) return;
-    if (idleRemainingMs() > 0) return;
-    void expire();
+    if (!isLoggedIn.value || expiring) {
+      hideWarning();
+      return;
+    }
+    const remaining = idleRemainingMs();
+    if (remaining <= 0) {
+      void expire();
+      return;
+    }
+    if (remaining <= IDLE_WARNING_MS) showWarning();
+    else hideWarning();
   }
 
   /** 서버의 last_seen_at 을 민다. 실패는 삼킨다 — 로컬 판정이 먼저다. */
@@ -71,7 +112,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     }
   }
 
-  function onActivity(): void {
+  function onActivity(e?: Event): void {
     if (!isLoggedIn.value || expiring) return;
     if (idleRemainingMs() <= 0) {
       void expire();
@@ -79,6 +120,10 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     }
 
     touchSession();
+    // 조작이 있으면 예고를 걷는다. 단, 예고 토스트 안을 누르는 중이면 그대로 둔다 —
+    // 누르는 순간 지우면 손을 뗄 때의 click 이 아래 화면 요소로 새어 나간다.
+    // 그 경우는 토스트의 [계속 사용]·닫기 버튼이 스스로 닫는다.
+    if (warningId && !insideToast(e?.target ?? null, warningId)) hideWarning();
     if (Date.now() - lastServerTouchAt >= SERVER_TOUCH_INTERVAL_MS) void notifyServer();
   }
 
@@ -99,6 +144,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
   if (isLoggedIn.value) onActivity();
   const stopWatch = watch(isLoggedIn, (loggedIn) => {
     if (loggedIn) onActivity();
+    else hideWarning();
   });
 
   onUnmounted(() => {
@@ -106,6 +152,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.clearInterval(timer);
     stopWatch();
+    hideWarning();
   });
 }
 

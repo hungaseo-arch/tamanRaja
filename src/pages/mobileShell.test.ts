@@ -114,3 +114,46 @@ describe('셸·관리 화면', () => {
     expect(logs).toContain('row-header');
   });
 });
+
+describe('re7 셸·관리 UI 보강', () => {
+  const dropdown = read('components/ui/DropdownMenu.vue');
+  const idle = read('composables/useIdleLogout.ts');
+  const loginForm = read('components/LoginForm.vue');
+
+  it('새로고침 버튼 접근 이름이 보이는 글자로 시작한다 (WCAG 2.5.3)', () => {
+    expect(members).toContain(`:aria-label="loading ? '불러오는 중 · 회원 목록' : '새로고침 · 회원 목록'"`);
+    expect(logs).toContain(`:aria-label="loading ? '불러오는 중 · 접속 기록' : '새로고침 · 접속 기록'"`);
+  });
+
+  it('표 행 ⋯ 메뉴는 모바일 44px(cell) 규격', () => {
+    expect(dropdown).toContain(':size="props.size"');
+    expect(members).toMatch(/<DropdownMenu[\s\S]*?size="cell"/);
+  });
+
+  it('막힌 메뉴 항목도 초점을 받고 사유가 낭독된다', () => {
+    expect(dropdown).not.toContain(':not([disabled])');
+    expect(dropdown).not.toMatch(/:disabled="item\.disabled"/);
+    expect(dropdown).toContain(':aria-disabled=');
+    expect(dropdown).toContain(':aria-describedby=');
+  });
+
+  it('관리자 해제 확인 버튼은 destructive, 동작명 표기', () => {
+    expect(members).toContain(`:variant="roleNext === 'member' ? 'destructive' : 'default'"`);
+    expect(members).toContain(`roleNext === 'member' ? '관리자 해제' : '관리자 지정'`);
+  });
+
+  it('회원 관리 RPC 실패 문구에 행동 문구를 주어로 넘기지 않는다', () => {
+    expect(members).not.toContain("describeError(rpcError, '네트워크 상태 확인 후 다시 시도')");
+    expect(members).toContain('describeFailure(rpcError, fallback)');
+  });
+
+  it('유휴 자동 로그아웃 전 예고 토스트와 [계속 사용] 버튼', () => {
+    expect(idle).toContain('IDLE_WARNING_MS');
+    expect(idle).toContain("label: '계속 사용'");
+    expect(idle).toContain('duration: 0');
+  });
+
+  it('로그인 유지 안내에 역할별 한도 병기', () => {
+    expect(loginForm).toContain("`회원 ${idleTimeoutLabel('member')}·관리자 ${idleTimeoutLabel('admin')}`");
+  });
+});

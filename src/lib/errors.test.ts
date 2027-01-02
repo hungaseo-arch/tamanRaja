@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, errorCause } from './errors';
+import { describeError, describeFailure, errorCause } from './errors';
 
 describe('describeError : 조회 서버 문장 → 앱 문구', () => {
   // supabase/migrations 의 raise exception 실제 문장
@@ -31,5 +31,47 @@ describe('errorCause : 제목과 겹치는 접두 떼기', () => {
     ['연간 랭킹 불러오기 실패', '잠시 후 다시 시도'],
   ])('%s', (text, expected) => {
     expect(errorCause(text)).toBe(expected);
+  });
+});
+
+describe('describeError : 권한 판정 경계', () => {
+  it.each([
+    [{ message: 'JWT expired' }],
+    [{ message: 'permission denied for function add_member' }],
+    [{ message: 'Request failed with status 401' }],
+    [{ message: 'something', code: 'PGRST301' }],
+    [{ message: 'denied', code: '42501' }],
+    [{ message: 'Forbidden', status: 403 }],
+  ])('%o → 권한 없음', (err) => {
+    expect(describeError(err, '회원 추가 실패')).toBe('회원 추가 실패 · 접근 권한 없음 · 다시 로그인 후 시도');
+  });
+
+  it.each([
+    [{ message: 'duplicate key at row 1403' }],
+    [{ message: 'unexpected code 40123' }],
+    [{ message: 'value 4030 out of range' }],
+  ])('%o → 권한 오류로 보지 않음', (err) => {
+    expect(describeError(err, '회원 추가 실패'))
+      .toBe('회원 추가 실패 · 서버 오류 · 잠시 후 다시 시도 · 계속되면 관리자에게 문의');
+  });
+
+  it('관리자 전용 문장은 errcode 42501 이어도 구체 안내 우선', () => {
+    expect(describeError({ message: '회원 관리는 관리자만 사용할 수 있습니다.', code: '42501' }, '회원 추가 실패'))
+      .toBe('관리자 전용 · 관리자 계정으로 다시 로그인 후 시도');
+  });
+});
+
+describe('describeFailure : 제목 따로 보이는 자리의 원인 줄', () => {
+  it.each([
+    [{ message: 'canceling statement due to statement timeout' }, '서버 응답 지연 · 잠시 후 다시 시도'],
+    [{ message: 'JWT expired' }, '접근 권한 없음 · 다시 로그인 후 시도'],
+    [new TypeError('Failed to fetch'), '서버 연결 실패 · 네트워크 상태 확인 후 다시 시도'],
+    [{ message: '회원 관리는 관리자만 사용할 수 있습니다.', code: '42501' }, '관리자 전용 · 관리자 계정으로 다시 로그인 후 시도'],
+    [{}, '잠시 후 다시 시도'],
+  ])('%o', (err, expected) => {
+    const text = describeFailure(err, '회원 추가 실패');
+    expect(text).toBe(expected);
+    // 행동 문구가 둘로 갈리지 않는다 (네트워크 확인 + 재로그인 같은 모순 금지)
+    expect(text.includes('네트워크') && text.includes('로그인')).toBe(false);
   });
 });

@@ -287,7 +287,7 @@ watch(compact, (isCompact) => {
           size="xs"
           class="shrink-0 gap-1"
           :disabled="loading"
-          aria-label="접속 기록 다시 불러오기"
+          :aria-label="loading ? '불러오는 중 · 접속 기록' : '새로고침 · 접속 기록'"
           @click="load()"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
@@ -368,7 +368,7 @@ watch(compact, (isCompact) => {
                   <TableRow v-for="row in rows" :key="`${row.kind}-${row.id}`" class="hover:bg-muted/50 transition-colors">
                     <TableCell class="font-mono whitespace-nowrap">
                       <RowDetailButton
-                        :label="`${row.member_name} ${formatWhen(row.occurred_at)}`"
+                        :label="`${row.member_name} ${formatStart(row) === DASH ? '시작 시각 없음' : formatStart(row)}`"
                         :enabled="compact"
                         @click="openDetail(row)"
                       >{{ formatStart(row) }}</RowDetailButton>

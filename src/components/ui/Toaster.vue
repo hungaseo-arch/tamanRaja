@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useToast } from '@/composables/useToast';
+import { X } from 'lucide-vue-next';
 import { cn } from '@/lib/utils';
 
 const { toasts, dismiss, pause, resume } = useToast();
@@ -32,6 +33,7 @@ const { toasts, dismiss, pause, resume } = useToast();
         <div
           v-for="t in toasts"
           :key="t.id"
+          :id="`toast-${t.id}`"
           @pointerenter="(e: PointerEvent) => e.pointerType === 'mouse' && pause(t.id)"
           @pointerleave="(e: PointerEvent) => e.pointerType === 'mouse' && resume(t.id)"
           @pointerdown="(e: PointerEvent) => e.pointerType !== 'mouse' && pause(t.id)"
@@ -63,7 +65,7 @@ const { toasts, dismiss, pause, resume } = useToast();
               aria-label="닫기"
               @click="dismiss(t.id)"
             >
-              ×
+              <X class="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
