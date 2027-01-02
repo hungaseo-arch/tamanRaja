@@ -74,13 +74,100 @@ export function recordsFromYear(now: Date = new Date()): string {
   return String(now.getFullYear() - 2);
 }
 
+/** 그 해 경기별 기록(MEETING_RESULTS·MONTHLY_HANDICAPS)이 조회 창 안에 있는지. 기준핸디·월간 누적 순위는 이 해만 셀 수 있다. */
+export function isInRecordsWindow(year: string, now: Date = new Date()): boolean {
+  return year >= recordsFromYear(now);
+}
+
+// ── 조회 창 밖 해의 순위 근거 (21차, 2027-01-02) ─────────────────────────────
+// 참석 기준(치른 경기의 50%)의 분모는 경기별 참석·스코어로 센다. 조회 창 밖의 해는
+// 그 기록이 처음 조회에 없어 예전에는 순위를 통째로 막았고, 해가 바뀌면 확정된
+// 지난 시즌 순위까지 '순위 미산정'으로 넘어갔다. 그런 해는 고를 때 그해 경기별
+// 참석·스코어 세 열만 v_meeting_scores 에서 따로 받아 같은 규칙으로 센다.
+// 창 밖 해는 편집 경로가 없어 기록 저장 뒤 재조회(_fetchAll)에도 값이 바뀌지 않으므로
+// 비우지 않는다 (받아 둔 순위가 재조회마다 미산정으로 깜빡이지 않게). 로그아웃 때만 비운다.
+export interface RankingResultRow {
+  meeting_id: string;
+  attended: boolean;
+  score: number | null;
+}
+const ARCHIVE_BASIS: Record<string, RankingResultRow[]> = reactive({});
+const ARCHIVE_BASIS_LOADING: Record<string, boolean> = reactive({});
+const ARCHIVE_BASIS_ERROR: Record<string, string> = reactive({});
+const archiveBasisInflight: Record<string, Promise<void>> = {};
+let archiveBasisEpoch = 0;
+
 /**
- * 연간 랭킹의 참석 기준(치른 경기의 50%)과 기준핸디를 이 해에 대해 셀 수 있는지.
- * 조회 창(최근 2년) 밖의 해는 경기별 기록이 내려오지 않아 분모가 0 이 되고,
- * 그대로 두면 1회 참석자까지 전원 순위를 받는다. 그런 해는 순위를 매기지 않는다.
+ * 연간 랭킹의 참석 기준(치른 경기의 50%)을 이 해에 대해 셀 수 있는지.
+ * 조회 창 안의 해는 늘 가능. 창 밖의 해는 loadRankingBasis() 로 근거를 받은 뒤에 가능하다.
+ * 근거 없이 매기면 분모가 0 이 되어 1회 참석자까지 전원 순위를 받는다.
  */
 export function isRankingBasisAvailable(year: string, now: Date = new Date()): boolean {
-  return year >= recordsFromYear(now);
+  return isInRecordsWindow(year, now) || ARCHIVE_BASIS[year] !== undefined;
+}
+
+/** 치른 경기 수를 셀 때 쓰는 그해 경기별 결과. 창 안은 MEETING_RESULTS, 창 밖은 따로 받은 근거. */
+export function rankingResultsFor(year: string, now: Date = new Date()): readonly RankingResultRow[] {
+  if (isInRecordsWindow(year, now)) return MEETING_RESULTS;
+  return ARCHIVE_BASIS[year] ?? [];
+}
+
+/** 창 밖 해의 근거를 받는 중인지. */
+export function isRankingBasisLoading(year: string): boolean {
+  return !!year && ARCHIVE_BASIS_LOADING[year] === true;
+}
+
+/** 창 밖 해의 근거 받기 실패 원인. 없으면 null. */
+export function getRankingBasisError(year: string): string | null {
+  return (year && ARCHIVE_BASIS_ERROR[year]) || null;
+}
+
+/** 창 밖 해인데 아직 근거가 없고 실패도 아닌 상태 (받는 중이거나 곧 받을 해). */
+export function isRankingBasisPending(year: string, now: Date = new Date()): boolean {
+  return !!year && !isRankingBasisAvailable(year, now) && !getRankingBasisError(year);
+}
+
+/** 조회 창 밖 해의 순위 근거를 받는다. 창 안의 해·이미 받은 해는 바로 끝난다. */
+export function loadRankingBasis(year: string, reload = false, now: Date = new Date()): Promise<void> {
+  if (!year || isInRecordsWindow(year, now)) return Promise.resolve();
+  if (!reload && ARCHIVE_BASIS[year] !== undefined) return Promise.resolve();
+  const running = archiveBasisInflight[year];
+  if (running) return running;
+  const epoch = archiveBasisEpoch;
+  ARCHIVE_BASIS_LOADING[year] = true;
+  delete ARCHIVE_BASIS_ERROR[year];
+  const p = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from('v_meeting_scores')
+        .select('meeting_id, attended, gross_over')
+        .eq('year', Number(year));
+      if (epoch !== archiveBasisEpoch) return;
+      if (error) throw new Error(error.message);
+      ARCHIVE_BASIS[year] = ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({
+        meeting_id: String(r.meeting_id),
+        attended: r.attended === true,
+        score: r.gross_over === null || r.gross_over === undefined ? null : Number(r.gross_over),
+      }));
+    } catch (err) {
+      if (epoch === archiveBasisEpoch) ARCHIVE_BASIS_ERROR[year] = describeError(err, '순위 근거 불러오기 실패');
+    } finally {
+      if (epoch === archiveBasisEpoch) delete ARCHIVE_BASIS_LOADING[year];
+    }
+  })();
+  const tracked: Promise<void> = p.finally(() => {
+    if (archiveBasisInflight[year] === tracked) delete archiveBasisInflight[year];
+  });
+  archiveBasisInflight[year] = tracked;
+  return tracked;
+}
+
+function resetRankingBasis(): void {
+  archiveBasisEpoch += 1;
+  for (const key of Object.keys(ARCHIVE_BASIS)) delete ARCHIVE_BASIS[key];
+  for (const key of Object.keys(ARCHIVE_BASIS_LOADING)) delete ARCHIVE_BASIS_LOADING[key];
+  for (const key of Object.keys(ARCHIVE_BASIS_ERROR)) delete ARCHIVE_BASIS_ERROR[key];
+  for (const key of Object.keys(archiveBasisInflight)) delete archiveBasisInflight[key];
 }
 
 /**
@@ -112,6 +199,7 @@ export function clearData(): void {
   fill(MEETING_RESULTS, []);
   for (const key of Object.keys(SETTINGS)) delete SETTINGS[key];
   resetYearlyRanking();
+  resetRankingBasis();
   resetHistory();
   dataInitialized.value = false;
   dataError.value = null;
@@ -481,7 +569,8 @@ export function getMonthlyData(yearMonth: string): MonthlyRow[] {
   // 연간 순위 : 그달까지 누적, 연간 랭킹 화면과 같은 규칙(lib/ranking.ts ranksFromRounds).
   // 예전에는 평균 Net 순 단순 번호라 참석 기준·동점 처리가 랭킹 화면과 달랐다.
   const year = yearMonth.substring(0, 4);
-  if (isRankingBasisAvailable(year)) {
+  // 그달까지 누적은 경기별 핸디가 있어야 세므로 조회 창 안의 해만.
+  if (isInRecordsWindow(year)) {
     const upTo = MEETINGS.filter((m) => m.year_month.startsWith(year) && m.year_month <= yearMonth);
     const rounds: MemberRound[] = [];
     for (const row of rows) {
@@ -678,12 +767,12 @@ export async function getYearlyExportRows(year: string): Promise<YearlyExportRow
   );
   // 연간 평균·순위는 랭킹 화면과 같은 서버 집계를 그대로 쓴다.
   // 여기서 따로 계산하면 파일과 화면이 다른 순위를 말하게 된다.
-  await loadYearlySummary(year);
+  await Promise.all([loadYearlySummary(year), loadRankingBasis(year)]);
   const yearSummary = getYearlySummary(year);
   const summaryByMember = new Map(yearSummary.map((s) => [s.member_id, s]));
   // 연간 순위는 연간 랭킹 화면과 같은 규칙 : 치른 경기 50% 이상 참석자만, 평균 스코어 낮은 순,
   // 동점 공동 순위. 서버 rank(전원 일련번호)를 그대로 쓰면 화면과 다른 순위가 파일에 남는다.
-  const played = countPlayedMeetings(year, MEETINGS, MEETING_RESULTS);
+  const played = countPlayedMeetings(year, MEETINGS, rankingResultsFor(year));
   const yearRanks: Map<string, number> =
     isRankingBasisAvailable(year) && played > 0
       ? assignRanks(yearSummary, minRoundsFor(played), DEFAULT_RANK_BASIS).ranks

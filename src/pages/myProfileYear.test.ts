@@ -35,7 +35,8 @@ describe('순위 차단 (조회 창 밖의 해)', () => {
     expect(ranking).toMatch(/isRankingBasisAvailable\(selectedYear\.value\)/);
     expect(ranking).toMatch(/ranksOn\.value \? summary\.value\.filter/);
     expect(ranking).toMatch(/const ranksOn = computed\(\(\) => rankable\.value && !noGamesYet\.value\)/);
-    expect(ranking).toMatch(/if \(!rankable\.value\) return map;/);
+    // 21차 : 기준핸디는 월별 핸디가 있는 조회 창 안의 해만 (hcShown). 순위 근거와 분리.
+    expect(ranking).toMatch(/if \(!hcShown\.value\) return map;/);
     expect(ranking).toMatch(/rank: rankable\.value \? e\.rank : null/);
     expect(ranking).toContain('순위 미산정');
   });
@@ -107,8 +108,8 @@ describe('경계·실패 상태 (re3)', () => {
   it('랭킹 RPC 가 실패하면 골격 로딩에 멈추지 않고 오류·다시 시도가 보인다', () => {
     const pending = ranking.slice(ranking.indexOf('const rankingPending'), ranking.indexOf('const rankingError'));
     expect(pending).toMatch(/!hasYearlySummary\(selectedYear\.value\) && !getYearlySummaryError\(selectedYear\.value\)/);
-    // 표 골격은 첫 로드만(re13). 첫 로드 판정은 rankingPending 을 그대로 쓴다.
-    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) => rankingPending\.value/);
+    // 표 골격은 첫 로드만(re13). 첫 로드 판정은 rankingPending 을 그대로 쓴다 (21차 : 지난 해 근거 받는 중 포함).
+    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) =>\s*\(rankingPending\.value/);
     expect(ranking).toMatch(/:loading="tableFirstLoading"/);
     expect(ranking).toMatch(/:error="rankingError"/);
     expect(ranking).toMatch(/@retry="retryRanking"/);
@@ -300,7 +301,7 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
   const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
 
   it('지난 해 기록이 받는 중이면 평균 카드는 골격, 수상 카드는 골격·실패 시 "-" (0회로 단정하지 않음)', () => {
-    expect(vue).toMatch(/!summaryFailed \|\| archiveLoading\.value;/);
+    expect(vue).toMatch(/!summaryFailed \|\| archiveLoading\.value \|\| isRankingBasisPending\(year\);/);
     const awards = vue.slice(vue.indexOf('<Card v-for="award in awardCards"'));
     expect(awards).toMatch(/<p v-if="archiveLoading"/);
     expect(awards).toMatch(/<p v-else-if="archiveError"/);
@@ -335,7 +336,7 @@ describe('지난 해 상태·마감 P3 (re7)', () => {
   it('랭킹 "나" 배지는 row-self 위 primary-strong, 평균 Net + 는 굵게, 참석 횟수 정의를 규칙 목록에 둔다', () => {
     expect(ranking).toMatch(/border-primary-strong px-1 text-\[13px\] font-bold leading-5 text-primary-strong"\s*>나<\/span>/);
     expect(ranking).toContain("v >= 0 ? 'text-net-plus font-semibold' : 'text-net-minus'");
-    expect(ranking).toContain('<li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>');
+    expect(ranking).toContain('<dt class="font-medium text-foreground">참석 횟수:</dt><dd class="m-0">스코어·당월 핸디가 모두 있는 라운드만</dd>');
   });
 });
 
@@ -377,8 +378,9 @@ describe('8차 P2·P3 정리 (re8)', () => {
   it('"최근 2년" 대신 기준 연도만 적는다 (실제 창은 3개 연도)', () => {
     for (const src of [vue, ranking]) expect(src).not.toContain('최근 2년(');
     expect(ranking).not.toContain('최근 2년 밖');
-    expect(vue).toContain('순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만');
-    expect(ranking).toContain('순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만');
+    // 21차 : 지난 해도 근거를 따로 받아 순위를 매기므로 연도 하한 문구는 없앴다.
+    expect(vue).not.toContain('년 이후 경기 기록으로만');
+    expect(ranking).not.toContain('년 이후 경기 기록으로만');
   });
 
   it('그래프 폭이 바뀌어도 보던 자리를 지킨다 (고른 막대 → 화면 안, 아니면 오른쪽 끝 거리 유지)', () => {
@@ -402,7 +404,7 @@ describe('8차 P2·P3 정리 (re8)', () => {
     expect(ranking).toMatch(/<h2 id="ranking-table-title"[^>]*class="sr-only">/);
     expect(vue).toContain('<h2 class="sr-only">{{ historyYear }}년 월별 기록</h2>');
     expect(vue).toContain('<span aria-hidden="true">-</span><span class="sr-only">결과 없음</span>');
-    expect(ranking).toContain('<li>스코어: 파 대비 오버 타수</li>');
+    expect(ranking).toContain('<dt class="font-medium text-foreground">스코어:</dt><dd class="m-0">파 대비 오버 타수</dd>');
   });
 });
 
@@ -589,7 +591,7 @@ describe('12차 P2·P3 정리 (re12)', () => {
   const NET_DEF = 'Net: 스코어 − 당월 핸디 · 낮을수록 좋음';
 
   it('평균 Net 정의를 랭킹 규칙 목록·나의 기록 표 caption·평균 Net 카드에 같은 문장으로 둔다', () => {
-    expect(ranking).toContain(`<li>${NET_DEF}</li>`);
+    expect(ranking).toContain('<dt class="font-medium text-foreground">Net:</dt><dd class="m-0">스코어 − 당월 핸디 · 낮을수록 좋음</dd>');
     expect(vue).toContain(`caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수 · ${NET_DEF}"`);
     expect(vue).toContain('>스코어 − 당월 핸디 · 낮을수록 좋음</p>');
   });
@@ -597,15 +599,15 @@ describe('12차 P2·P3 정리 (re12)', () => {
   it('기준핸디에서 핸디 정책(산정 근거)으로 가는 링크가 두 화면에 있다', () => {
     expect(vue).toMatch(/:to="ROUTE_PATHS\.HANDICAP_POLICY"[\s\S]{0,80}aria-label="기준핸디 산정 근거: 핸디 정책"/);
     expect(vue).toMatch(/min-h-11 sm:min-h-9[^"]*"\s*>\s*산정 근거/);
-    expect(ranking).toMatch(/기준핸디 산정:\s*<RouterLink\s+:to="ROUTE_PATHS\.HANDICAP_POLICY"/);
+    expect(ranking).toMatch(/기준핸디 산정:<\/dt>\s*<dd class="m-0">\s*<RouterLink\s+:to="ROUTE_PATHS\.HANDICAP_POLICY"/);
     expect(ranking).toContain("import { ROUTE_PATHS } from '@/lib';");
   });
 
   it('0회 연도는 요약 실패여도 평균 카드를 "불러오기 실패"로 두지 않는다 (순위 줄 noGames 와 일치)', () => {
-    expect(vue).toMatch(/const noGamesYear = serverYear && countPlayedMeetings\(year, MEETINGS, MEETING_RESULTS\) === 0;/);
+    expect(vue).toMatch(/const noGamesYear = serverYear && countPlayedMeetings\(year, MEETINGS, rankingResultsFor\(year\)\) === 0;/);
     expect(vue).toMatch(/const avgError = summaryFailed && !noGamesYear;/);
     // 0회 연도 실패에서 골격에 멈추지 않는다 (pending 은 실패 여부로만 판정).
-    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !summaryFailed \|\| archiveLoading\.value;/);
+    expect(vue).toMatch(/const avgPending = serverYear && !hasYearlySummary\(year\) && !summaryFailed \|\| archiveLoading\.value \|\| isRankingBasisPending\(year\);/);
   });
 
   it('그래프는 선택 전에도 44px "최근 라운드 보기"로 막대를 직접 누르지 않고 고른다, 초점은 고른 막대로', () => {
@@ -647,7 +649,7 @@ describe('13차 P2·P3 정리 (re13)', () => {
   });
 
   it('기준핸디 열이 없는 해로 바뀌면 정렬을 순위 기준 열로 되돌린다 (평균 스코어 고정 아님)', () => {
-    expect(ranking).toMatch(/watch\(rankable, \(ok\) => \{\s*if \(!ok && sortKey\.value === 'std_hc'\) \{\s*sortKey\.value = rankBasis\.value;/);
+    expect(ranking).toMatch(/watch\(hcShown, \(ok\) => \{\s*if \(!ok && sortKey\.value === 'std_hc'\) \{\s*sortKey\.value = rankBasis\.value;/);
     expect(ranking).not.toMatch(/sortKey\.value = 'avg_score'/);
   });
 
@@ -661,13 +663,13 @@ describe('13차 P2·P3 정리 (re13)', () => {
   });
 
   it('받아 둔 해를 다시 받는 동안 표를 골격으로 바꾸지 않고 aria-busy 로 둔다', () => {
-    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) => rankingPending\.value && !\(!!selectedYear\.value && hasYearlySummary\(selectedYear\.value\)\)/);
+    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) =>\s*\(rankingPending\.value && !\(!!selectedYear\.value && hasYearlySummary\(selectedYear\.value\)\)\) \|\|\s*basisPending\.value/);
     expect(ranking).toContain(':loading="tableFirstLoading"');
     expect(ranking).toContain(`<div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">`);
   });
 
   it('"Net:" 콜론 붙임 표기로 통일', () => {
-    expect(ranking).toContain('<li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>');
+    expect(ranking).toContain('>Net:</dt><dd class="m-0">스코어 − 당월 핸디 · 낮을수록 좋음</dd>');
     expect(ranking).not.toMatch(/Net : 스코어/);
     expect(vue).not.toMatch(/Net : 스코어/);
   });
@@ -749,8 +751,8 @@ describe('15차 P2 : 랭킹 상세 지표 순서·반올림 안내', () => {
 describe('17차 랭킹 정리', () => {
   const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
   it('마지막 치른 달은 두 화면이 lib 함수 하나를 쓴다', () => {
-    expect(vue).toContain('lastPlayedMonthOf(historyYear.value, MEETINGS, MEETING_RESULTS)');
-    expect(ranking).toContain('lastPlayedMonthOf(selectedYear.value, MEETINGS, MEETING_RESULTS)');
+    expect(vue).toContain('lastPlayedMonthOf(historyYear.value, MEETINGS, rankingResultsFor(historyYear.value))');
+    expect(ranking).toContain('lastPlayedMonthOf(selectedYear.value, MEETINGS, rankingResultsFor(selectedYear.value))');
   });
   it('기준핸디 열은 선택 연도 기록만, 제목에 연도 약식 표기', () => {
     expect(ranking).toContain("if (!h.year_month.startsWith(selectedYear.value) || h.year_month > latestMonth) continue;");
@@ -769,7 +771,8 @@ describe('18차 랭킹 정리 (2027-01-02)', () => {
     expect(vue).toContain('<span class="sr-only">당월 핸디 {{ formatValue(row.app_hc) }}</span>');
   });
   it('용어 구분 줄과 상세 창 연도 표기 기준핸디', () => {
-    expect(ranking).toContain('aria-hidden="true">용어</li>');
+    // 21차 : 용어는 별도 목록(dl)과 낭독되는 소제목으로 분리.
+    expect(ranking).toContain('<p id="rank-term-heading" class="m-0 pt-1 text-[13px] font-medium text-foreground">용어</p>');
     expect(ranking).toContain(':label="`${selectedYear.slice(2)}년 기준핸디`"');
   });
 });
@@ -817,5 +820,60 @@ describe('20차 랭킹 정리 (2027-01-02)', () => {
     expect(vue).toContain(`class="min-w-0 flex-1" :aria-busy="summaryRefreshing ? 'true' : undefined"`);
     expect(vue.match(/:aria-busy="summaryRefreshing \? 'true' : undefined"/g)?.length).toBe(3);
     expect(vue).toMatch(/v-if="summaryRefreshing"[\s\S]{0,240}animate-spin motion-reduce:animate-none/);
+  });
+});
+
+describe('21차 랭킹 정리 (2027-01-02)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const vue = readFileSync('src/pages/MyProfile.vue', 'utf-8');
+  const data = readFileSync('src/data/index.ts', 'utf-8');
+
+  it('순위 규칙 목록과 용어 목록을 나누고 두 소제목 모두 낭독된다', () => {
+    expect(ranking).toContain('<ul aria-labelledby="rank-rule-heading"');
+    expect(ranking).toContain('<dl aria-labelledby="rank-term-heading"');
+    expect(ranking).toContain('<p id="rank-rule-heading" class="m-0 text-[13px] font-medium text-foreground">순위 규칙</p>');
+    expect(ranking).not.toContain('aria-hidden="true">용어');
+    // 용어는 규칙 목록(ul) 안에 없다.
+    const rules = ranking.slice(ranking.indexOf('<ul aria-labelledby="rank-rule-heading"'), ranking.indexOf('<dl aria-labelledby="rank-term-heading"'));
+    expect(rules).not.toContain('참석 횟수:');
+    expect(rules).not.toContain('파 대비 오버 타수');
+    // 순위 규칙 문장은 그대로 (평균 스코어·동점 공동·반올림 전 비교).
+    expect(rules).toContain('둘 다 같으면 공동 순위');
+    expect(rules).toContain('반올림 전 값 기준');
+  });
+
+  it('조회 창 밖 해는 그해 경기별 참석·스코어를 따로 받아 참석 기준을 센다 (해가 바뀌어도 지난 순위 유지)', () => {
+    expect(data).toContain(".select('meeting_id, attended, gross_over')");
+    expect(data).toMatch(/return isInRecordsWindow\(year, now\) \|\| ARCHIVE_BASIS\[year\] !== undefined;/);
+    // 기록 저장 뒤 재조회(_fetchAll)에서는 비우지 않고 로그아웃에서만 비운다.
+    const fetchAll = data.slice(data.indexOf('async function _fetchAll'), data.indexOf('// ── 핸디캡 해석'));
+    expect(fetchAll).not.toContain('resetRankingBasis');
+    expect(data).toMatch(/resetYearlyRanking\(\);\s*resetRankingBasis\(\);/);
+    // 월간 누적 순위는 경기별 핸디가 있는 창 안 해만.
+    expect(data).toContain('if (isInRecordsWindow(year)) {');
+    // 두 화면 모두 분모를 같은 근거로 센다.
+    expect(ranking).toContain('countPlayedMeetings(selectedYear.value, MEETINGS, rankingResultsFor(selectedYear.value))');
+    expect(vue).toContain('countPlayedMeetings(year, MEETINGS, rankingResultsFor(year))');
+    expect(ranking).toContain('watch(selectedYear, (y) => void loadRankingBasis(y), { immediate: true });');
+    expect(vue).toContain('watch(historyYear, (year) => void loadRankingBasis(year), { immediate: true });');
+  });
+
+  it('근거 받는 중은 표 골격·CSV 막기, 실패면 회원 언어 안내 + 다시 시도(버튼 유지·초점 이동)', () => {
+    expect(ranking).toContain("if (basisPending.value) return '순위 계산 중 · 끝난 뒤 CSV 가능';");
+    expect(ranking).toContain('v-else-if="selectedYear && (basisError || basisRetrying)"');
+    expect(ranking).toContain('참석 기준 계산용 경기 기록 불러오기 실패 · 회원별 성적 요약만 표시');
+    expect(ranking).toContain(':aria-disabled="basisRetrying || undefined"');
+    expect(ranking).toContain("document.activeElement?.id === 'basis-retry'");
+    expect(ranking).not.toContain('치른 경기 수를 셀 수 없어');
+    expect(ranking).not.toContain('년 이전 연도');
+    // 나의 기록 : 근거 실패는 순위 줄 오류 + 다시 시도로, 다시 시도는 근거부터 다시 받는다.
+    expect(vue).toContain("if (isRankingBasisPending(year)) return { kind: 'loading' };");
+    expect(vue).toContain('if (getRankingBasisError(year)) void loadRankingBasis(year, true);');
+  });
+
+  it('기준핸디 열은 월별 핸디가 있는 조회 창 안 해만', () => {
+    expect(ranking).toContain('const hcShown = computed(() => !!selectedYear.value && isInRecordsWindow(selectedYear.value));');
+    expect(ranking).toContain("...(hcShown.value ? [{ key: 'std_hc' as const");
+    expect(ranking).toContain('<DetailItem v-if="hcShown" :label="`${selectedYear.slice(2)}년 기준핸디`">');
   });
 });

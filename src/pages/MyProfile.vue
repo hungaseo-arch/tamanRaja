@@ -15,6 +15,11 @@ import {
   setting,
   recordsFromYear,
   isRankingBasisAvailable,
+  isRankingBasisPending,
+  isRankingBasisLoading,
+  getRankingBasisError,
+  loadRankingBasis,
+  rankingResultsFor,
   getDefaultRankingYear,
   getYearlySummary,
   hasYearlySummary,
@@ -316,10 +321,11 @@ const derived = computed(() => {
     serverYear && !hasYearlySummary(year) && !!getYearlySummaryError(year) && !isYearlySummaryLoading(year);
   // 치른 경기 0회인 해(새해 첫 경기 전)는 평균 자체가 없다. 순위 줄이 "아직 치른 경기 없음"을
   // 보이며 다시 시도 버튼을 두지 않으므로, 평균 카드도 실패 대신 `-` 로 맞춘다 (두 카드 상태 모순 방지).
-  const noGamesYear = serverYear && countPlayedMeetings(year, MEETINGS, MEETING_RESULTS) === 0;
+  const noGamesYear = serverYear && countPlayedMeetings(year, MEETINGS, rankingResultsFor(year)) === 0;
   const avgError = summaryFailed && !noGamesYear;
   // 지난 해(조회 창 밖)는 본인 기록이 도착하기 전이면 같은 이유로 비워 둔다.
-  const avgPending = serverYear && !hasYearlySummary(year) && !summaryFailed || archiveLoading.value;
+  // 지난 해 순위 근거(참석 기준 계산용 경기 기록)를 받는 중이면 서버 집계로 넘어갈 해이므로 비워 둔다.
+  const avgPending = serverYear && !hasYearlySummary(year) && !summaryFailed || archiveLoading.value || isRankingBasisPending(year);
   const server = myServerRow.value;
   const serverNet = server && Number.isFinite(server.avg_net_score) ? server.avg_net_score : null;
   const serverScore = server && Number.isFinite(server.avg_score) ? server.avg_score : null;
@@ -337,9 +343,11 @@ const derived = computed(() => {
 // ── 그해 순위·현재 핸디 요약 ─────────────────────────────────────────────────
 // 연간 랭킹과 같은 규칙 : 그해 치른 경기의 50% 이상 참석자 중 평균 스코어 → 평균 Net
 // 낮은 순, 같으면 공동 순위. 랭킹 화면의 기본 기준(평균 스코어)과 같은 순위를 보인다.
-// 조회 창 밖의 해는 참석 기준을 셀 수 없어 랭킹 화면처럼 순위를 매기지 않는다.
+// 조회 창 밖의 해는 그해 경기별 참석·스코어를 따로 받아(loadRankingBasis) 같은 규칙으로 센다.
+// 근거가 도착하면 순위 근거가 생기므로 그때 서버 집계를 부른다 (21차, 랭킹 화면과 같은 경로).
+watch(historyYear, (year) => void loadRankingBasis(year), { immediate: true });
 watch(
-  [historyYear, yearlyRankingVersion],
+  [historyYear, yearlyRankingVersion, () => isRankingBasisAvailable(historyYear.value)],
   ([year]) => {
     if (year && isRankingBasisAvailable(year)) void loadYearlySummary(year);
   },
@@ -360,9 +368,15 @@ type RankSummary =
 const myRank = computed<RankSummary>(() => {
   const year = historyYear.value;
   const memberId = currentMember.value?.id;
-  if (!year || memberId == null || !isRankingBasisAvailable(year)) return { kind: 'unavailable' };
+  if (!year || memberId == null) return { kind: 'unavailable' };
+  // 지난 해 : 참석 기준 계산용 경기 기록을 받는 중이면 불러오는 중, 실패면 오류와 다시 시도.
+  if (isRankingBasisPending(year)) return { kind: 'loading' };
+  const basisError = getRankingBasisError(year);
+  if (!isRankingBasisAvailable(year)) {
+    return basisError && !isRankingBasisLoading(year) ? { kind: 'error', message: errorCause(basisError) } : { kind: 'loading' };
+  }
   // 치른 경기가 0회인 해(새해 첫 경기 전)는 기준도 0회가 되어 뜻이 없다. 순위를 막는다.
-  const played = countPlayedMeetings(year, MEETINGS, MEETING_RESULTS);
+  const played = countPlayedMeetings(year, MEETINGS, rankingResultsFor(year));
   if (played === 0) return { kind: 'noGames' };
   if (!hasYearlySummary(year)) {
     // 실패하면 "불러오는 중"에 멈추지 않고 오류와 다시 시도를 보인다.
@@ -403,13 +417,16 @@ const rankRefreshFailed = computed(() => {
 const rankRetrying = ref(false);
 const rankBoxEl = ref<HTMLElement | null>(null);
 function retryRank(): void {
-  if (!historyYear.value || rankRetrying.value) return;
+  const year = historyYear.value;
+  if (!year || rankRetrying.value) return;
   rankRetrying.value = true;
-  void loadYearlySummary(historyYear.value, true);
+  // 지난 해 근거 받기가 실패한 경우는 근거부터 다시 받는다. 도착하면 위 watch 가 서버 집계를 부른다.
+  if (getRankingBasisError(year)) void loadRankingBasis(year, true);
+  else void loadYearlySummary(year, true);
 }
 watch(historyYear, () => { rankRetrying.value = false; });
 watch(
-  () => isYearlySummaryLoading(historyYear.value),
+  () => isYearlySummaryLoading(historyYear.value) || isRankingBasisLoading(historyYear.value),
   (loading) => {
     if (loading || !rankRetrying.value) return;
     rankRetrying.value = false;
@@ -459,7 +476,9 @@ const currentStdLabel = computed(() => `${nowYM.value.slice(2, 4)}년 기준핸�
 
 // 그해 순위가 몇 월 경기까지 반영됐는지 (연간 랭킹 제목 아래 문구와 같은 규칙).
 // "치렀다"의 판정은 countPlayedMeetings 를 경기 하나씩 넣어 그대로 쓴다.
-const lastPlayedMonth = computed<number | null>(() => lastPlayedMonthOf(historyYear.value, MEETINGS, MEETING_RESULTS));
+const lastPlayedMonth = computed<number | null>(() =>
+  lastPlayedMonthOf(historyYear.value, MEETINGS, rankingResultsFor(historyYear.value))
+);
 const nowMonthLabel = computed(() => `${nowYM.value.slice(0, 4)}년 ${parseInt(nowYM.value.slice(5), 10)}월`);
 
 function formatMonth(ym: string): string {
@@ -689,7 +708,7 @@ function handleExport(): void {
                     <span v-else-if="archiveError" class="text-sm text-muted-foreground">참석 횟수 불러오기 실패 · 아래 표에서 다시 시도</span>
                     <span v-else class="text-sm">참석 <span class="font-mono font-semibold">{{ derived.attendedCount }}</span>회</span>
                   </p>
-                  <p class="m-0 text-[13px] text-muted-foreground">순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만</p>
+                  <p class="m-0 text-[13px] text-muted-foreground">순위 계산용 경기 기록 없음</p>
                 </template>
                 <p role="status" :class="rankLoadingShown ? 'm-0 text-sm text-muted-foreground' : 'sr-only'">{{ rankLoadingShown ? '순위 불러오는 중' : '' }}</p>
                 <!-- 받아 둔 순위가 있는데 다시 받기가 실패 : 순위는 남기고 최신이 아님을 알린다. -->

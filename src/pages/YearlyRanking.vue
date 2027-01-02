@@ -14,7 +14,12 @@ import {
   MEETING_RESULTS,
   getDefaultRankingYear,
   isRankingBasisAvailable,
-  recordsFromYear,
+  isInRecordsWindow,
+  isRankingBasisPending,
+  isRankingBasisLoading,
+  getRankingBasisError,
+  loadRankingBasis,
+  rankingResultsFor,
   MONTHLY_HANDICAPS,
   setting,
 } from '@/data';
@@ -151,7 +156,9 @@ const rankingPending = computed(
 // 받아 둔 해를 다시 받는 중이면 표를 골격으로 갈아엎지 않는다 (DESIGN.md 재조회 규칙).
 // 골격은 첫 로드(받아 둔 표 없음)만, 다시 받는 동안은 표 유지 + aria-busy.
 const tableFirstLoading = computed(
-  () => rankingPending.value && !(!!selectedYear.value && hasYearlySummary(selectedYear.value))
+  () =>
+    (rankingPending.value && !(!!selectedYear.value && hasYearlySummary(selectedYear.value))) ||
+    basisPending.value
 );
 const tableRefreshing = computed(() => rankingPending.value && !tableFirstLoading.value);
 // 받아 둔 표가 있는데 다시 받기(기록 저장 뒤 재조회·다시 시도)가 실패한 경우.
@@ -182,10 +189,34 @@ const refreshBoxShown = computed(() => refreshFailed.value || refreshRetrying.va
 
 // ── 순위를 매길 수 있는 해 ─────────────────────────────────────────────────────
 // 경기별 기록(MEETING_RESULTS·MONTHLY_HANDICAPS)은 최근 2년만 내려온다. 그보다
-// 앞선 해는 참석 기준의 분모(치른 경기 수)와 기준핸디를 셀 수 없다. 그대로 두면
-// 분모가 0 이 되어 1회 참석자까지 전원 순위를 받으므로, 그런 해는 순위·참석 기준
-// 구분·기준핸디를 매기지 않고 서버가 준 성적 요약만 보인다.
+// 앞선 해는 고를 때 그해 경기별 참석·스코어만 따로 받아(loadRankingBasis) 같은 규칙으로
+// 참석 기준을 센다 (21차 : 해가 바뀌어도 지난 시즌 순위가 미산정으로 넘어가지 않게).
+// 근거 받기에 실패한 해만 순위·참석 기준 구분을 매기지 않고 서버가 준 성적 요약만 보인다.
+// 기준핸디 열은 월별 핸디 기록이 있어야 해서 조회 창 안의 해만 보인다 (hcShown).
 const rankable = computed(() => !!selectedYear.value && isRankingBasisAvailable(selectedYear.value));
+const hcShown = computed(() => !!selectedYear.value && isInRecordsWindow(selectedYear.value));
+watch(selectedYear, (y) => void loadRankingBasis(y), { immediate: true });
+// 근거를 받는 중인 창 밖 해. 표는 골격으로 두어 순위 없는 표가 먼저 보였다가 순위가 끼어들지 않게 한다.
+const basisPending = computed(() => isRankingBasisPending(selectedYear.value));
+const basisError = computed(() => getRankingBasisError(selectedYear.value));
+// 근거 받기 실패 상자의 다시 시도. 다른 다시 시도와 같은 규칙 : 받는 동안 버튼 유지(aria-disabled),
+// 재실패면 초점 그대로, 성공하면 버튼에 초점이 있었을 때만 표 제목으로 옮긴다.
+const basisRetrying = ref(false);
+function retryBasis(): void {
+  if (basisRetrying.value || !selectedYear.value) return;
+  basisRetrying.value = true;
+  void loadRankingBasis(selectedYear.value, true);
+}
+watch(selectedYear, () => { basisRetrying.value = false; });
+watch(
+  () => isRankingBasisLoading(selectedYear.value),
+  (loading) => {
+    if (loading || !basisRetrying.value) return;
+    basisRetrying.value = false;
+    const hadFocus = document.activeElement?.id === 'basis-retry';
+    if (hadFocus && !basisError.value) void nextTick(() => tableTitleEl.value?.focus());
+  }
+);
 
 // ── 최소 참석 기준 ───────────────────────────────────────────────────────────
 // 3회 참석자가 8회 참석자와 같은 표에서 나란히 순위를 받던 문제. 기준 미달
@@ -201,16 +232,20 @@ const rankable = computed(() => !!selectedYear.value && isRankingBasisAvailable(
 // "치렀다"의 판정은 서버 yearly_ranking 의 집계 대상 라운드와 같다 —
 // 참석했고 스코어가 0 보다 큰 기록이 하나라도 있는 경기.
 // 판정 규칙은 lib/ranking.ts (나의 기록과 같은 함수).
-const yearMeetingCount = computed(() => countPlayedMeetings(selectedYear.value, MEETINGS, MEETING_RESULTS));
+const yearMeetingCount = computed(() =>
+  countPlayedMeetings(selectedYear.value, MEETINGS, rankingResultsFor(selectedYear.value))
+);
 const minRoundsNum = computed(() => minRoundsFor(yearMeetingCount.value));
 // 순위가 몇 월 경기까지 반영됐는지. 라운드 직후 접속한 회원이 입력 전 순위를 최신으로 오인하지 않게.
 // "치렀다"의 판정은 위 countPlayedMeetings 를 그대로 쓴다 (경기 하나씩 넣어 센다).
-const lastPlayedMonth = computed<number | null>(() => lastPlayedMonthOf(selectedYear.value, MEETINGS, MEETING_RESULTS));
+const lastPlayedMonth = computed<number | null>(() =>
+  lastPlayedMonthOf(selectedYear.value, MEETINGS, rankingResultsFor(selectedYear.value))
+);
 
 // 새해 첫 경기 전처럼 치른 경기가 0회인 해. 분모가 0 이라 기준도 0회가 되어
 // 누구나 순위를 받게 되므로 순위를 매기지 않는다 (분모 0 연도 순위 차단).
 const noGamesYet = computed(() => rankable.value && yearMeetingCount.value === 0);
-// 실제로 순위를 매기는 해 : 조회 창 안이고 치른 경기가 있는 해.
+// 실제로 순위를 매기는 해 : 참석 기준을 셀 수 있고 치른 경기가 있는 해.
 const ranksOn = computed(() => rankable.value && !noGamesYet.value);
 // 치른 경기가 없는 해는 위 안내 상자 하나로 알린다. 표에 보일 줄이 없으면 표 카드의
 // 빈 상태("기록 없음")까지 같은 사실을 두 번 말하므로 표 카드를 그리지 않는다.
@@ -283,7 +318,7 @@ const tableCaption = computed(() => {
   if (noGamesYet.value) return `${selectedYear.value}년 연간 성적 · 아직 치른 경기 없음`;
   return rankable.value
     ? `${selectedYear.value}년 연간 랭킹 · ${lastPlayedMonth.value ? `${lastPlayedMonth.value}월 경기까지 반영 · ` : ''}순위는 ${rankBasisLabel.value} 낮은 순, 치른 ${yearMeetingCount.value}회 모임 중 50% 이상(${minRoundsNum.value}회) 참석자 대상 · 열 정렬은 보기 순서만 바꿈`
-    : `${selectedYear.value}년 연간 성적 · ${recordsFromYear()}년 이전 연도라 순위 미산정`;
+    : `${selectedYear.value}년 연간 성적 · 순위 미산정(참석 기준 계산용 경기 기록 불러오기 실패)`;
 });
 
 // 기준 지표를 카드 위쪽에 놓아 "무엇으로 매긴 순위인지"가 먼저 읽히게 한다.
@@ -385,7 +420,7 @@ function sortAriaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
 const stdHcMap = computed(() => {
   const map = new Map<string, number>();
   // 조회 창 밖의 해는 핸디 기록이 없어 창 안의 다른 해 값이 섞여 들 수 있다.
-  if (!rankable.value) return map;
+  if (!hcShown.value) return map;
   // 기준핸디의 출처는 핸디캡 레코드이므로, 미팅뿐 아니라 핸디캡 레코드의 월까지
   // 포함해 최신 월을 잡는다. (예: 미팅 없는 7월에 새 기준핸디가 들어와도 반영)
   const latestMonth = [
@@ -536,6 +571,8 @@ const { exportYearlyRanking } = useRecordExport();
 // 이유는 본문(골격·오류 상자·0회 해 안내·빈 표)이 이미 보이는 사실이라 낭독용으로만 둔다.
 // 어휘는 본문 오류 제목과 같은 "연간 랭킹"으로 맞춘다.
 const csvBlockedReason = computed(() => {
+  // 지난 해 순위 근거를 받는 중이면 순위 없는 파일이 나가지 않게 막는다.
+  if (basisPending.value) return '순위 계산 중 · 끝난 뒤 CSV 가능';
   if (summary.value.length > 0) return '';
   if (rankingPending.value) return '연간 랭킹 받는 중 · 받은 뒤 CSV 가능';
   if (rankingError.value) return '연간 랭킹 불러오기 실패 · CSV 불가';
@@ -623,7 +660,7 @@ const METRIC_COLUMN: Record<RankBasis, SortColumn> = {
 const sortColumns = computed<SortColumn[]>(() => [
   ...metricOrder.value.map((k) => METRIC_COLUMN[k]),
   { key: 'attended_count', label: '참석 횟수', short: '참석 횟수', cls: 'hidden sm:table-cell' },
-  ...(rankable.value ? [{ key: 'std_hc' as const, label: `${selectedYear.value.slice(2)}년 기준핸디`, short: `${selectedYear.value.slice(2)}년 기준핸디`, cls: 'hidden sm:table-cell' }] : []),
+  ...(hcShown.value ? [{ key: 'std_hc' as const, label: `${selectedYear.value.slice(2)}년 기준핸디`, short: `${selectedYear.value.slice(2)}년 기준핸디`, cls: 'hidden sm:table-cell' }] : []),
 ]);
 // 순위 기준 열인지. 순위를 매기는 해에만 '기준'이 뜻이 있다.
 function isBasisColumn(key: SortKey): boolean {
@@ -646,7 +683,7 @@ const columnCount = computed(() => 2 + sortColumns.value.length + 3);
 // 기준핸디 열이 없는 해로 바뀌면 정렬을 순위 기준 열로 되돌린다.
 // 평균 스코어로 고정해 두면 평균 Net 기준일 때 기준과 다른 열로 정렬되고
 // '순위 순으로 보기' 안내가 사용자 조작 없이 뜬다.
-watch(rankable, (ok) => {
+watch(hcShown, (ok) => {
   if (!ok && sortKey.value === 'std_hc') {
     sortKey.value = rankBasis.value;
     sortAsc.value = true;
@@ -861,30 +898,39 @@ watch(rankable, (ok) => {
             />
             <span class="sm:hidden">규칙 보기</span><span class="hidden sm:inline">순위 규칙 자세히</span>
           </button>
-          <ul
+          <!-- 순위 규칙과 용어를 따로 묶는다(21차). 한 목록에 섞이면 낭독기가 항목 수를 틀리게 읽고
+               '참석 횟수' 정의가 순위 규칙 연장으로 들린다. 두 소제목은 화면·낭독 모두에 보인다.
+               정렬 안내는 표 캡션 낭독·정렬 상태 줄이 맡아 여기서 뺀다. -->
+          <div
             v-show="ruleOpen"
             id="rank-rule-list"
-            class="m-0 basis-full list-disc space-y-0.5 pl-6 text-sm text-muted-foreground"
+            class="basis-full space-y-1.5 text-sm text-muted-foreground"
           >
-            <li v-if="myRow || myRowPending" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
-            <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
-            <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
-            <!-- 판정은 반올림 전 평균으로 한다(lib/ranking.ts). 화면 숫자가 같아도 순위가 갈리는 이유를 밝힌다. -->
-            <li>평균 비교 : 반올림 전 값 기준 · 화면 표시(평균 스코어 소수 1자리, 평균 Net 소수 2자리)가 같아도 순위가 다를 수 있음</li>
-            <!-- 위는 순위 규칙, 아래는 용어. 정렬 안내는 표 캡션 낭독·정렬 상태 줄이 맡아 여기서 뺀다. -->
-            <li class="-ml-6 mt-1.5 list-none text-[13px] font-medium text-foreground" aria-hidden="true">용어</li>
-            <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
-            <li>스코어: 파 대비 오버 타수</li>
-            <li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>
-            <!-- 기준핸디 산정 근거로 가는 길. 표의 기준핸디 열을 보고 메뉴를 뒤지지 않게 한다. -->
-            <li>
-              기준핸디 산정:
-              <RouterLink
-                :to="ROUTE_PATHS.HANDICAP_POLICY"
-                class="inline-flex min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 items-center rounded-md px-1 font-medium text-primary-strong underline underline-offset-2 hover:bg-accent hover:text-accent-foreground"
-              >핸디 정책</RouterLink>
-            </li>
-          </ul>
+            <p id="rank-rule-heading" class="m-0 text-[13px] font-medium text-foreground">순위 규칙</p>
+            <ul aria-labelledby="rank-rule-heading" class="m-0 list-disc space-y-0.5 pl-6">
+              <li v-if="myRow || myRowPending" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
+              <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
+              <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
+              <!-- 판정은 반올림 전 평균으로 한다(lib/ranking.ts). 화면 숫자가 같아도 순위가 갈리는 이유를 밝힌다. -->
+              <li>평균 비교 : 반올림 전 값 기준 · 화면 표시(평균 스코어 소수 1자리, 평균 Net 소수 2자리)가 같아도 순위가 다를 수 있음</li>
+            </ul>
+            <p id="rank-term-heading" class="m-0 pt-1 text-[13px] font-medium text-foreground">용어</p>
+            <dl aria-labelledby="rank-term-heading" class="m-0 space-y-0.5">
+              <div class="flex flex-wrap gap-x-1"><dt class="font-medium text-foreground">참석 횟수:</dt><dd class="m-0">스코어·당월 핸디가 모두 있는 라운드만</dd></div>
+              <div class="flex flex-wrap gap-x-1"><dt class="font-medium text-foreground">스코어:</dt><dd class="m-0">파 대비 오버 타수</dd></div>
+              <div class="flex flex-wrap gap-x-1"><dt class="font-medium text-foreground">Net:</dt><dd class="m-0">스코어 − 당월 핸디 · 낮을수록 좋음</dd></div>
+              <!-- 기준핸디 산정 근거로 가는 길. 표의 기준핸디 열을 보고 메뉴를 뒤지지 않게 한다. -->
+              <div class="flex flex-wrap items-center gap-x-1">
+                <dt class="font-medium text-foreground">기준핸디 산정:</dt>
+                <dd class="m-0">
+                  <RouterLink
+                    :to="ROUTE_PATHS.HANDICAP_POLICY"
+                    class="inline-flex min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 items-center rounded-md px-1 font-medium text-primary-strong underline underline-offset-2 hover:bg-accent hover:text-accent-foreground"
+                  >핸디 정책</RouterLink>
+                </dd>
+              </div>
+            </dl>
+          </div>
         </div>
         <!-- 내 순위 한 줄. 표에서 내 줄을 찾지 않아도 된다. -->
         <!-- 받는 중에는 같은 높이(버튼 줄)로 자리만 잡아 둔다. 도착 순간 표 머리가 밀리지 않게. -->
@@ -981,17 +1027,38 @@ watch(rankable, (ok) => {
           </div>
         </div>
       </div>
-      <!-- 조회 창 밖의 해 : 참석 기준을 셀 수 없어 순위를 매기지 않는다 -->
+      <!-- 조회 창 밖의 해 : 참석 기준 계산용 경기 기록을 못 받았을 때만 순위를 매기지 않는다.
+           받는 중에는 표 골격이 자리를 맡으므로 이 상자를 그리지 않는다. -->
       <div
-        v-else-if="selectedYear"
+        v-else-if="selectedYear && (basisError || basisRetrying)"
         class="flex items-start gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground"
       >
         <Info class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <p class="m-0 leading-relaxed">
-          <strong>{{ selectedYear }}년은 순위 미산정</strong><br />
-          순위 계산: {{ recordsFromYear() }}년 이후 경기 기록으로만 · 그 전 해는 치른 경기 수를 셀 수 없어
-          참석 기준·기준핸디 미산정 · 회원별 성적 요약만 표시
-        </p>
+        <div class="min-w-0 space-y-2">
+          <p class="m-0 leading-relaxed">
+            <strong>{{ selectedYear }}년 순위 미산정</strong><br />
+            참석 기준 계산용 경기 기록 불러오기 실패 · 회원별 성적 요약만 표시
+          </p>
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div class="min-w-0">
+              <p role="status" :class="basisRetrying ? 'm-0 text-[13px] text-muted-foreground' : 'sr-only'">{{ basisRetrying ? '경기 기록 다시 불러오는 중' : '' }}</p>
+              <p role="alert" :class="!basisRetrying && basisError ? 'm-0 text-[13px] text-muted-foreground wrap-break-word' : 'sr-only'">
+                <template v-if="!basisRetrying && basisError">{{ errorCause(basisError) }}</template>
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              class="gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              id="basis-retry"
+              :aria-disabled="basisRetrying || undefined"
+              @click="retryBasis"
+            >
+              <RefreshCw class="w-4 h-4" aria-hidden="true" />
+              다시 시도
+            </Button>
+          </div>
+        </div>
       </div>
 
       <!-- 전체 랭킹 테이블 -->
@@ -1204,10 +1271,10 @@ watch(rankable, (ok) => {
             <span v-if="detailEntry.rank !== null">{{ rankAria(detailEntry.row.member_id, detailEntry.rank) }}</span>
             <span v-else-if="ranksOn" class="text-muted-foreground text-sm">순위 제외(참석 기준 미달) · 기준 {{ minRoundsNum }}회 · 현재 기준까지 {{ roundsShort(detailEntry.row.attended_count) }}회 부족</span>
             <span v-else-if="noGamesYet" class="text-muted-foreground text-sm">순위 미산정 · 아직 치른 경기 없음</span>
-            <span v-else class="text-muted-foreground text-sm">순위 미산정({{ recordsFromYear() }}년 이전 연도)</span>
+            <span v-else class="text-muted-foreground text-sm">순위 미산정 · 참석 기준 계산용 경기 기록 불러오기 실패</span>
           </DetailItem>
           <DetailItem label="참석 횟수"><span class="font-mono">{{ detailEntry.row.attended_count }}</span>회</DetailItem>
-          <DetailItem v-if="rankable" :label="`${selectedYear.slice(2)}년 기준핸디`">
+          <DetailItem v-if="hcShown" :label="`${selectedYear.slice(2)}년 기준핸디`">
             <span class="font-mono">{{ stdHcMap.get(detailEntry.row.member_id) ?? '-' }}</span>
           </DetailItem>
           <!-- 표·상위 카드와 같은 순서(metricOrder) : 순위를 정한 지표가 먼저, 이름에 '· 기준'. -->
