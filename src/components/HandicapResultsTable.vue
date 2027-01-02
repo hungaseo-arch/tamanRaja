@@ -67,26 +67,26 @@ const error = ref<string | null>(null);
 
 const props = withDefaults(
   defineProps<{
-    /** 산식 ①~⑨ 원문. 정책 화면(FORMULA_STEPS)이 넘겨 준다. 상세 창 각 단계 아래에 한 줄로 보인다 (창 전용 문구가 있는 단계는 formulaOf 가 바꿔 씀). */
+    /** 산식 ①~⑨ 원문. 정책 화면(FORMULA_STEPS.formula)이 넘겨 준다. 상세 창 각 단계 아래에 한 줄로 보인다. */
     formulas?: readonly string[];
+    /** 상세 창 전용 산식 문구 ①~⑨ (FORMULA_STEPS.detailFormula, 없는 단계는 빈 문자열). 있으면 원문 대신 쓴다. */
+    detailFormulas?: readonly string[];
   }>(),
-  { formulas: () => [] },
+  { formulas: () => [], detailFormulas: () => [] },
 );
-/** 상세 창 전용 산식 문구. 값이 산식 원문과 단위가 다른 단계만 둔다.
- *  ① 값은 구간별 평균(A/B/C)인데 원문은 한 라운드 식이라, 원문만 보이면 "내 스코어에서 뺀 값"으로 읽힌다. */
-const DETAIL_FORMULA_OVERRIDES: Readonly<Record<number, string>> = {
-  1: '구간별 보정 오버파 평균 · 보정 오버파 = 스코어(오버파) − 난이도 가중적용치',
-};
-/** n단계(1~9) 상세 창 산식. 창 전용 문구가 있으면 그것, 없으면 정책 원문. 둘 다 없으면 빈 문자열 (산식 줄을 그리지 않음). */
+/** n단계(1~9) 상세 창 산식. 창 전용 문구가 있으면 그것, 없으면 정책 원문. 원문이 없으면 빈 문자열 (산식 줄을 그리지 않음).
+ *  문구는 모두 정책 화면 정의(HandicapPolicy.vue FORMULA_STEPS)에서 오고 이 컴포넌트는 고르기만 한다. */
 function formulaOf(n: number): string {
   if (!props.formulas[n - 1]) return '';
-  return DETAIL_FORMULA_OVERRIDES[n] ?? props.formulas[n - 1];
+  return props.detailFormulas[n - 1] || props.formulas[n - 1];
 }
 
 const emit = defineEmits<{
   /** 상세 창의 참조 버튼. 부모(정책 페이지)가 섹션을 열고 "읽던 곳으로" 복귀 지점을 기억한다.
    *  reopen 은 복귀할 때 같은 회원의 상세 창을 같은 단계 위치로 다시 여는 함수다. */
   (e: 'ref-jump', targetId: string, returnTo: HTMLElement | null, reopen: (() => void) | null): void;
+  /** 하단 저장 줄 높이(px). 줄이 없으면 0. 부모가 "읽던 곳으로" 알약을 그 위에 띄우는 데 쓴다. */
+  (e: 'save-bar-resize', height: number): void;
 }>();
 
 const NUMERIC_KEYS = [
@@ -295,6 +295,10 @@ function fmtSignedInt(v: number): string {
   if (v < 0) return `${MINUS}${Math.abs(v)}`;
   return '0';
 }
+/** 인간미 표기. 미입력·형식 오류(NaN)는 '—'. */
+function fmtHumanity(v: number | null): string {
+  return v === null || Number.isNaN(v) ? '—' : fmtSignedInt(v);
+}
 function fmtChange(v: number | null): string {
   return v === null ? '—' : fmtSignedInt(v);
 }
@@ -341,6 +345,27 @@ function isSelf(r: Row): boolean {
 }
 // 로그인 회원 행이 표에 있을 때만 "내 줄 보기"를 보인다. 정렬이 바뀌어도 바로 본인 행으로 간다.
 const selfRow = computed(() => rows.value.find(isSelf) ?? null);
+// 도착한 본인 행을 짧게(1초) 바탕 펄스로 짚는다. 스크롤이 끝난 뒤(scrollend, 없으면 0.6초 뒤) 시작해야 눈에 들어온다.
+// 움직임 줄이기 설정이면 펄스 없이 이동·포커스만 한다.
+const flashId = ref<number | null>(null);
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+function flashRow(id: number): void {
+  clearTimeout(flashTimer);
+  flashId.value = null;
+  let started = false;
+  const start = (): void => {
+    if (started) return;
+    started = true;
+    document.removeEventListener('scrollend', start, true);
+    flashId.value = id;
+    flashTimer = setTimeout(() => {
+      flashId.value = null;
+    }, 1000);
+  };
+  document.addEventListener('scrollend', start, { capture: true, once: true });
+  flashTimer = setTimeout(start, 600);
+}
+onBeforeUnmount(() => clearTimeout(flashTimer));
 function goSelfRow(): void {
   const r = selfRow.value;
   if (!r) return;
@@ -349,6 +374,7 @@ function goSelfRow(): void {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
   el.focus({ preventScroll: true });
+  if (!reduce) flashRow(r.member_id);
 }
 
 // ── 인간미 입력 · 저장 (관리자만) ────────────────────────────────────────────
@@ -516,6 +542,26 @@ async function saveEdit(): Promise<boolean> {
   }
 }
 
+// 하단 저장 줄 높이를 재서 부모에 알린다. 문구가 두 줄이 되거나 글자를 키워도 실제 높이를 따른다.
+const saveBarEl = ref<HTMLElement | null>(null);
+let saveBarObserver: ResizeObserver | null = null;
+watch(saveBarEl, (el) => {
+  saveBarObserver?.disconnect();
+  saveBarObserver = null;
+  if (!el) {
+    emit('save-bar-resize', 0);
+    return;
+  }
+  emit('save-bar-resize', el.offsetHeight);
+  if (typeof ResizeObserver === 'undefined') return;
+  saveBarObserver = new ResizeObserver(() => emit('save-bar-resize', el.offsetHeight));
+  saveBarObserver.observe(el);
+});
+onBeforeUnmount(() => {
+  saveBarObserver?.disconnect();
+  emit('save-bar-resize', 0);
+});
+
 // 저장된 값과 다른 칸이 있으면(형식이 틀린 입력 포함) 이탈 경고를 건다. 취소 확인(dirty)과 같은 기준이다.
 const hasUnsaved = computed(() => editing.value && dirty.value);
 watch(hasUnsaved, (on) => {
@@ -607,7 +653,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
           </thead>
           <tbody>
             <template v-for="r in sorted" :key="r.member_id">
-              <tr class="pp-row" :class="{ 'pp-row-self': isSelf(r), 'pp-row-invalid': editing && showInvalid(r) }">
+              <tr class="pp-row" :class="{ 'pp-row-self': isSelf(r), 'pp-row-invalid': editing && showInvalid(r), 'pp-row-flash': flashId === r.member_id }">
                 <th scope="row">
                   <button :id="`pp-name-${r.member_id}`" type="button" class="pp-expand" @click="selectedId = r.member_id">
                     {{ r.member_name }}
@@ -636,7 +682,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
                     autocomplete="off"
                     :maxlength="3"
                     :id="`hum-${r.member_id}`"
-                    :class="cn('mx-auto h-11 sm:h-8 w-12 sm:w-14 px-1 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
+                    :class="cn('mx-auto h-11 sm:h-8 sm:pointer-coarse:h-11 w-12 sm:w-14 px-1 text-center font-bold', deltaClass(humanityOf(r) || null), showInvalid(r) && 'bg-destructive/10')"
                     :ariaLabel="`${r.member_name} 인간미 (${HUMANITY_MIN} ~ +${HUMANITY_MAX} 정수)`"
                     :ariaInvalid="showInvalid(r)"
                     :ariaDescribedby="showInvalid(r) ? ERROR_ID : undefined"
@@ -696,7 +742,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       <!-- 수정 중 하단 고정 저장 줄. 긴 표 아래쪽 회원을 고친 뒤에도 저장·취소가 엄지 닿는 곳에 남는다.
            main 이 스크롤을 맡고 섹션 상자는 overflow: clip 이라 sticky bottom-0 이 하단 탭 바로 위에 붙는다.
            상태 문구는 항상 있는 polite 영역이고, 오류 칸의 aria-describedby 가 이 문구를 가리킨다. -->
-      <div v-if="editing" class="pp-save-bar">
+      <div v-if="editing" ref="saveBarEl" class="pp-save-bar">
         <p
           :id="ERROR_ID"
           class="pp-save-msg"
@@ -853,9 +899,10 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
             <span v-if="selected.capped" class="pp-up"> · 한도 적용</span>
           </template>
         </HandicapDetailStep>
-        <HandicapDetailStep no="⑨" :step="9" label="27년 기준 (확정)" :formula="formulaOf(9)" @jump="goFormulaStep">
+        <!-- 수정 중이면 값·인간미 모두 입력 중인 값(humanityOf)이고, 이름도 "(입력 중)"으로 바꿔 확정값으로 읽히지 않게 한다. -->
+        <HandicapDetailStep no="⑨" :step="9" :label="editing ? '27년 기준 (입력 중)' : '27년 기준 (확정)'" :formula="formulaOf(9)" @jump="goFormulaStep">
           <span class="pp-std">{{ fmtFinal(selected) }}</span>
-          <template #sub>인간미 <span class="pp-hum-legend">{{ selected.humanity == null ? '—' : fmtSignedInt(selected.humanity) }}</span></template>
+          <template #sub>인간미 <span class="pp-hum-legend">{{ fmtHumanity(humanityOf(selected)) }}</span></template>
         </HandicapDetailStep>
         <HandicapDetailStep label="비교 : 25년 기준">{{ selected.std_hc_2025 ?? '—' }}</HandicapDetailStep>
         <HandicapDetailStep v-if="selected.dormant_from" label="휴면">
@@ -1143,6 +1190,17 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   .pp-results tr.pp-row-self .policy-flag:not(.pp-flag-self) {
     background: var(--card);
   }
+  /* "내 줄 보기"로 도착한 행을 1초 바탕 펄스로 짚는다. 끝나면 본인 행 바탕(--row-self)으로 돌아간다. */
+  .pp-results tr.pp-row-flash > th,
+  .pp-results tr.pp-row-flash > td {
+    animation: pp-row-flash 1s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pp-results tr.pp-row-flash > th,
+    .pp-results tr.pp-row-flash > td {
+      animation: none;
+    }
+  }
   /* 형식이 틀린 입력이 있는 행은 성명도 오류색으로 지목한다 (저장 줄 문구에도 이름을 나열한다). */
   .pp-results tr.pp-row-invalid > th {
     color: var(--destructive);
@@ -1176,6 +1234,14 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
       font-size: 0.8125rem;
     }
     .pp-sort,
+    .pp-expand,
+    .pp-hum-cell {
+      min-height: 2.75rem;
+    }
+  }
+  /* 640px 이상이라도 터치 기기(가로 모드 휴대폰·태블릿)는 성명 버튼·인간미 칸을 44px 로 키운다.
+     마우스·트랙패드 포인터의 데스크톱 배치는 그대로 둔다. 입력 칸은 sm:pointer-coarse:h-11 유틸리티가 맡는다. */
+  @media (min-width: 640px) and (pointer: coarse) {
     .pp-expand,
     .pp-hum-cell {
       min-height: 2.75rem;
@@ -1260,11 +1326,24 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
   }
 }
 
+@keyframes pp-row-flash {
+  from {
+    background-color: color-mix(in oklch, var(--primary) 22%, var(--row-self));
+  }
+}
+
+/* 근거 표(14열)는 11px 글자로 세로 용지에 들어가지 않아 그 쪽만 가로 방향으로 낸다.
+   이름 있는 쪽(@page 이름)이라 본문 쪽과 다른 화면의 인쇄 방향은 바뀌지 않는다. */
+@page pp-detail-landscape {
+  size: landscape;
+}
+
 /* 인쇄 : 화면 폭과 상관없이 9열을 모두 내고, 성명을 눌러야 보이는 상세는 별도 표로 낸다. */
 @media print {
   .pp-print-only {
     display: block;
     break-before: page;
+    page: pp-detail-landscape;
   }
   .pp-hide-sm,
   .pp-hide-md,
@@ -1282,7 +1361,7 @@ const COLS: { key: SortKey; label: string; cls: string }[] = [
     position: static;
   }
   .pp-detail-print {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
   }
   .pp-detail-print th,
   .pp-detail-print td {

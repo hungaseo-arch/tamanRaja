@@ -9,7 +9,6 @@ import '@/components/handicap/policy.css';
 
 onMounted(() => {
   setPageTitle('27년 기준핸디 (확정)');
-  void loadCourseRatings();
   window.addEventListener('beforeprint', openAllDetails);
   window.addEventListener('afterprint', restoreDetails);
 });
@@ -23,6 +22,9 @@ onBeforeUnmount(() => {
 // CSS display 덮어쓰기만으로는 최근 Chromium 에서 닫힌 내용이 종이에 빠질 수 있다.
 const openedForPrint: HTMLDetailsElement[] = [];
 function openAllDetails(): void {
+  // toggle 이벤트는 인쇄 배치가 잡힌 뒤에 오므로 여기서 직접 조회를 시작한다. 그래도 응답 전에
+  // 인쇄되면 종이에는 "불러오는 중" 대신 다시 인쇄 안내가 찍힌다(print: 변형).
+  requestCourseRatings();
   document.querySelectorAll<HTMLDetailsElement>('.policy-page details:not([open])').forEach((d) => {
     d.open = true;
     openedForPrint.push(d);
@@ -35,13 +37,33 @@ function restoreDetails(): void {
   }
 }
 
-// 산식 9단계. ①~⑧ 수식은 지시서 원문 그대로다 (재계산·재표기하지 않는다). ⑧의 결과가 결과 표의 "27년 제안",
+// 산식 9단계. 정책 본문 2번 섹션 카드와 결과 표 상세 창 문구의 단일 출처다.
+// ①~⑧ 수식은 지시서 원문 그대로다 (재계산·재표기하지 않는다). ⑧의 결과가 결과 표의 "27년 제안",
 // ⑨(2026-12-05(토) 연말모임 확정 때 더한 인간미 단계)의 결과가 결과 표의 "27년 기준"이다.
-const FORMULA_STEPS = [
+interface FormulaStep {
+  no: string;
+  name: string;
+  /** 본문 산식 원문. */
+  formula: string;
+  /** 설명. {ref} 자리에 ref 참조 버튼이 들어간다. */
+  note: string;
+  ref?: { id: string; label: string };
+  /** 상세 창 전용 산식 문구 (선택). 값의 단위가 원문과 달라 원문만으로는 오해를 부를 때만 둔다.
+   *  원문 표현을 그대로 인용해 만든다. 없으면 상세 창도 formula 를 쓴다. */
+  detailFormula?: string;
+}
+
+/** ① 원문 산식. 본문 카드(formula)와 상세 창 문구(detailFormula)가 같은 문자열을 쓴다. */
+const STEP1_FORMULA = '스코어(오버파) − 해당 골프장 난이도 가중적용치';
+
+const FORMULA_STEPS: readonly FormulaStep[] = [
   {
     no: '①',
     name: '보정 오버파',
-    formula: '스코어(오버파) − 해당 골프장 난이도 가중적용치',
+    formula: STEP1_FORMULA,
+    // 상세 창 ① 값은 구간별 평균(A/B/C)이다. 원문 식만 보이면 "내 스코어에서 뺀 값"으로 읽히므로
+    // 무엇을 구하는 식인지(보정 오버파 =)를 앞에 붙인다. "구간별 평균"은 창의 줄 이름이 맡는다.
+    detailFormula: `보정 오버파 = ${STEP1_FORMULA}`,
     note: '스코어(오버파) : 총타수 − 해당 골프장 Par. Par 71 골프장은 +1 보정',
   },
   {
@@ -98,8 +120,11 @@ const FORMULA_STEPS = [
     ref: { id: 'sec-results', label: '1번 산정결과 표' },
   },
 ];
-// 결과 표 상세 창이 단계마다 병기하는 산식 원문. 위 정의를 그대로 넘긴다 (재표기하지 않는다).
+
+// 결과 표 상세 창이 단계마다 병기하는 산식. 원문(formula)과 창 전용 문구(detailFormula, 없으면 빈 문자열)를
+// 같은 정의에서 그대로 넘긴다 (재표기하지 않는다). 창은 전용 문구가 있으면 그것을, 없으면 원문을 보인다.
 const FORMULA_TEXTS = FORMULA_STEPS.map((s) => s.formula);
+const DETAIL_FORMULA_TEXTS = FORMULA_STEPS.map((s) => s.detailFormula ?? '');
 
 // 목차. 섹션 번호·제목은 아래 PolicySection 과 같다. 누르면 그 섹션을 펼치고 이동한다.
 const TOC = [
@@ -256,6 +281,30 @@ interface CourseRating {
 const courseRatings = ref<CourseRating[]>([]);
 const courseRatingsError = ref<string | null>(null);
 const courseRatingsLoading = ref(true);
+// 7번 섹션의 접힌 참고 표라 첫 화면 그리기를 막지 않도록 진입 직후가 아니라 브라우저가 한가할 때
+// 미리 한 번 조회한다(인쇄 때 표가 비지 않도록). 그 전에 <details> 를 열거나 인쇄하면 그 자리에서 조회한다.
+// 실패 후에는 "다시 시도" 버튼이 맡는다.
+let courseRatingsRequested = false;
+let courseRatingsIdle: number | undefined;
+function requestCourseRatings(): void {
+  if (courseRatingsRequested) return;
+  courseRatingsRequested = true;
+  void loadCourseRatings();
+}
+function onCourseRatingsToggle(e: Event): void {
+  if ((e.currentTarget as HTMLDetailsElement).open) requestCourseRatings();
+}
+onMounted(() => {
+  courseRatingsIdle =
+    typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(requestCourseRatings, { timeout: 3000 })
+      : window.setTimeout(requestCourseRatings, 1500);
+});
+onBeforeUnmount(() => {
+  if (courseRatingsIdle === undefined) return;
+  if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(courseRatingsIdle);
+  else window.clearTimeout(courseRatingsIdle);
+});
 
 async function loadCourseRatings(): Promise<void> {
   courseRatingsLoading.value = true;
@@ -275,6 +324,10 @@ async function loadCourseRatings(): Promise<void> {
     course_rating: c.course_rating === null ? null : Number(c.course_rating),
   })) as CourseRating[];
 }
+
+// 결과 표 수정 중 하단 저장 줄의 실제 높이(px, 없으면 0). 표가 ResizeObserver 로 재서 알려 준다.
+// "읽던 곳으로" 알약을 그 위에 띄워 저장 버튼을 가리지 않게 한다 (문구 줄바꿈·글자 확대에도 맞는다).
+const saveBarHeight = ref(0);
 
 // 참조 버튼으로 다른 섹션에 간 뒤 읽던 자리로 돌아올 수단. 누른 버튼을 기억해 두었다가 되돌린다.
 // 사용자가 손으로 스크롤해 그 자리로 돌아오면(복귀 지점이 화면 밖으로 나갔다가 다시 보이면) 버튼을 스스로 거둔다.
@@ -338,7 +391,7 @@ function goBack(): void {
 </script>
 
 <template>
-  <div class="policy-page">
+  <div class="policy-page" :style="{ '--save-bar-h': `${saveBarHeight}px` }">
     <div class="container mx-auto px-4 max-w-5xl py-2 space-y-3">
       <header class="space-y-2">
         <h1 class="text-lg font-bold">27년 기준핸디 (확정)</h1>
@@ -361,7 +414,7 @@ function goBack(): void {
       </details>
 
       <PolicySection id="sec-results" no="1" title="회원별 산정결과" default-open>
-        <HandicapResultsTable :formulas="FORMULA_TEXTS" @ref-jump="onTableRefJump" />
+        <HandicapResultsTable :formulas="FORMULA_TEXTS" :detail-formulas="DETAIL_FORMULA_TEXTS" @ref-jump="onTableRefJump" @save-bar-resize="saveBarHeight = $event" />
       </PolicySection>
 
       <PolicySection id="sec-formula" no="2" title="산정 산식" default-open>
@@ -676,12 +729,15 @@ function goBack(): void {
           구눙굴리스 위주 회원과 리버사이드 위주 회원의 점수를 그대로 비교하면 2.1타 차이 발생. 이를 상쇄하는 장치
         </p>
 
-        <details class="policy-details mt-3">
+        <details class="policy-details mt-3" @toggle="onCourseRatingsToggle">
           <summary>참고: 골프장별 Course Rating · Slope</summary>
           <p class="policy-note">
             2027년 산정 미사용. 2028년 WHS 전환 대비 수집값
           </p>
-          <p v-if="courseRatingsLoading" class="policy-note" role="status">불러오는 중</p>
+          <p v-if="courseRatingsLoading" class="policy-note" role="status">
+            <span class="print:hidden">불러오는 중</span>
+            <span class="hidden print:inline">참고 표 불러오기 전 인쇄됨 · 화면에서 표를 연 뒤 다시 인쇄</span>
+          </p>
           <p v-else-if="courseRatingsError" class="policy-note" role="alert">
             불러오기 실패 : {{ courseRatingsError }}
             <button type="button" class="policy-link" @click="loadCourseRatings">다시 시도</button>
@@ -840,17 +896,9 @@ function goBack(): void {
   }
 
   /* "읽던 곳으로" 알약. 결과 표 수정 중에는 하단 저장 줄(sticky bottom 0) 위로 올려 저장 버튼을 가리지 않는다.
-     저장 줄 높이 : 좁은 화면은 문구 줄 + 44px 버튼 줄, 640px 이상은 한 줄. */
+     --save-bar-h 는 표가 잰 저장 줄 실제 높이(수정 중이 아니면 0px). */
   .policy-return {
-    bottom: 0.75rem;
-  }
-  .policy-page:has(.pp-save-bar) .policy-return {
-    bottom: 7.5rem;
-  }
-  @media (min-width: 640px) {
-    .policy-page:has(.pp-save-bar) .policy-return {
-      bottom: 4.5rem;
-    }
+    bottom: calc(var(--save-bar-h, 0px) + 0.75rem);
   }
 
   .policy-lead {

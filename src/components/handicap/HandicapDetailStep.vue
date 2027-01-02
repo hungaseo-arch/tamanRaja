@@ -4,7 +4,7 @@
  * 번호는 버튼이다. 누르면 정책 본문 2번 섹션의 같은 단계 카드로 이동한다(부모가 창을 닫고 이동).
  * 번호가 없는 줄(요약·비교값·상태)은 DetailItem 과 같은 모양의 일반 줄이다.
  * sub 슬롯은 값 아래 보조 줄 : 그 단계에 들어간 입력값(가중 시상횟수, 참석률 등).
- * formula 는 본문 2번 섹션 산식 원문 한 줄. 창을 닫지 않고 값과 산식을 같이 대조하게 줄 아래에 둔다.
+ * formula 는 본문 2번 섹션 산식 한 줄(원문, 또는 정책 화면 FORMULA_STEPS 의 창 전용 문구 detailFormula). 창을 닫지 않고 값과 산식을 같이 대조하게 줄 아래에 둔다.
  * 번호 없는 줄은 번호 원 폭만큼 빈 자리를 두어 모든 줄의 라벨이 같은 세로선에서 시작한다.
  */
 interface Props {
@@ -98,8 +98,9 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
     flex: none;
     width: 1.75rem;
   }
+  /* hover 바탕은 primary 10% 틴트. 본인 행 의미 토큰(--row-self)과 섞지 않는다. */
   .hds-no:hover {
-    background: var(--row-self);
+    background: color-mix(in oklch, var(--primary) 10%, transparent);
     color: var(--primary-strong);
   }
   .hds-no:focus-visible {
@@ -127,11 +128,13 @@ const emit = defineEmits<{ (e: 'jump', step: number): void }>();
     line-height: 1.35;
     color: var(--muted-foreground);
   }
-  /* 산식 한 줄. 라벨 시작선(번호 원 1.75rem + 간격 0.5rem)에 맞추고 줄 전체 폭을 쓴다. */
+  /* 산식 한 줄. 라벨 시작선(번호 원 1.75rem + 간격 0.5rem)에서 시작하고 나머지 폭을 쓴다.
+     값 아래 보조 줄(.hds-sub, 오른쪽 정렬)과 구분되도록 1px 세로선 + 들여쓰기로 "인용된 식" 모양을 준다. */
   .hds-formula {
-    flex: 1 0 100%;
-    margin: 0;
-    padding-left: 2.25rem;
+    flex: 1 0 calc(100% - 2.25rem);
+    margin: 0.125rem 0 0 2.25rem;
+    padding-left: 0.5rem;
+    border-left: 1px solid var(--input);
     font-size: 0.8125rem;
     line-height: 1.4;
     color: var(--muted-foreground);
