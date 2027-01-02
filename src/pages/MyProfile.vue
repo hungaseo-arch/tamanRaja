@@ -588,7 +588,7 @@ function handleExport(): void {
                 <RouterLink
                   :to="ROUTE_PATHS.HANDICAP_POLICY"
                   aria-label="기준핸디 산정 근거: 핸디 정책"
-                  class="-mr-2 inline-flex min-h-11 sm:min-h-9 items-center gap-0.5 rounded-md px-2 text-[13px] font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
+                  class="-mr-2 inline-flex min-h-11 sm:min-h-9 sm:pointer-coarse:min-h-11 items-center gap-0.5 rounded-md px-2 text-[13px] font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
                 >
                   산정 근거<ChevronRight class="w-4 h-4" aria-hidden="true" />
                 </RouterLink>
@@ -675,7 +675,7 @@ function handleExport(): void {
                 v-if="myRank.kind === 'ranked' || myRank.kind === 'none'"
                 :to="{ path: ROUTE_PATHS.RANKING, query: { year: historyYear } }"
                 :aria-label="`${historyYear}년 연간 랭킹 보기`"
-                class="-mr-1 inline-flex min-h-11 sm:min-h-9 items-center gap-0.5 rounded-md px-2 text-sm font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
+                class="-mr-1 inline-flex min-h-11 sm:min-h-9 sm:pointer-coarse:min-h-11 items-center gap-0.5 rounded-md px-2 text-sm font-medium text-primary-strong hover:bg-accent hover:text-accent-foreground"
               >
                 랭킹 보기<ChevronRight class="w-4 h-4" aria-hidden="true" />
               </RouterLink>
@@ -759,7 +759,7 @@ function handleExport(): void {
               <Table
                 :scroll="false"
                 class="text-sm [&_thead_th]:bg-muted [&_thead_th]:text-foreground"
-                caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수 · Net : 스코어 − 당월 핸디 · 낮을수록 좋음"
+                caption="월별 참석·핸디·스코어 기록 · 스코어는 파 대비 오버 타수 · Net: 스코어 − 당월 핸디 · 낮을수록 좋음"
               >
                 <TableHeader>
                   <TableRow>
@@ -787,7 +787,7 @@ function handleExport(): void {
                          MonthlyTable 과 같이 isolate + ::before 로 다시 얹는다. -->
                     <TableCell
                       row-header
-                      class="font-medium whitespace-nowrap pl-7 sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
+                      class="font-medium whitespace-nowrap pl-3 sm:pl-7 sticky left-0 z-10 bg-card isolate before:absolute before:inset-0 before:-z-10 before:transition-colors group-hover:before:bg-muted/50"
                     >
                       <RowDetailButton
                         v-if="hasDetail(row)"

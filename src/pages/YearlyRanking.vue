@@ -147,6 +147,12 @@ const rankingPending = computed(
 );
 // 오류는 고른 해를 아직 못 받았을 때만 띄운다. 이미 받아 둔 해는 다시 받기가
 // 실패해도 받아 둔 표를 그대로 보인다.
+// 받아 둔 해를 다시 받는 중이면 표를 골격으로 갈아엎지 않는다 (DESIGN.md 재조회 규칙).
+// 골격은 첫 로드(받아 둔 표 없음)만, 다시 받는 동안은 표 유지 + aria-busy.
+const tableFirstLoading = computed(
+  () => rankingPending.value && !(!!selectedYear.value && hasYearlySummary(selectedYear.value))
+);
+const tableRefreshing = computed(() => rankingPending.value && !tableFirstLoading.value);
 const rankingError = computed(() =>
   selectedYear.value && hasYearlySummary(selectedYear.value) ? null : getYearlySummaryError(selectedYear.value)
 );
@@ -233,6 +239,18 @@ function basisFromQuery(): RankBasis {
   return v === 'avg_net_score' ? 'avg_net_score' : DEFAULT_RANK_BASIS;
 }
 const rankBasis = ref<RankBasis>(basisFromQuery());
+// 뒤로 가기·같은 화면 안 링크로 ?basis= 만 바뀌어도 토글이 주소를 따라간다.
+// 주소는 이미 바뀌었으므로 다시 쓰지 않고 기준·정렬만 맞춘다.
+watch(
+  () => route.query.basis,
+  () => {
+    const basis = basisFromQuery();
+    if (basis === rankBasis.value) return;
+    rankBasis.value = basis;
+    sortKey.value = basis;
+    sortAsc.value = true;
+  }
+);
 // 순위 규칙 자세히 (펼침 버튼). 처음엔 접어 둔다.
 const ruleOpen = ref(false);
 const rankBasisLabel = computed(() => RANK_BASIS_LABEL[rankBasis.value]);
@@ -588,9 +606,12 @@ function awardClass(rank: 'Winner' | 'Medalist' | 'Host'): string {
   return cn(RANK_STYLE[rank].text, 'font-mono font-bold');
 }
 const columnCount = computed(() => 2 + sortColumns.value.length + 3);
+// 기준핸디 열이 없는 해로 바뀌면 정렬을 순위 기준 열로 되돌린다.
+// 평균 스코어로 고정해 두면 평균 Net 기준일 때 기준과 다른 열로 정렬되고
+// '순위 순으로 보기' 안내가 사용자 조작 없이 뜬다.
 watch(rankable, (ok) => {
   if (!ok && sortKey.value === 'std_hc') {
-    sortKey.value = 'avg_score';
+    sortKey.value = rankBasis.value;
     sortAsc.value = true;
   }
 });
@@ -797,7 +818,7 @@ watch(rankable, (ok) => {
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
             <li>스코어: 파 대비 오버 타수</li>
-            <li>Net : 스코어 − 당월 핸디 · 낮을수록 좋음</li>
+            <li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>
             <li>열 제목 정렬은 보기 순서만 변경</li>
             <!-- 기준핸디 산정 근거로 가는 길. 표의 기준핸디 열을 보고 메뉴를 뒤지지 않게 한다. -->
             <li>
@@ -913,7 +934,7 @@ watch(rankable, (ok) => {
                그대로 끼우면 "년 기록이 없습니다" 가 된다. -->
           <AsyncState
             label="연간 랭킹"
-            :loading="rankingPending"
+            :loading="tableFirstLoading"
             :skeleton-rows="8"
             :error="rankingError"
             :empty="summary.length === 0"
@@ -922,7 +943,7 @@ watch(rankable, (ok) => {
             container-class="mt-4"
             @retry="retryRanking"
           >
-          <div class="pt-4">
+          <div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">
             <!-- 순위가 아닌 열로 정렬했을 때 : 순위는 그대로라는 것과 되돌릴 길을 보인다 -->
             <!-- 알림 영역(role=status)은 항상 두고 내용만 바꾼다. 영역이 함께 생기면
                  화면 낭독기가 첫 안내를 놓칠 수 있다. 알림 영역에는 안내 문장만 두고
@@ -1051,15 +1072,15 @@ watch(rankable, (ok) => {
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
                       <span v-if="entry.row.winner_count" :class="awardClass('Winner')">{{ entry.row.winner_count }}회</span>
-                      <span v-else class="text-muted-foreground">-</span>
+                      <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
                       <span v-if="entry.row.medalist_count" :class="awardClass('Medalist')">{{ entry.row.medalist_count }}회</span>
-                      <span v-else class="text-muted-foreground">-</span>
+                      <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
                     </TableCell>
                     <TableCell class="text-center whitespace-nowrap hidden md:table-cell">
                       <span v-if="entry.row.host_count" :class="awardClass('Host')">{{ entry.row.host_count }}회</span>
-                      <span v-else class="text-muted-foreground">-</span>
+                      <template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>
                     </TableCell>
                   </TableRow>
                 </template>

@@ -261,11 +261,12 @@ const ariaLabel = computed(
   <Card>
     <CardContent class="py-3 px-3 sm:px-4">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2">
-        <h2 class="text-sm font-bold m-0">
+        <!-- 제목(h2)에는 이름만 둔다. 부제는 같은 줄 형제 문단으로 빼 제목 이동 목록이 짧게 읽힌다. -->
+        <div class="flex flex-wrap items-baseline gap-x-1.5">
           <!-- 달력 5년이 아니라 스코어가 있는 해 5개를 고른다 (.slice(-YEARS)). 쉰 해가 있으면 범위가 5년보다 길다. -->
-          최근 5개 해 스코어
-          <span class="font-normal text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></span>
-        </h2>
+          <h2 class="text-sm font-bold m-0">최근 5개 해 스코어</h2>
+          <p class="m-0 text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></p>
+        </div>
         <!-- 범례: 그래프가 있을 때만 보인다. 받는 중·실패·빈 상태에는 없는 계열을 설명하지 않게
              자리만 남기고 감춘다 (invisible : 도착 순간 제목 줄이 흔들리지 않고 낭독에서도 빠진다). -->
         <div
@@ -306,6 +307,9 @@ const ariaLabel = computed(
             >
               <ChevronLeft class="size-5" aria-hidden="true" />
             </Button>
+            <!-- 낭독 영역에는 선택 정보·안내 문장만 둔다. '최근 라운드 보기' 버튼은 영역 밖 형제라
+                 선택을 풀 때 버튼 이름까지 함께 읽히지 않는다. -->
+            <div class="min-w-0 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
             <div class="min-w-0 flex justify-center" aria-live="polite">
             <!-- 연도 색은 연한 바탕(15%)·테두리·앞 점으로만 쓴다. 글씨는 기본 진한 글씨라 어느 색이든 잘 읽힌다. -->
             <p
@@ -320,10 +324,9 @@ const ariaLabel = computed(
               <span class="font-semibold">{{ selected.course ?? '골프장 미기록' }}</span>
               <span>스코어 <b class="text-base leading-none font-bold">{{ selected.score }}</b></span>
             </p>
-            <p v-else class="m-0 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-              <span>막대 누름: 월·골프장·스코어</span>
-              <Button variant="outline" size="sm" class="shrink-0" @click="selectLatest">최근 라운드 보기</Button>
-            </p>
+            <p v-else class="m-0 text-sm text-muted-foreground">막대 누름: 월·골프장·스코어</p>
+            </div>
+            <Button v-if="!selected" variant="outline" size="sm" class="shrink-0" @click="selectLatest">최근 라운드 보기</Button>
             </div>
             <Button
               v-if="selected"

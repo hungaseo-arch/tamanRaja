@@ -106,7 +106,9 @@ describe('경계·실패 상태 (re3)', () => {
   it('랭킹 RPC 가 실패하면 골격 로딩에 멈추지 않고 오류·다시 시도가 보인다', () => {
     const pending = ranking.slice(ranking.indexOf('const rankingPending'), ranking.indexOf('const rankingError'));
     expect(pending).toMatch(/!hasYearlySummary\(selectedYear\.value\) && !getYearlySummaryError\(selectedYear\.value\)/);
-    expect(ranking).toMatch(/:loading="rankingPending"/);
+    // 표 골격은 첫 로드만(re13). 첫 로드 판정은 rankingPending 을 그대로 쓴다.
+    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) => rankingPending\.value/);
+    expect(ranking).toMatch(/:loading="tableFirstLoading"/);
     expect(ranking).toMatch(/:error="rankingError"/);
     expect(ranking).toMatch(/@retry="retryRanking"/);
   });
@@ -545,7 +547,7 @@ describe('11차 P2·P3 정리 (re11)', () => {
 
   it('시상 0회는 "-"(낭독 0회), 수상은 수상색 굵은 고정폭 숫자', () => {
     expect(ranking).toMatch(/return cn\(RANK_STYLE\[rank\]\.text, 'font-mono font-bold'\);/);
-    expect(ranking.match(/<span class="text-muted-foreground" aria-hidden="true">-<\/span><span class="sr-only">0회<\/span>/g)?.length).toBe(3);
+    expect(ranking.match(/<span class="text-muted-foreground" aria-hidden="true">-<\/span><span class="sr-only">0회<\/span>/g)?.length).toBe(6); // 상세 창 3 + 표 칸 3(re13)
     expect(vue).toContain('<span class="text-base text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span>');
     expect(vue).toContain("<p v-else-if=\"award.count\" :class=\"cn('text-xl font-bold font-mono', award.cls)\">");
   });
@@ -583,7 +585,7 @@ describe('11차 P2·P3 정리 (re11)', () => {
 describe('12차 P2·P3 정리 (re12)', () => {
   const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
   const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
-  const NET_DEF = 'Net : 스코어 − 당월 핸디 · 낮을수록 좋음';
+  const NET_DEF = 'Net: 스코어 − 당월 핸디 · 낮을수록 좋음';
 
   it('평균 Net 정의를 랭킹 규칙 목록·나의 기록 표 caption·평균 Net 카드에 같은 문장으로 둔다', () => {
     expect(ranking).toContain(`<li>${NET_DEF}</li>`);
@@ -606,7 +608,7 @@ describe('12차 P2·P3 정리 (re12)', () => {
   });
 
   it('그래프는 선택 전에도 44px "최근 라운드 보기"로 막대를 직접 누르지 않고 고른다, 초점은 고른 막대로', () => {
-    expect(trend).toMatch(/<Button variant="outline" size="sm"[^>]*@click="selectLatest">최근 라운드 보기<\/Button>/);
+    expect(trend).toMatch(/<Button (?:v-if="!selected" )?variant="outline" size="sm"[^>]*@click="selectLatest">최근 라운드 보기<\/Button>/);
     expect(trend).toMatch(/function selectLatest\(\): void \{[\s\S]*?barEls\[last\.ym\][\s\S]*?focus\(/);
   });
 
@@ -630,5 +632,58 @@ describe('12차 P2·P3 정리 (re12)', () => {
     expect(ranking).toMatch(/@keydown\.end\.prevent="moveBasis\(\$event, 1\)"/);
     expect(ranking).toContain("'min-h-11 sm:min-h-8 sm:pointer-coarse:min-h-11 rounded-");
     expect(ranking).toContain('min-h-11 sm:min-h-0 sm:pointer-coarse:min-h-11 px-1.5');
+  });
+});
+
+describe('13차 P2·P3 정리 (re13)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+
+  it('나의 기록 "산정 근거"·"랭킹 보기" 링크는 sm 이상 터치 기기에서도 44px', () => {
+    expect(vue).toMatch(/min-h-11 sm:min-h-9 sm:pointer-coarse:min-h-11[^"]*"\s*>\s*산정 근거/);
+    expect(vue).toMatch(/min-h-11 sm:min-h-9 sm:pointer-coarse:min-h-11[^"]*"\s*>\s*랭킹 보기/);
+    expect(vue).not.toMatch(/min-h-11 sm:min-h-9 items-center/);
+  });
+
+  it('기준핸디 열이 없는 해로 바뀌면 정렬을 순위 기준 열로 되돌린다 (평균 스코어 고정 아님)', () => {
+    expect(ranking).toMatch(/watch\(rankable, \(ok\) => \{\s*if \(!ok && sortKey\.value === 'std_hc'\) \{\s*sortKey\.value = rankBasis\.value;/);
+    expect(ranking).not.toMatch(/sortKey\.value = 'avg_score'/);
+  });
+
+  it('주소 ?basis= 변경(뒤로 가기)을 기준 토글이 따라간다', () => {
+    expect(ranking).toMatch(/watch\(\s*\(\) => route\.query\.basis,[\s\S]{0,200}const basis = basisFromQuery\(\);[\s\S]{0,120}rankBasis\.value = basis;\s*sortKey\.value = basis;/);
+  });
+
+  it('표 수상 0회 칸은 "-" 를 낭독에서 빼고 "0회"로 읽힌다 (상세 창과 같은 표기)', () => {
+    const zero = '<template v-else><span class="text-muted-foreground" aria-hidden="true">-</span><span class="sr-only">0회</span></template>';
+    expect(ranking.split(zero).length - 1).toBe(6);
+  });
+
+  it('받아 둔 해를 다시 받는 동안 표를 골격으로 바꾸지 않고 aria-busy 로 둔다', () => {
+    expect(ranking).toMatch(/const tableFirstLoading = computed\(\s*\(\) => rankingPending\.value && !\(!!selectedYear\.value && hasYearlySummary\(selectedYear\.value\)\)/);
+    expect(ranking).toContain(':loading="tableFirstLoading"');
+    expect(ranking).toContain(`<div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">`);
+  });
+
+  it('"Net:" 콜론 붙임 표기로 통일', () => {
+    expect(ranking).toContain('<li>Net: 스코어 − 당월 핸디 · 낮을수록 좋음</li>');
+    expect(ranking).not.toMatch(/Net : 스코어/);
+    expect(vue).not.toMatch(/Net : 스코어/);
+  });
+
+  it('추세 그래프 h2 에는 제목만, 부제는 형제 문단', () => {
+    expect(trend).toContain('<h2 class="text-sm font-bold m-0">최근 5개 해 스코어</h2>');
+    expect(trend).not.toMatch(/<h2[^>]*>[\s\S]*?파 대비 오버 타수[\s\S]*?<\/h2>/);
+  });
+
+  it('추세 그래프 낭독 영역 안에 "최근 라운드 보기" 버튼을 두지 않는다', () => {
+    const live = trend.match(/<div class="min-w-0 flex justify-center" aria-live="polite">([\s\S]*?)\n            <\/div>/);
+    expect(live).not.toBeNull();
+    expect(live![1]).not.toContain('selectLatest');
+    expect(trend).toMatch(/<Button v-if="!selected" variant="outline" size="sm"[^>]*@click="selectLatest">최근 라운드 보기<\/Button>/);
+  });
+
+  it('나의 기록 월 고정 열 왼쪽 여백은 좁은 화면에서 줄인다', () => {
+    expect(vue).toContain('whitespace-nowrap pl-3 sm:pl-7 sticky left-0');
   });
 });
