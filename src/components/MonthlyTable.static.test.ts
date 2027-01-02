@@ -880,3 +880,13 @@ describe('18차 월간 정리 (2027-01-02)', () => {
     expect(table).toContain('(그달까지 평균 스코어 순)');
   });
 });
+
+describe('19차 월간 정리 (2027-01-02)', () => {
+  it('저장 확인 창은 줄이 많을 때 주의·저장 결과·변경 소제목으로 나눈다', () => {
+    expect(table).toContain("{ text: '주의', section: true }");
+    expect(table).toContain("{ text: '저장 결과', section: true }");
+    expect(table).toContain("{ text: '변경', section: true }");
+    expect(table).toContain(`v-else-if="'section' in line"`);
+  });
+});
+

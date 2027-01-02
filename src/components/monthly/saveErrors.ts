@@ -54,11 +54,12 @@ export const SAVE_RECOVERY_TEXT: Record<SaveRecovery, string> = {
 // 화면 상태에 의존하지 않는 순수 함수로 두어 단위 테스트로 기준을 고정한다(saveErrors.test.ts).
 
 // 확인 창 한 줄. 기록이 지워지는 줄은 danger 로 표시해 오류색으로 그린다.
-export type ConfirmLine = string | { text: string; danger: true };
+// section : 확인 창 안 묶음 소제목(주의·결과·변경). 줄이 많을 때 한 목록으로 섞이지 않게 나눈다.
+export type ConfirmLine = string | { text: string; danger: true } | { text: string; section: true };
 
 // 확인 창에 삭제(위험) 줄이 있는지. 문자열이 아닌 줄이라는 모양이 아니라 danger 뜻으로 판정한다.
 export function hasDangerLine(lines: readonly ConfirmLine[]): boolean {
-  return lines.some((l) => typeof l !== 'string' && l.danger === true);
+  return lines.some((l) => typeof l !== 'string' && 'danger' in l && l.danger === true);
 }
 
 // 서버에 저장된 스코어가 이번 저장으로 실제로 지워지는 회원.

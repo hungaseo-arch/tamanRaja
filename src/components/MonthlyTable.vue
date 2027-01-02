@@ -881,9 +881,8 @@ function saveSummaryLines(): ConfirmLine[] {
   // 스코어를 한 명도 넣지 않은 저장(모임 전 날짜·골프장·참석만 정하는 계획 저장)은 결과 줄이
   // 모두 '미정·0명'이라 읽을 거리만 늘린다. Host 만 직접 정할 수 있으므로 정해졌을 때만 적는다.
   const hasScores = props.monthlyData.some((row) => !!localScores[row.member_id]?.trim());
-  const lines: ConfirmLine[] = hasScores
+  const result: ConfirmLine[] = hasScores
     ? [
-        heading.value,
         `${attended}명 참석`,
         `Winner ${nameOf('Winner')}`,
         `Medalist ${nameOf('Medalist')}`,
@@ -892,32 +891,39 @@ function saveSummaryLines(): ConfirmLine[] {
         `차월 핸디 ${Object.keys(localNextHc).length}명 산정`,
       ]
     : [
-        heading.value,
         `${attended}명 참석`,
         ...(rankHolderNames('Host').length ? [`Host ${nameOf('Host')}`] : []),
       ];
-  // 파괴적 변경이라 참석 인원 바로 아래에 오류색으로 둔다. 0명이면 줄 없음.
+  // 주의 : 저장하면 기록이 지워지거나(오류색) 참석으로만 남는 회원. 결과보다 먼저 읽힌다.
+  const warn: ConfirmLine[] = [];
   const deleted = droppedScoreNames();
-  if (deleted.length) {
-    lines.splice(2, 0, { text: `저장 시 스코어 삭제 ${deleted.length}명: ${deleted.join(', ')}`, danger: true });
+  if (deleted.length) warn.push({ text: `저장 시 스코어 삭제 ${deleted.length}명: ${deleted.join(', ')}`, danger: true });
+  if (attendedNoScoreNames.value.length) {
+    warn.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${namesBrief(attendedNoScoreNames.value)} (참석으로 저장)`);
   }
-  // 회원 단위 변경 목록(저장값 이전→새 값). 삭제 경고가 묻히지 않게 앞 3명 + '외 N명'만 적는다.
+  // 변경 : 회원 단위 변경 목록(저장값 이전→새 값)·직접 지정·수정 사유. 앞 3명 + '외 N명'만 적는다.
+  const change: ConfirmLine[] = [];
   const changed = changedScores(props.monthlyData, localScores);
   if (changed.length) {
     const shown = changed.slice(0, 3).join(', ');
     const rest = changed.length > 3 ? ` 외 ${changed.length - 3}명` : '';
-    lines.push(`스코어 변경 ${changed.length}명: ${shown}${rest}`);
+    change.push(`스코어 변경 ${changed.length}명: ${shown}${rest}`);
   }
   const manualNames = props.monthlyData
     .filter((row) => manualGroups[row.member_id] || manualRanks[row.member_id])
     .map((row) => row.member_name);
   // 보조 줄은 이름 1명 + '외 N명'으로 줄인다. 전체 이름은 표(직접 지정 표시·참석 칸)에 있다.
-  if (manualNames.length) lines.push(`직접 지정한 조·시상 ${manualNames.length}명: ${namesBrief(manualNames)}`);
-  if (attendedNoScoreNames.value.length) {
-    lines.push(`참석·스코어 없음 ${attendedNoScoreNames.value.length}명: ${namesBrief(attendedNoScoreNames.value)} (참석으로 저장)`);
-  }
-  if (unlockReason.value) lines.push(`수정 사유: ${unlockReason.value}`);
-  return lines;
+  if (manualNames.length) change.push(`직접 지정한 조·시상 ${manualNames.length}명: ${namesBrief(manualNames)}`);
+  if (unlockReason.value) change.push(`수정 사유: ${unlockReason.value}`);
+  // 결과만 있는 짧은 저장은 소제목 없이 그대로. 묶음이 둘 이상일 때만 주의·결과·변경 소제목으로 나눈다.
+  const grouped = warn.length > 0 || change.length > 0;
+  return [
+    heading.value,
+    ...(warn.length ? [{ text: '주의', section: true } as const, ...warn] : []),
+    ...(grouped ? [{ text: '저장 결과', section: true } as const] : []),
+    ...result,
+    ...(change.length ? [{ text: '변경', section: true } as const, ...change] : []),
+  ];
 }
 
 function doSave(): void {
@@ -2361,6 +2367,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <ul class="space-y-1 text-sm">
           <template v-for="(line, i) in confirmDlg.lines" :key="i">
             <li v-if="typeof line === 'string'">{{ line }}</li>
+            <li v-else-if="'section' in line" class="pt-1.5 text-[13px] font-medium text-muted-foreground first:pt-0">{{ line.text }}</li>
             <li v-else class="font-semibold text-destructive">{{ line.text }}</li>
           </template>
         </ul>

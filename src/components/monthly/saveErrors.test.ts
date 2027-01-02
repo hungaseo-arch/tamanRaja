@@ -26,6 +26,7 @@ describe('hasDangerLine', () => {
   it('danger 줄이 있을 때만 참', () => {
     expect(hasDangerLine(['저장', '3명 참석'])).toBe(false);
     expect(hasDangerLine(['저장', { text: '저장 시 스코어 삭제 1명: A(불참 전환)', danger: true }])).toBe(true);
+    expect(hasDangerLine(['저장', { text: '주의', section: true }])).toBe(false);
   });
 });
 
