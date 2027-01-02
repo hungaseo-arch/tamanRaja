@@ -166,6 +166,19 @@ const refreshFailed = computed(
 const rankingError = computed(() =>
   selectedYear.value && hasYearlySummary(selectedYear.value) ? null : getYearlySummaryError(selectedYear.value)
 );
+// 받아 둔 표 위 다시 받기 실패 상자의 다시 시도. 누르면 LOADING 이 켜져 refreshFailed 가
+// 거짓이 되므로, 상자와 버튼이 같은 틱에 사라져 초점이 body 로 떨어졌다. 0회 해 다시 시도와
+// 같은 규칙 : 다시 받는 동안 상자·버튼 유지(aria-disabled) + 상시 상태 영역에 "다시 불러오는 중".
+// 재실패면 같은 버튼이 남아 초점 그대로, 성공하면 버튼에 초점이 있었을 때만 표 제목으로 옮긴다.
+const refreshRetrying = ref(false);
+const tableTitleEl = ref<HTMLElement | null>(null);
+function retryRefresh(): void {
+  if (refreshRetrying.value) return;
+  refreshRetrying.value = true;
+  retryRanking();
+}
+watch(selectedYear, () => { refreshRetrying.value = false; });
+const refreshBoxShown = computed(() => refreshFailed.value || refreshRetrying.value);
 
 // ── 순위를 매길 수 있는 해 ─────────────────────────────────────────────────────
 // 경기별 기록(MEETING_RESULTS·MONTHLY_HANDICAPS)은 최근 2년만 내려온다. 그보다
@@ -207,6 +220,12 @@ const hideEmptyTable = computed(() => noGamesYet.value && summary.value.length =
 // 안내 상자의 오류 제목이 이미 "연간 랭킹 불러오기 실패"라서 보조 줄에는 원인·조치만 남긴다.
 // 다시 받기가 끝나면 풀린다. 재실패면 같은 버튼이 남아 초점도 그대로다. 성공하면 오류 줄과
 // 버튼이 사라지므로, 버튼에 초점이 있었을 때만 안내 문장으로 옮겨 결과를 읽게 한다.
+watch(rankingPending, (p) => {
+  if (p || !refreshRetrying.value) return;
+  refreshRetrying.value = false;
+  const hadFocus = document.activeElement?.id === 'refresh-retry';
+  if (hadFocus && !refreshFailed.value) void nextTick(() => tableTitleEl.value?.focus());
+});
 watch(rankingPending, (p) => {
   if (p || !noGamesRetrying.value) return;
   noGamesRetrying.value = false;
@@ -475,6 +494,18 @@ async function scrollToMe(): Promise<void> {
 const podium = computed(() =>
   rankedQualified.value.filter((r) => (rankByMember.value.get(r.member_id) ?? Infinity) <= 4)
 );
+// 카드 수에 맞춘 배치. grid-cols-4 고정이면 시즌 초 2~3명은 오른쪽이 빈 칸으로, 공동 4위로
+// 5장 이상이면 마지막 카드가 둘째 줄 왼쪽에 홀로 놓여 "5위"처럼 읽혔다.
+// 1~4장은 장수만큼 열을 나눠 폭을 채우고, 5장 이상은 한 줄 4장 폭 그대로 줄바꿈하되 가운데 맞춤.
+// (Tailwind 가 읽도록 클래스는 문자열 그대로 둔다)
+const PODIUM_GRID: Record<number, string> = {
+  1: 'grid grid-cols-1',
+  2: 'grid grid-cols-2',
+  3: 'grid grid-cols-3',
+  4: 'grid grid-cols-4',
+};
+const podiumWraps = computed(() => podium.value.length > 4);
+const podiumLayoutClass = computed(() => PODIUM_GRID[podium.value.length] ?? 'flex flex-wrap justify-center');
 
 // ── 줄 상세 (디스클로저) ─────────────────────────────────────────────────────
 // 좁은 화면에서는 기준핸디와 Winner/Medalist/Host 열이 숨는다. 회원 이름을
@@ -691,11 +722,14 @@ watch(rankable, (ok) => {
       <p v-if="podium.length > 0 && rankBasis !== DEFAULT_RANK_BASIS" class="m-0 text-[13px] text-muted-foreground">
         {{ rankBasisLabel }} 기준 순위
       </p>
-      <div v-if="podium.length > 0" class="grid grid-cols-4 gap-2 sm:gap-3">
+      <div v-if="podium.length > 0" :class="[podiumLayoutClass, 'gap-2 sm:gap-3']">
         <Card
           v-for="(row, idx) in podium"
           :key="row.member_id"
-          :class="podiumCardClass((rankByMember.get(row.member_id) ?? idx + 1) - 1)"
+          :class="cn(
+            podiumCardClass((rankByMember.get(row.member_id) ?? idx + 1) - 1),
+            podiumWraps && 'min-w-0 basis-[calc((100%-1.5rem)/4)] sm:basis-[calc((100%-2.25rem)/4)]',
+          )"
         >
           <CardContent class="px-1 pt-2 pb-2 sm:px-3 sm:pb-3 text-center space-y-0.5">
             <p class="flex items-center justify-center gap-0.5 leading-none" :aria-label="rankAria(row.member_id, rankByMember.get(row.member_id) ?? idx + 1)" role="img">
@@ -968,7 +1002,8 @@ watch(rankable, (ok) => {
       <Card v-if="!hideEmptyTable" class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
           <!-- 제목 이동(H 키)으로 표 구역에 닿게 한다. 화면에는 위 머리줄이 같은 말을 한다. -->
-          <h2 id="ranking-table-title" class="sr-only">{{ selectedYear ? `${selectedYear}년 ` : '' }}연간 랭킹 표</h2>
+          <!-- 다시 받기 실패 상자의 다시 시도가 성공하면 초점이 여기로 온다 (사라진 버튼 대신). -->
+          <h2 id="ranking-table-title" ref="tableTitleEl" tabindex="-1" class="sr-only">{{ selectedYear ? `${selectedYear}년 ` : '' }}연간 랭킹 표</h2>
           <!-- 기록이 하나도 없으면 연도 목록 자체가 비어 selectedYear 도 빈 값이다.
                그대로 끼우면 "년 기록이 없습니다" 가 된다. -->
           <AsyncState
@@ -983,12 +1018,24 @@ watch(rankable, (ok) => {
             @retry="retryRanking"
           >
           <div class="pt-4" :aria-busy="tableRefreshing ? 'true' : undefined">
-            <!-- 다시 받기 실패 : 알림 틀은 늘 두고 내용만 바꾼다. 버튼은 틀 밖 형제로. -->
-            <div :class="refreshFailed ? 'mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-destructive/50 px-3 py-2 text-sm' : ''">
-              <p role="alert" aria-atomic="true" :class="refreshFailed ? 'm-0 mr-auto min-w-0 text-destructive' : 'sr-only'">
-                <template v-if="refreshFailed">최신 순위 불러오기 실패 · 아래 표는 직전 기록 기준<span class="block text-[13px] text-muted-foreground">{{ errorCause(getYearlySummaryError(selectedYear) ?? '') }}</span></template>
-              </p>
-              <Button v-if="refreshFailed" variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRanking">
+            <!-- 다시 받기 실패 : 알림·상태 틀은 늘 두고 내용만 바꾼다. 버튼은 틀 밖 형제로.
+                 다시 받는 동안에도 상자와 버튼을 남겨(aria-disabled) 초점을 지키고 문장만 바꾼다. -->
+            <div :class="refreshBoxShown ? ['mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2 text-sm', refreshRetrying ? 'border-border' : 'border-destructive/50'] : ''">
+              <div :class="refreshBoxShown ? 'mr-auto min-w-0' : ''">
+                <p role="status" :class="refreshRetrying ? 'm-0 text-muted-foreground' : 'sr-only'">{{ refreshRetrying ? '연간 랭킹 다시 불러오는 중' : '' }}</p>
+                <p role="alert" aria-atomic="true" :class="refreshFailed && !refreshRetrying ? 'm-0 text-destructive' : 'sr-only'">
+                  <template v-if="refreshFailed && !refreshRetrying">최신 순위 불러오기 실패 · 아래 표는 직전 기록 기준<span class="block text-[13px] text-muted-foreground">{{ errorCause(getYearlySummaryError(selectedYear) ?? '') }}</span></template>
+                </p>
+              </div>
+              <Button
+                v-if="refreshBoxShown"
+                id="refresh-retry"
+                variant="outline"
+                size="sm"
+                class="gap-1.5 text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                :aria-disabled="refreshRetrying || undefined"
+                @click="retryRefresh"
+              >
                 <RefreshCw class="w-4 h-4" aria-hidden="true" />
                 다시 시도
               </Button>

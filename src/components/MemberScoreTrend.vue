@@ -258,7 +258,9 @@ const legendYears = computed(() => {
 
 const ariaLabel = computed(
   () =>
-    '스코어 있는 최근 5개 해, 낮을수록 좋음. 연간 평균(스코어 있는 참석 라운드 전체): ' +
+    // 평균선 기준은 화면 각주 대신 여기서 밝힌다 (화면 각주는 범위 밖·밀기 같은 상황 안내만).
+    // 서버 집계 avg_score 와 같은 기준이라 "같은 기준"이라 적는다. 당월 핸디 조건은 평균 Net 에만 걸린다.
+    '스코어 있는 최근 5개 해, 낮을수록 좋음. 연간 평균(스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준): ' +
     groups.value.map((g) => `${g.year}년 ${fmt(g.avg)} (${g.rounds.length}라운드)`).join(', ') +
     '. 좌우 화살표로 막대 이동, Enter 로 선택',
 );
@@ -272,7 +274,8 @@ const ariaLabel = computed(
         <div class="flex flex-wrap items-baseline gap-x-1.5">
           <!-- 달력 5년이 아니라 스코어가 있는 해 5개를 고른다 (.slice(-YEARS)). 쉰 해가 있으면 범위가 5년보다 길다. -->
           <h2 class="text-sm font-bold m-0">최근 5개 해 스코어</h2>
-          <p class="m-0 text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></p>
+          <!-- 스코어 정의(파 대비 오버 타수)는 위 요약의 평균 스코어 카드 한 곳에 둔다. 여기는 읽는 방향만. -->
+          <p class="m-0 text-sm font-semibold text-foreground">낮을수록 좋음</p>
         </div>
         <!-- 범례: 그래프가 있을 때만 보인다. 받는 중·실패·빈 상태에는 없는 계열을 설명하지 않게
              자리만 남기고 감춘다 (invisible : 도착 순간 제목 줄이 흔들리지 않고 낭독에서도 빠진다). -->
@@ -459,11 +462,6 @@ const ariaLabel = computed(
           <!-- 위 표·요약에서 고른 해가 최근 5개 해 밖이면 굵은 연도 표시가 없어 다른 해를 보는 줄 모른다. -->
           <p v-if="selectedOutOfWindow" class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
             선택한 {{ selectedYear }}년: 그래프 범위(최근 5개 해) 밖
-          </p>
-          <!-- 평균선 기준을 밝힌다. 서버 집계 avg_score 와 같은 기준이라 "같은 기준"이라 적는다.
-               당월 핸디 조건은 평균 Net 에만 걸려 평균 Net 과는 비교 대상이 아니다. -->
-          <p class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
-            연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준
           </p>
         </template>
       </AsyncState>

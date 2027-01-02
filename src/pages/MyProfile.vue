@@ -437,6 +437,14 @@ const avgErrorText = computed(() => (showRankError.value ? '불러오기 실패 
 
 const rankLoadingShown = computed(() => myRank.value.kind === 'loading' && !showRankError.value);
 
+// 받아 둔 순위·평균을 다시 받는 중(기록 저장 뒤 재조회·다시 시도). 값은 그대로 두되
+// (깜빡임 없이) 연간 랭킹 화면처럼 카드에 aria-busy 와 제목 옆 작은 표시를 둔다.
+// 표시가 없으면 관리자가 스코어를 고친 직후 옛 순위를 최신으로 오인할 수 있다.
+const summaryRefreshing = computed(() => {
+  const year = historyYear.value;
+  return !!year && isRankingBasisAvailable(year) && hasYearlySummary(year) && isYearlySummaryLoading(year);
+});
+
 // 지금 달의 당월 핸디. 고른 연도와 무관하게 오늘 기준이라 그해 요약 밖 카드에 둔다.
 const currentResolved = computed(() => {
   const memberId = currentMember.value?.id;
@@ -600,14 +608,27 @@ function handleExport(): void {
 
         <!-- 그해 요약 : 순위 한 줄 → 성적 카드. 고른 해의 값만 담는다. -->
         <section aria-labelledby="profile-summary-title" class="space-y-2">
-          <h2 id="profile-summary-title" class="text-sm font-bold m-0">{{ historyYear }}년 요약</h2>
+          <!-- 다시 받는 동안 값은 그대로 두고 제목 옆 회전 표시(연간 랭킹 제목 옆과 같은 모양).
+               낭독은 카드의 aria-busy 가 맡아 여기는 숨긴다. 움직임 줄이기에서는 멈춘 아이콘 + 글자. -->
+          <div class="flex items-center gap-1.5">
+            <h2 id="profile-summary-title" class="text-sm font-bold m-0">{{ historyYear }}년 요약</h2>
+            <span
+              v-if="summaryRefreshing"
+              class="inline-flex items-center gap-1 text-[13px] text-muted-foreground"
+              aria-hidden="true"
+            >
+              <RefreshCw class="size-3.5 animate-spin motion-reduce:animate-none" />
+              불러오는 중
+            </span>
+          </div>
 
           <!-- 내 순위 한 줄 : "N위 / M명 · 참석 n회(기준 k회)". 순위 기준을 함께 적어
                연간 랭킹 화면의 기본 기준과 같은 순위임을 밝힌다. -->
           <Card>
             <CardContent class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 px-3 sm:px-4">
               <!-- 다시 받기에 성공하면 초점이 여기로 온다 (사라진 다시 시도 버튼 대신). -->
-              <div ref="rankBoxEl" tabindex="-1" class="min-w-0 flex-1">
+              <!-- Card 는 class 만 받아 aria-busy 는 값이 든 묶음에 단다. -->
+              <div ref="rankBoxEl" tabindex="-1" class="min-w-0 flex-1" :aria-busy="summaryRefreshing ? 'true' : undefined">
                 <p class="m-0 text-sm text-muted-foreground">
                   연간 순위 <span class="text-[13px]">· {{ rankBasisLabel }} 기준<template v-if="(myRank.kind === 'ranked' || myRank.kind === 'none') && lastPlayedMonth"> · {{ lastPlayedMonth }}월 경기까지 반영</template></span>
                 </p>
@@ -706,7 +727,7 @@ function handleExport(): void {
             <Card class="col-span-3 sm:col-span-1">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 스코어</p>
-                <p class="text-xl font-bold font-mono">
+                <p class="text-xl font-bold font-mono" :aria-busy="summaryRefreshing ? 'true' : undefined">
                   <template v-if="derived.avgPending">
                     <span class="inline-block h-7 w-12 rounded bg-muted animate-pulse motion-reduce:animate-none align-middle" aria-hidden="true" />
                     <span class="sr-only">불러오는 중</span>
@@ -722,7 +743,7 @@ function handleExport(): void {
             <Card class="col-span-3 sm:col-span-1">
               <CardContent class="flex flex-col items-center justify-center h-full py-3 px-2 sm:px-4">
                 <p class="text-sm text-muted-foreground mb-1">평균 Net</p>
-                <p class="text-xl font-bold font-mono">
+                <p class="text-xl font-bold font-mono" :aria-busy="summaryRefreshing ? 'true' : undefined">
                   <template v-if="derived.avgPending">
                     <span class="inline-block h-7 w-14 rounded bg-muted animate-pulse motion-reduce:animate-none align-middle" aria-hidden="true" />
                     <span class="sr-only">불러오는 중</span>

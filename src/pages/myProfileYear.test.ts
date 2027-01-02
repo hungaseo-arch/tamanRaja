@@ -369,8 +369,8 @@ describe('8차 P2·P3 정리 (re8)', () => {
 
   it('그래프 평균선의 집계 기준을 라벨로 밝힌다 (계산은 그대로)', () => {
     // re10 : 서버 avg_score 도 같은 기준이라 "다를 수 있음" 대신 "같은 기준"으로 정정
-    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준');
-    expect(trend).toContain('연간 평균(스코어 있는 참석 라운드 전체)');
+    // 20차 : 화면 각주에서 그래프 접근 이름(aria-label)으로 옮김
+    expect(trend).toContain('연간 평균(스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준)');
     expect(trend).toMatch(/avg: rounds\.reduce\(\(s, r\) => s \+ r\.score, 0\) \/ rounds\.length/);
   });
 
@@ -399,7 +399,7 @@ describe('8차 P2·P3 정리 (re8)', () => {
   });
 
   it('본 표 구역에 낭독용 제목, 결과 빈칸은 "-" + 낭독용 사유', () => {
-    expect(ranking).toMatch(/<h2 id="ranking-table-title" class="sr-only">/);
+    expect(ranking).toMatch(/<h2 id="ranking-table-title"[^>]*class="sr-only">/);
     expect(vue).toContain('<h2 class="sr-only">{{ historyYear }}년 월별 기록</h2>');
     expect(vue).toContain('<span aria-hidden="true">-</span><span class="sr-only">결과 없음</span>');
     expect(ranking).toContain('<li>스코어: 파 대비 오버 타수</li>');
@@ -476,7 +476,7 @@ describe('re10 정리', () => {
   });
 
   it('그래프 평균 안내는 서버 avg_score 와 같은 기준이라고 말한다 ("다를 수 있음" 문구 없음)', () => {
-    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준');
+    expect(trend).toContain('요약·랭킹 평균 스코어와 같은 기준');
     expect(trend).not.toContain('당월 핸디도 있는 라운드만이라 다를 수 있음');
     expect(vue).not.toMatch(/로컬 평균은\s*\n\s*\/\/ 당월 핸디 없는 라운드까지 세어/);
   });
@@ -787,3 +787,35 @@ describe('19차 랭킹 정리 (2027-01-02)', () => {
   });
 });
 
+describe('20차 랭킹 정리 (2027-01-02)', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+  it('표 재조회 실패 다시 시도 : 받는 동안 상자·버튼 유지, 상태 문장, 성공 시 표 제목으로 초점', () => {
+    expect(ranking).toContain('const refreshRetrying = ref(false);');
+    expect(ranking).toContain('const refreshBoxShown = computed(() => refreshFailed.value || refreshRetrying.value);');
+    expect(ranking).toContain(`{{ refreshRetrying ? '연간 랭킹 다시 불러오는 중' : '' }}`);
+    expect(ranking).toContain(':aria-disabled="refreshRetrying || undefined"');
+    expect(ranking).toContain('@click="retryRefresh"');
+    expect(ranking).not.toMatch(/<Button v-if="refreshFailed"/);
+    expect(ranking).toContain("document.activeElement?.id === 'refresh-retry'");
+    expect(ranking).toContain('<h2 id="ranking-table-title" ref="tableTitleEl" tabindex="-1" class="sr-only">');
+  });
+  it('상위 카드 열 수는 카드 수에 맞추고 5장 이상은 가운데 맞춤 줄바꿈', () => {
+    expect(ranking).not.toContain('<div v-if="podium.length > 0" class="grid grid-cols-4');
+    expect(ranking).toContain(":class=\"[podiumLayoutClass, 'gap-2 sm:gap-3']\"");
+    expect(ranking).toContain("3: 'grid grid-cols-3',");
+    expect(ranking).toContain("?? 'flex flex-wrap justify-center'");
+  });
+  it('나의 기록 보조 문구 : 그래프 부제는 읽는 방향만, 평균 기준 각주는 접근 이름으로', () => {
+    expect(trend).toContain('<p class="m-0 text-sm font-semibold text-foreground">낮을수록 좋음</p>');
+    expect(trend).not.toContain('연간 평균: 스코어 있는 참석 라운드 전체');
+    expect(trend).not.toMatch(/<p[^>]*>파 대비 오버 타수/);
+    expect(vue).toContain('>파 대비 오버 타수 · 낮을수록 좋음</p>');
+  });
+  it('나의 기록 순위·평균 카드 재조회 표시 (값 유지 + aria-busy + 제목 옆 표시)', () => {
+    expect(vue).toContain('const summaryRefreshing = computed(');
+    expect(vue).toContain(`class="min-w-0 flex-1" :aria-busy="summaryRefreshing ? 'true' : undefined"`);
+    expect(vue.match(/:aria-busy="summaryRefreshing \? 'true' : undefined"/g)?.length).toBe(3);
+    expect(vue).toMatch(/v-if="summaryRefreshing"[\s\S]{0,240}animate-spin motion-reduce:animate-none/);
+  });
+});
