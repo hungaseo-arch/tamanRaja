@@ -1,4 +1,4 @@
-import { getYearlyExportRows } from '@/data';
+import { getYearlyExportRows, getYearlySummaryError } from '@/data';
 import { downloadCsv, toCsv, type CsvValue } from '@/lib/csv';
 import { useToast } from '@/composables/useToast';
 
@@ -80,7 +80,19 @@ export function useRecordExport() {
    */
   async function exportYearlyRecords(yearMonth: string): Promise<number> {
     const year = yearMonth.substring(0, 4);
-    const body: CsvValue[][] = (await getYearlyExportRows(year)).map((r) => [
+    const rows = await getYearlyExportRows(year);
+    // 연간 랭킹(서버 집계)을 못 받으면 연간 평균·순위 열이 모두 빈 칸이 된다.
+    // 빈 순위를 "순위 없음"으로 읽고 공유하지 않게, 연간 랭킹 화면 CSV 와 같은 규칙으로 멈춘다.
+    if (getYearlySummaryError(year)) {
+      const { toast } = useToast();
+      toast({
+        title: '연간 랭킹 불러오기 실패 · CSV 불가',
+        description: '연간 평균·순위를 받지 못함 · 잠시 뒤 다시 시도',
+        variant: 'destructive',
+      });
+      return 0;
+    }
+    const body: CsvValue[][] = rows.map((r) => [
       r.year_month,
       r.meeting_date,
       r.course_name,

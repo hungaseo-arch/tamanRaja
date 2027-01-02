@@ -9,7 +9,7 @@ describe('나의 기록 기본 연도', () => {
   it('연간 랭킹과 같은 기본 연도(getDefaultRankingYear), 목록에 없으면 올해 이하 최신 해', () => {
     expect(vue).toMatch(/const ranking = getDefaultRankingYear\(\);/);
     expect(vue).toMatch(/if \(years\.includes\(ranking\)\) return ranking;/);
-    expect(vue).toMatch(/years\.find\(\(y\) => y <= nowYM\.slice\(0, 4\)\)/);
+    expect(vue).toMatch(/years\.find\(\(y\) => y <= nowYM\.value\.slice\(0, 4\)\)/);
     expect(vue).not.toMatch(/historyYear\.value = years\[0\]/);
   });
   it('결과가 늦게 도착해도 사용자가 고르기 전이면 기본 연도를 다시 맞춘다', () => {
@@ -54,7 +54,7 @@ describe('본인 찾기', () => {
   });
   it('나의 기록 상단에 그해 순위와 현재 당월 핸디를 보인다', () => {
     expect(vue).toContain('연간 순위');
-    expect(vue).toMatch(/resolveHandicap\(String\(memberId\), nowYM\)/);
+    expect(vue).toMatch(/resolveHandicap\(String\(memberId\), nowYM\.value\)/);
   });
   it('상세 창 참석 칸은 표와 같은 기준(scoreEmptyLabel)으로 읽는다', () => {
     expect(vue).toMatch(/function attendLabel/);
@@ -245,8 +245,8 @@ describe('보류 정리 (re5 후속)', () => {
 
   it('375px 순위 기준은 한 줄 : 라벨은 낭독용, 참석 기준은 내 순위 줄이 있으면 규칙 목록으로', () => {
     expect(ranking).toContain('id="rank-basis-label" class="sr-only text-sm font-semibold text-foreground sm:not-sr-only"');
-    expect(ranking).toContain(`:class="myRow ? 'hidden sm:block' : ''"`);
-    expect(ranking).toMatch(/<li v-if="myRow" class="sm:hidden">치른 \{\{ yearMeetingCount \}\}회 중/);
+    expect(ranking).toContain(`:class="myRow || myRowPending ? 'hidden sm:block' : ''"`);
+    expect(ranking).toMatch(/<li v-if="myRow \|\| myRowPending" class="sm:hidden">치른 \{\{ yearMeetingCount \}\}회 중/);
     expect(ranking).toContain('<span class="sm:hidden">규칙 보기</span>');
   });
 
@@ -362,7 +362,8 @@ describe('8차 P2·P3 정리 (re8)', () => {
   });
 
   it('그래프 평균선의 집계 기준을 라벨로 밝힌다 (계산은 그대로)', () => {
-    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균은 당월 핸디도 있는 라운드만이라 다를 수 있음');
+    // re10 : 서버 avg_score 도 같은 기준이라 "다를 수 있음" 대신 "같은 기준"으로 정정
+    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준');
     expect(trend).toContain('연간 평균(스코어 있는 참석 라운드 전체)');
     expect(trend).toMatch(/avg: rounds\.reduce\(\(s, r\) => s \+ r\.score, 0\) \/ rounds\.length/);
   });
@@ -455,5 +456,56 @@ describe('나의 기록 순위 줄 분기 사슬(re10 P1)', () => {
   it("'none' 안내 줄은 독립 v-if 가 아니라 'none' 분기 안에 묶인다", () => {
     expect(vue).not.toMatch(/<p v-if="myRank\.kind === 'none'"/);
     expect(vue).toMatch(/<template v-else-if="myRank\.kind === 'none'">[\s\S]*?회 부족 · 치른 경기 늘면 기준도 상승[\s\S]*?<\/template>\s*<template v-else-if="myRank\.kind === 'noGames'">/);
+  });
+});
+
+describe('re10 정리', () => {
+  const ranking = readFileSync('src/pages/YearlyRanking.vue', 'utf-8');
+  const trend = readFileSync('src/components/MemberScoreTrend.vue', 'utf-8');
+  const exportTs = readFileSync('src/composables/useRecordExport.ts', 'utf-8');
+
+  it('월간 CSV 는 연간 랭킹 받기 실패 시 멈춘다 (연간 열이 빈 채로 내려가지 않음)', () => {
+    expect(exportTs).toMatch(/if \(getYearlySummaryError\(year\)\)/);
+    expect(exportTs).toContain('연간 랭킹 불러오기 실패 · CSV 불가');
+  });
+
+  it('그래프 평균 안내는 서버 avg_score 와 같은 기준이라고 말한다 ("다를 수 있음" 문구 없음)', () => {
+    expect(trend).toContain('연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준');
+    expect(trend).not.toContain('당월 핸디도 있는 라운드만이라 다를 수 있음');
+    expect(vue).not.toMatch(/로컬 평균은\s*\n\s*\/\/ 당월 핸디 없는 라운드까지 세어/);
+  });
+
+  it('그래프 범례는 그래프가 있을 때만 보인다 (자리는 invisible 로 유지)', () => {
+    expect(trend).toMatch(/!chart && 'invisible'/);
+  });
+
+  it('상위 4명 카드·내 순위 줄은 받는 중 같은 자리에 골격을 둔다', () => {
+    expect(ranking).toMatch(/v-else-if="rankingPending && ranksOn && summary\.length === 0"/);
+    expect(ranking).toContain('상위 4명 자리 골격');
+    expect(ranking).toMatch(/v-if="myRowPending"/);
+    expect(ranking).toMatch(/myRow \|\| myRowPending \? 'hidden sm:block' : ''/);
+  });
+
+  it('비기본 기준이면 상위 4명 카드 위에 기준 꼬리표', () => {
+    expect(ranking).toMatch(/v-if="podium\.length > 0 && rankBasis !== DEFAULT_RANK_BASIS"/);
+  });
+
+  it('표 순위 칸은 숫자만 (4위·5위 형식이 갈리지 않음)', () => {
+    expect(ranking).not.toContain("entry.rank > 4 ? '위' : ''");
+  });
+
+  it('순위를 매기지 않는 해는 표 전체를 흐리게 하지 않는다', () => {
+    expect(ranking).toMatch(/if \(rank === null && ranksOn\.value\) return 'text-muted-foreground/);
+  });
+
+  it('현재 달은 1분마다·화면 복귀 시 다시 읽는다', () => {
+    expect(vue).toMatch(/const nowYM = ref\(currentYM\(\)\)/);
+    expect(vue).toMatch(/useIntervalFn\(refreshNowYM, 60_000\)/);
+    expect(vue).toMatch(/useEventListener\(document, 'visibilitychange'/);
+    expect(vue).toMatch(/const nowMonthLabel = computed\(/);
+  });
+
+  it('월별 표 첫 열 머리는 낭독용 "월"을 붙인다', () => {
+    expect(vue).toMatch(/\{\{ historyYear \}\}년<\/Badge><span class="sr-only"> 월<\/span>/);
   });
 });

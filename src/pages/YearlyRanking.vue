@@ -397,6 +397,11 @@ function isSelf(row: YearlySummary): boolean {
 
 // 표 위 한 줄 요약 : 20여 줄을 스크롤해 "나" 배지를 찾지 않아도 되게 한다.
 const myRow = computed(() => summary.value.find((r) => isSelf(r)) ?? null);
+// 로그인 회원의 줄이 곧 올 자리. 받는 중이고 아직 받은 표가 없을 때만 자리를 잡는다
+// (이미 받아 둔 해를 다시 받는 중이면 기존 줄을 그대로 둔다).
+const myRowPending = computed(
+  () => rankingPending.value && summary.value.length === 0 && currentMember.value?.id != null
+);
 const myRank = computed(() => (myRow.value ? rankByMember.value.get(String(myRow.value.member_id)) ?? null : null));
 
 // 기준 미달 회원에게 판정만 두지 않고 지금 기준까지 남은 참석 횟수를 보인다.
@@ -513,7 +518,10 @@ function stickyTint(rank: number | null, self: boolean): string {
 function rowClass(rank: number | null, self: boolean): string {
   // 본인 줄은 순위가 없어도 흐리게 두지 않는다 (row-self 바탕 위 muted 글자는 대비가 모자람).
   if (self) return cn('bg-row-self transition-colors', rank !== null && rank <= 4 ? 'font-semibold' : '');
-  if (rank === null) return 'text-muted-foreground hover:bg-muted/50 transition-colors';
+  // 흐린 글자는 "기준 미달 구역" 표시다. 순위를 매기지 않는 해(조회 창 밖·0회)는 모든 줄이
+  // rank null 이라 표 전체가 비활성처럼 흐려지므로, 그때는 기본 글자색으로 둔다.
+  if (rank === null && ranksOn.value) return 'text-muted-foreground hover:bg-muted/50 transition-colors';
+  if (rank === null) return 'hover:bg-muted/50 transition-colors';
   if (rank <= 4) return 'bg-primary/5 font-semibold';
   return 'hover:bg-muted/50 transition-colors';
 }
@@ -588,6 +596,10 @@ watch(rankable, (ok) => {
       <!-- 상위 4명 하이라이트 카드. 모바일에서는 한 줄 4칸에 이름과 기준 지표만 둔다.
            나머지(다른 지표·참석·시상)는 표와 줄 상세 창에 있고, sm 이상에서만 카드에 보인다.
            모바일에서도 숫자 위에 지표 이름(스코어·Net)을 짧게 붙인다. -->
+      <!-- 기본이 아닌 기준으로 매긴 메달은 카드만 잘라 공유해도 공식 순위로 읽히지 않게 꼬리표를 단다. -->
+      <p v-if="podium.length > 0 && rankBasis !== DEFAULT_RANK_BASIS" class="m-0 text-[13px] text-muted-foreground">
+        {{ rankBasisLabel }} 기준 순위
+      </p>
       <div v-if="podium.length > 0" class="grid grid-cols-4 gap-2 sm:gap-3">
         <Card
           v-for="(row, idx) in podium"
@@ -636,6 +648,28 @@ watch(rankable, (ok) => {
           </CardContent>
         </Card>
       </div>
+      <!-- 상위 4명 자리 골격. 순위 기준 구역은 클라이언트 데이터로 먼저 그려지는데, 서버 집계가
+           도착한 뒤 카드가 그 위에 끼어들면 기준 토글·규칙 보기가 손가락 아래에서 밀린다.
+           받는 중에는 카드와 같은 줄 구성(메달 줄·이름·지표, sm 이상은 둘째 지표·참석 줄)으로
+           자리를 잡아 둔다. 낭독은 표의 aria-busy·상태 문구가 맡으므로 골격은 숨긴다. -->
+      <div
+        v-else-if="rankingPending && ranksOn && summary.length === 0"
+        class="grid grid-cols-4 gap-2 sm:gap-3"
+        aria-hidden="true"
+      >
+        <Card v-for="i in 4" :key="i">
+          <CardContent class="px-1 pt-2 pb-2 sm:px-3 sm:pb-3 text-center space-y-0.5">
+            <p class="flex justify-center leading-none"><span class="text-xl inline-block w-8 rounded bg-muted animate-pulse">&nbsp;</span></p>
+            <p class="text-sm sm:text-base"><span class="inline-block w-10 sm:w-16 rounded bg-muted animate-pulse">&nbsp;</span></p>
+            <p class="text-sm">
+              <span class="block text-[13px] sm:hidden">&nbsp;</span>
+              <span class="inline-block w-8 sm:w-24 rounded bg-muted/60 animate-pulse">&nbsp;</span>
+            </p>
+            <p class="hidden sm:block text-sm"><span class="inline-block w-24 rounded bg-muted/60 animate-pulse">&nbsp;</span></p>
+            <p class="hidden sm:block text-sm"><span class="inline-block w-14 rounded bg-muted/60 animate-pulse">&nbsp;</span></p>
+          </CardContent>
+        </Card>
+      </div>
 
       <!-- 순위 기준·부여 조건. 표를 읽기 전에 기준부터 보이도록 표 위에 둔다.
            순위 기준은 이 토글로만 바뀌고, 열 제목은 보기 순서만 바꾼다. -->
@@ -679,7 +713,7 @@ watch(rankable, (ok) => {
               </button>
             </div>
           </div>
-          <p class="m-0 text-sm text-muted-foreground" :class="myRow ? 'hidden sm:block' : ''">
+          <p class="m-0 text-sm text-muted-foreground" :class="myRow || myRowPending ? 'hidden sm:block' : ''">
             치른 {{ yearMeetingCount }}회 중
             <strong class="text-foreground">{{ minRoundsNum }}회(50%) 이상</strong> 참석 회원에게만 순위
           </p>
@@ -702,7 +736,7 @@ watch(rankable, (ok) => {
             id="rank-rule-list"
             class="m-0 basis-full list-disc space-y-0.5 pl-6 text-sm text-muted-foreground"
           >
-            <li v-if="myRow" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
+            <li v-if="myRow || myRowPending" class="sm:hidden">치른 {{ yearMeetingCount }}회 중 {{ minRoundsNum }}회(50%) 이상 참석 회원에게만 순위</li>
             <li><strong class="text-foreground">{{ rankBasisLabel }}</strong> 낮은 순</li>
             <li>같으면 {{ rankBasis === 'avg_score' ? '평균 Net으로' : '평균 스코어로' }} 가림 · 둘 다 같으면 공동 순위</li>
             <li>참석 횟수: 스코어·당월 핸디가 모두 있는 라운드만</li>
@@ -711,8 +745,17 @@ watch(rankable, (ok) => {
           </ul>
         </div>
         <!-- 내 순위 한 줄. 표에서 내 줄을 찾지 않아도 된다. -->
+        <!-- 받는 중에는 같은 높이(버튼 줄)로 자리만 잡아 둔다. 도착 순간 표 머리가 밀리지 않게. -->
         <div
-          v-if="myRow"
+          v-if="myRowPending"
+          class="flex items-center gap-x-3 rounded-lg border border-border bg-row-self px-3 py-1.5 text-sm"
+          aria-hidden="true"
+        >
+          <span class="inline-block w-40 rounded bg-muted animate-pulse">&nbsp;</span>
+          <span class="ml-auto -mr-2 inline-block h-11 w-20 sm:h-9" />
+        </div>
+        <div
+          v-else-if="myRow"
           class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-row-self px-3 py-1.5 text-sm text-foreground"
         >
           <p class="m-0">
@@ -898,7 +941,7 @@ watch(rankable, (ok) => {
                           role="img"
                           class="inline-flex items-center gap-0.5 whitespace-nowrap"
                           :aria-label="rankAria(entry.row.member_id, entry.rank)"
-                        ><span v-if="entry.rank <= 4" :class="rankIconClass(entry.rank)" aria-hidden="true">{{ rankMedal(entry.rank) }}</span><span class="font-mono" aria-hidden="true">{{ entry.rank }}{{ entry.rank > 4 ? '위' : '' }}</span></span>
+                        ><span v-if="entry.rank <= 4" :class="rankIconClass(entry.rank)" aria-hidden="true">{{ rankMedal(entry.rank) }}</span><span class="font-mono" aria-hidden="true">{{ entry.rank }}</span></span>
                         <span v-if="entry.rank !== null && isTied(entry.row.member_id)" class="block text-[13px] font-semibold leading-none text-muted-foreground" aria-hidden="true">공동</span>
                         <template v-if="entry.rank === null"><span aria-hidden="true">-</span><span class="sr-only">{{ ranksOn ? '순위 제외' : '순위 미산정' }}</span></template>
                       </div>

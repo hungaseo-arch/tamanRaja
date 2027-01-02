@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useEventListener, useIntervalFn } from '@vueuse/core';
 import { ChevronRight, Download, RefreshCw } from 'lucide-vue-next';
 import { useAuth } from '@/composables/useAuth';
 import { useRecordExport } from '@/composables/useRecordExport';
@@ -92,10 +93,21 @@ interface HistoryRow {
 }
 
 // 아래 연도 watch(immediate)가 쓰므로 그보다 먼저 둔다.
-const nowYM = (() => {
+// 회원은 유휴 3시간까지 화면을 열어 둘 수 있어 월말 자정을 넘길 수 있다. 1분마다, 그리고
+// 화면이 다시 보일 때 달을 다시 읽어 "현재 당월 핸디"·예정/불참 구분이 지난달에 머물지 않게 한다.
+function currentYM(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-})();
+}
+const nowYM = ref(currentYM());
+function refreshNowYM(): void {
+  const ym = currentYM();
+  if (ym !== nowYM.value) nowYM.value = ym;
+}
+useIntervalFn(refreshNowYM, 60_000);
+useEventListener(document, 'visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshNowYM();
+});
 
 // 고를 수 있는 연도. 모임이 있었던 해와 본인 핸디 기록이 있는 해 (없으면 올해).
 const availableYears = computed(() => {
@@ -104,7 +116,7 @@ const availableYears = computed(() => {
     ...MEETINGS.map((m) => m.year_month.slice(0, 4)),
     ...MONTHLY_HANDICAPS.filter((h) => h.member_id === memberId).map((h) => h.year_month.slice(0, 4)),
   ]);
-  if (years.size === 0) years.add(nowYM.slice(0, 4));
+  if (years.size === 0) years.add(nowYM.value.slice(0, 4));
   return [...years].sort().reverse();
 });
 const yearOptions = computed(() => availableYears.value.map((y) => ({ value: y, label: `${y}년` })));
@@ -121,7 +133,7 @@ const userPickedYear = ref(false);
 function defaultHistoryYear(years: string[]): string {
   const ranking = getDefaultRankingYear();
   if (years.includes(ranking)) return ranking;
-  return years.find((y) => y <= nowYM.slice(0, 4)) ?? years[years.length - 1];
+  return years.find((y) => y <= nowYM.value.slice(0, 4)) ?? years[years.length - 1];
 }
 // 주소의 ?year=YYYY. 고른 연도를 주소에 남겨 "랭킹 보기" 뒤 뒤로 가기·새로고침에도
 // 같은 해가 열린다. 연간 랭킹과 같은 규칙으로, 고를 수 있는 연도 목록에 있을 때만 쓴다.
@@ -293,8 +305,9 @@ const derived = computed(() => {
   // 평균은 서버 집계(순위 계산에 쓴 값)를 쓴다. 화면에서 따로 계산하면
   // "이 평균인데 왜 이 순위냐"가 생길 수 있다. 표의 월별 기록으로 계산하는 것은
   // 서버 집계가 없는 조회 창 밖의 해뿐이다.
-  // 조회 창 안의 해는 서버 집계가 실패해도 로컬 평균으로 바꾸지 않는다. 로컬 평균은
-  // 당월 핸디 없는 라운드까지 세어 기준이 달라, 복구 뒤 카드 숫자가 바뀐다.
+  // 조회 창 안의 해는 서버 집계가 실패해도 로컬 평균으로 바꾸지 않는다. 기준(스코어 있는
+  // 참석 라운드, Net 은 당월 핸디도 있는 라운드)은 같아도 출처가 둘이 되면 복구 뒤 카드 숫자가
+  // 바뀔 수 있고, 순위 근거와 다른 숫자가 잠시라도 보이게 된다.
   // 그때는 `-` 와 "불러오기 실패"를 두고 다시 시도는 위 순위 줄이 맡는다 (avgError).
   // 서버 집계를 받을 해인데 아직 도착 전(다시 받는 중 포함)이면 숫자를 비워 둔다.
   const year = historyYear.value;
@@ -411,9 +424,9 @@ const rankLoadingShown = computed(() => myRank.value.kind === 'loading' && !show
 const currentHandicap = computed(() => {
   const memberId = currentMember.value?.id;
   if (memberId == null) return null;
-  return resolveHandicap(String(memberId), nowYM)?.app_hc ?? null;
+  return resolveHandicap(String(memberId), nowYM.value)?.app_hc ?? null;
 });
-const nowMonthLabel = `${nowYM.slice(0, 4)}년 ${parseInt(nowYM.slice(5), 10)}월`;
+const nowMonthLabel = computed(() => `${nowYM.value.slice(0, 4)}년 ${parseInt(nowYM.value.slice(5), 10)}월`);
 
 function formatMonth(ym: string): string {
   return `${parseInt(ym.slice(5), 10)}월`;
@@ -421,15 +434,15 @@ function formatMonth(ym: string): string {
 
 // 아직 오지 않은 달은 `미정`(앞으로 정해짐), 지난 달은 `-`(기록 없음).
 function formatCourse(row: HistoryRow): string {
-  return row.year_month >= nowYM ? formatPending(row.course_name) : formatValue(row.course_name);
+  return row.year_month >= nowYM.value ? formatPending(row.course_name) : formatValue(row.course_name);
 }
 
 // 스코어 칸이 빈 이유를 구분한다. 일정 없음 `-`, 아직 안 온 달 `예정`, 결과에 불참으로 적힌 지난 달 `불참`.
 // 이번 달은 모임이 끝났는지 알 수 없고, 결과 행이 없으면 입력 누락·가입 전일 수 있어 불참으로 단정하지 않고 `-` 로 둔다.
 function scoreEmptyLabel(row: HistoryRow): string {
   if (!row.has_meeting || row.attended) return '-';
-  if (row.year_month > nowYM) return '예정';
-  if (row.year_month < nowYM && row.has_result) return '불참';
+  if (row.year_month > nowYM.value) return '예정';
+  if (row.year_month < nowYM.value && row.has_result) return '불참';
   return '-';
 }
 
@@ -708,8 +721,9 @@ function handleExport(): void {
                 <TableHeader>
                   <TableRow>
                     <!-- 표가 옆으로 밀려도 몇 월 줄인지는 남는다 -->
+                    <!-- 보이는 머리는 연도 배지지만 칸의 뜻은 '월'이다. 낭독기가 월 칸 머리를 "2026년"으로만 읽지 않게 붙인다. -->
                     <TableHead class="font-bold text-foreground whitespace-nowrap sticky left-0 z-30 bg-card">
-                      <Badge variant="outline" class="border-border bg-muted text-foreground">{{ historyYear }}년</Badge>
+                      <Badge variant="outline" class="border-border bg-muted text-foreground">{{ historyYear }}년</Badge><span class="sr-only"> 월</span>
                     </TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap hidden sm:table-cell">골프장</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap hidden sm:table-cell">기준핸디</TableHead>

@@ -12,8 +12,9 @@ import Button from '@/components/ui/Button.vue';
 // 나의 기록 : 최근 5년 스코어 타임라인. 본인 전 기간 성적(v_meeting_scores, 읽기 전용)을 쓴다.
 //   막대 : 참석 라운드마다 스코어(파 대비 오버 타수). 0 에서 시작한다.
 //   계단선 : 그해 참석 라운드 평균. 그해 막대 구간 위에 수평으로 긋는다.
-//     집계 기준은 "스코어 있는 참석 라운드 전체"다. 요약 카드·연간 랭킹 평균(서버 집계)은
-//     당월 핸디도 있는 라운드만 세어 숫자가 다를 수 있다. 계산은 그대로 두고 기준을 글로 밝힌다.
+//     집계 기준은 "스코어 있는 참석 라운드 전체"다. 서버 yearly_ranking 의 avg_score
+//     (filter where scored)와 같은 기준이라 요약 카드·연간 랭킹의 평균 스코어와 맞는다.
+//     당월 핸디 조건은 평균 Net·참석 횟수에만 걸린다. 그 사실대로 글로 밝힌다.
 // 세로축은 하나다 (둘 다 같은 단위). 선택한 연도와 무관하게 올해 이하 스코어가 있는 최근 5개 해.
 const props = defineProps<{ memberId: string | number }>();
 
@@ -234,8 +235,11 @@ const ariaLabel = computed(
           최근 5년 스코어
           <span class="font-normal text-sm text-muted-foreground">파 대비 오버 타수 · <strong class="font-semibold text-foreground">낮을수록 좋음</strong></span>
         </h2>
-        <!-- 범례: 계열이 둘이라 항상 둔다 -->
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <!-- 범례: 그래프가 있을 때만 보인다. 받는 중·실패·빈 상태에는 없는 계열을 설명하지 않게
+             자리만 남기고 감춘다 (invisible : 도착 순간 제목 줄이 흔들리지 않고 낭독에서도 빠진다). -->
+        <div
+          :class="['flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground', !chart && 'invisible']"
+        >
           <span class="inline-flex items-center gap-1.5">
             <span class="inline-flex items-end gap-px" aria-hidden="true">
               <span class="inline-block w-1.5 h-3 rounded-t-sm" :style="{ backgroundColor: yearColor(legendYears[0]) }" />
@@ -401,9 +405,10 @@ const ariaLabel = computed(
             </div>
           </div>
           <p v-if="chart.overflow" class="m-0 mt-1 text-sm text-muted-foreground text-center">옆으로 밀어 지난 해 보기</p>
-          <!-- 평균선 기준을 밝힌다. 위 요약 카드 평균과 숫자가 달라도 모순이 아니라 집계 범위 차이임을 알린다. -->
+          <!-- 평균선 기준을 밝힌다. 서버 집계 avg_score 와 같은 기준이라 "같은 기준"이라 적는다.
+               당월 핸디 조건은 평균 Net 에만 걸려 평균 Net 과는 비교 대상이 아니다. -->
           <p class="m-0 mt-1 text-[13px] text-muted-foreground text-center">
-            연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균은 당월 핸디도 있는 라운드만이라 다를 수 있음
+            연간 평균: 스코어 있는 참석 라운드 전체 · 요약·랭킹 평균 스코어와 같은 기준
           </p>
         </template>
       </AsyncState>
