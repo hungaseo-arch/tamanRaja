@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { ArrowUp, CalendarCheck, Check, ChevronsUpDown, CircleHelp, Copy, Download, LockOpen, PenLine } from 'lucide-vue-next';
+import { ArrowUp, CalendarCheck, Check, ChevronDown, ChevronsUpDown, CircleHelp, Copy, Download, LockOpen, PenLine } from 'lucide-vue-next';
 import type { MonthlyRow, ResultRank, ResultGroup } from '@/lib';
 import { formatDate, formatMeetingHeading, formatYearMonth } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -765,7 +765,26 @@ const saveBlockedBy = computed<string | undefined>(() => {
   return undefined;
 });
 
-const UNLOCK_NO_CHANGE_TEXT = '변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료';
+// 표 위 저장 막힘 문단(오류색). 여러 건이 겹치면 한 상자에 모아 가장 중요한 1건만 보이고 나머지는 '외 N건'으로 접는다.
+// 순서는 저장 줄 상태 문장·handleSave 검사 순서와 같다(당월 핸디 > 스코어 범위 > 시상 중복).
+// 접힌 문단도 DOM 에 남는다(v-show). 저장 버튼·스코어 칸의 aria-describedby 는 숨은 문단도 설명으로 읽는다.
+const blockNoteIds = computed<string[]>(() => {
+  if (!isEditing.value) return [];
+  const ids: string[] = [];
+  if (missingHcNames.value.length > 0) ids.push('monthly-missing-hc');
+  if (invalidScoreNames.value.length > 0) ids.push('monthly-score-hint');
+  if (duplicateRankText.value) ids.push('monthly-dup-rank');
+  return ids;
+});
+const blockNotesExpanded = ref(false);
+watch(() => blockNoteIds.value.length, (n) => {
+  if (n <= 1) blockNotesExpanded.value = false;
+});
+function blockNoteVisible(id: string): boolean {
+  return blockNotesExpanded.value || blockNoteIds.value[0] === id;
+}
+
+const UNLOCK_NO_CHANGE_TEXT ='변경 없음 · 저장 불필요(수정 사유 미기록) · 취소로 편집 종료';
 // 변경 없이 저장을 눌렀는지. 저장 줄 문장을 굵게 해 누른 반응을 눈으로도 보인다.
 const unlockNoChangeTried = ref(false);
 
@@ -1036,8 +1055,17 @@ const tableMaxHeightStyle = computed(() => ({
 }));
 // 저장 줄에 상태 한 줄 말고 실패·시상 이동·주의 문구가 붙었는지. 좁은 화면에서는 글 칸을 한 줄 전체로 펴고
 // 버튼 줄을 아래로 내린다(버튼 옆 약 200px 에서 문구가 여러 줄로 접혀 표 상자 높이를 먹던 문제).
+// 좁은 화면 저장 줄은 문장 층을 줄인다. 우선순위: 저장 실패 > 저장 막힘 > 시상 이동 > 주의.
+// 시상 이동 문장은 바로 낭독(announce)되고 표의 시상 칸에도 '이동으로 비움'이 남으므로, 실패·막힘·주의가
+// 함께 있으면 좁은 화면에서만 감춘다. 주의 줄(저장 시 스코어 삭제 등)은 실패 중에도 남긴다(9차 결정).
+const barBlocked = computed(() =>
+  invalidScoreNames.value.length > 0 || missingHcNames.value.length > 0 || !!duplicateRankText.value,
+);
+const moveNoteYields = computed(() =>
+  (props.saveState === 'error' && !errorStale.value) || barBlocked.value || !!saveBarNotice.value.brief,
+);
 const barStacked = computed(() =>
-  props.saveState === 'error' || !!rankMoveNote.value || !!saveBarNotice.value.brief,
+  props.saveState === 'error' || (!!rankMoveNote.value && !moveNoteYields.value) || !!saveBarNotice.value.brief,
 );
 // 좁은 화면 저장 줄 글 칸 높이 상한: 약 4줄(5rem), 낮은 가로 화면은 화면 높이의 20%. 넘치면 칸 안에서 스크롤한다.
 const BAR_TEXT_CAP = 'max-md:basis-full max-md:max-h-[min(5rem,20dvh)] max-md:overflow-y-auto';
@@ -1059,6 +1087,11 @@ const detailOpen = ref(false);
 // DESIGN.md "Focus: offset 2px" 의 예외("자동 계산으로 되돌리기" 버튼도 같다).
 const ATTENDANCE_BUTTON_CLASS =
   '-mx-1 -my-2 md:my-0 inline-flex min-h-11 md:min-h-8 items-center gap-1 rounded-sm px-1 py-1 text-left underline decoration-solid decoration-primary underline-offset-4 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+// 표 위 안내 문단 속 글자 버튼('자동 계산으로 되돌리기'·'외 N건 보기'). 모바일과 sm 이상 터치 태블릿은 44px,
+// sm 이상 마우스는 글자 높이. 포커스 링 offset 0 은 위 예외와 같은 이유다.
+const INLINE_TEXT_BUTTON_CLASS =
+  'inline-flex min-h-11 items-center rounded-sm px-1 font-medium underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 sm:pointer-coarse:min-h-11';
 
 // 본인 표시 "나" 배지. 내 상태 줄과 표의 본인 줄 두 곳이 같은 모양을 쓴다(연간 랭킹과 같은 테두리 배지).
 const SELF_BADGE_CLASS =
@@ -1554,47 +1587,66 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
       <!-- 치르기 전 달의 저장 가능 여부(진입 전). '기록 입력' 버튼이 aria-describedby 로 잇는다. -->
       <p v-if="entryHcNote" id="monthly-entry-hc" class="m-0 text-sm text-muted-foreground">{{ entryHcNote }}</p>
 
-      <!-- 잠금 해제로 확정된 달을 고치는 중. 저장 확인 창에서만 보이던 사유를 여기 둔다. -->
-      <p v-if="isEditing && unlockReason" class="m-0 flex items-start gap-1.5 text-sm text-muted-foreground">
-        <LockOpen class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-        <span class="min-w-0 wrap-break-word"><span class="font-semibold text-foreground">잠금 해제 중</span> · 사유: {{ unlockReason }}</span>
-      </p>
-
       <!-- 저장을 막은 이유는 저장 버튼 가까이 둔다. 표 아래에 있으면 화면이 긴
            달에서는 눌러 놓고 아무 반응이 없는 것처럼 보인다.
            낭독 안내는 하단 저장 줄의 polite 영역 하나가 맡는다. 여기 문단은 시각 안내이고,
-           오류 칸의 aria-describedby 가 가리키는 id 는 저장 시도 전후 모두 같은 문단에 남는다. -->
-      <p
-        v-if="isEditing && missingHcNames.length > 0"
-        id="monthly-missing-hc"
-        class="m-0 text-sm text-destructive"
-      >
-        {{ missingHc.text }}
-      </p>
-      <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
-      <p
-        v-if="isEditing && duplicateRankText"
-        id="monthly-dup-rank"
-        class="m-0 text-sm text-destructive"
-      >
-        시상 중복 · 월 1명: {{ duplicateRankText }} · 1명만 남기고 저장
-      </p>
-      <p
-        v-if="isEditing && invalidScoreNames.length > 0"
-        id="monthly-score-hint"
-        :class="cn('m-0 text-sm text-destructive', validationError && 'font-semibold')"
-      >
-        {{ scoreHintText }}
-      </p>
-      <p v-if="isEditing && manualCount > 0" class="m-0 text-sm text-muted-foreground">
-        <span class="font-semibold text-foreground">직접 지정 {{ manualCount }}칸</span><template v-if="storedManualCount > 0"> (저장값 {{ storedManualCount }}칸 유지)</template>
-        · 점수를 더 입력해도 변경 없음
+           오류 칸의 aria-describedby 가 가리키는 id 는 저장 시도 전후 모두 같은 문단에 남는다.
+           같은 종류(저장 막힘) 문단은 한 묶음으로 두고, 2건 이상이면 1건 + '외 N건 보기'로 접는다(blockNoteIds). -->
+      <div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-sm text-destructive">
+        <p
+          v-if="isEditing && missingHcNames.length > 0"
+          v-show="blockNoteVisible('monthly-missing-hc')"
+          id="monthly-missing-hc"
+          class="m-0"
+        >
+          {{ missingHc.text }}
+        </p>
+        <p
+          v-if="isEditing && invalidScoreNames.length > 0"
+          v-show="blockNoteVisible('monthly-score-hint')"
+          id="monthly-score-hint"
+          :class="cn('m-0', validationError && 'font-semibold')"
+        >
+          {{ scoreHintText }}
+        </p>
+        <!-- 시상 중복(예전 저장값이 겹쳐 들어온 경우). 막힌 저장 버튼이 aria-describedby 로 잇는다. -->
+        <p
+          v-if="isEditing && duplicateRankText"
+          v-show="blockNoteVisible('monthly-dup-rank')"
+          id="monthly-dup-rank"
+          class="m-0"
+        >
+          시상 중복 · 월 1명: {{ duplicateRankText }} · 1명만 남기고 저장
+        </p>
         <button
+          v-if="blockNoteIds.length > 1"
           type="button"
-          class="ml-1 inline-flex min-h-11 items-center rounded-sm px-1 font-medium text-primary underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
-          @click="requestResetManual"
-        >자동 계산으로 되돌리기</button>
-      </p>
+          :aria-expanded="blockNotesExpanded"
+          :class="cn(INLINE_TEXT_BUTTON_CLASS, 'self-start text-destructive')"
+          @click="blockNotesExpanded = !blockNotesExpanded"
+        >{{ blockNotesExpanded ? '접기' : `저장 막힘 외 ${blockNoteIds.length - 1}건 보기` }}</button>
+      </div>
+
+      <!-- 편집 상태 한 줄(보조 글자): 잠금 해제 사유와 직접 지정 칸 수를 같은 줄에 모은다.
+           잠금 해제 사유는 저장 확인 창에서만 보이던 것을 여기 둔다. -->
+      <div
+        v-if="isEditing && (unlockReason || manualCount > 0)"
+        class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground"
+      >
+        <p v-if="unlockReason" class="m-0 flex min-w-0 items-start gap-1.5">
+          <LockOpen class="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span class="min-w-0 wrap-break-word"><span class="font-semibold text-foreground">잠금 해제 중</span> · 사유: {{ unlockReason }}</span>
+        </p>
+        <p v-if="manualCount > 0" class="m-0">
+          <span class="font-semibold text-foreground">직접 지정 {{ manualCount }}칸</span><template v-if="storedManualCount > 0"> (저장값 {{ storedManualCount }}칸 유지)</template>
+          · 점수를 더 입력해도 변경 없음
+          <button
+            type="button"
+            :class="cn(INLINE_TEXT_BUTTON_CLASS, 'ml-1 text-primary')"
+            @click="requestResetManual"
+          >자동 계산으로 되돌리기</button>
+        </p>
+      </div>
 
       <!-- 내 상태. 회원이 가장 먼저 찾는 자기 참석·핸디·결과를 표 위 한 줄에 모은다.
            바탕은 표의 본인 줄과 같은 row-self 다. -->
@@ -1694,9 +1746,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                     class="p-0 font-bold text-center whitespace-nowrap"
                     :aria-sort="netSortActive ? 'ascending' : 'none'"
                   >
+                    <!-- 정렬 중이면 아이콘만이 아니라 칸 바탕(muted)·글자색(primary-strong)으로도 현재 기준이 Net 임을 보인다. -->
                     <button
                       type="button"
-                      class="inline-flex h-full min-h-11 w-full flex-col items-center justify-center px-2 py-1.5 select-none hover:text-primary-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0 sm:min-h-0"
+                      :class="cn('inline-flex h-full min-h-11 w-full flex-col items-center justify-center px-2 py-1.5 select-none hover:text-primary-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0 sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-muted text-primary-strong')"
                       @click="sortByNet = !sortByNet"
                     >
                       <span class="inline-flex items-center gap-1">Net<component
@@ -1967,7 +2020,7 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
         <p
           v-show="props.saveState !== 'error' || errorStale"
           class="m-0"
-          :class="invalidScoreNames.length || missingHcNames.length || duplicateRankText ? 'text-destructive' : 'text-muted-foreground'"
+          :class="barBlocked ? 'text-destructive' : 'text-muted-foreground'"
           aria-live="polite"
         >
           <template v-if="props.saveState === 'saving'">저장 중…</template>
@@ -1995,7 +2048,10 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
                확인 창의 '저장 시 스코어 삭제 N명'과 같은 목록(droppedScoreList)이다.
              - 참석·스코어 없음 : 저장은 막지 않는다(참석으로 저장). 오지 않았다면 참석 칸을 끄라고 알린다. -->
         <!-- 시상 이동. 낭독(announce)과 같은 문장을 눈으로도 보인다 — 비워진 회원이 화면 밖 줄이어도 알 수 있다. -->
-        <p v-if="rankMoveNote" class="m-0 font-medium text-foreground wrap-break-word">{{ rankMoveNote }}</p>
+        <p
+          v-if="rankMoveNote"
+          :class="cn('m-0 font-medium text-foreground wrap-break-word', moveNoteYields && 'max-md:hidden')"
+        >{{ rankMoveNote }}</p>
         <p
           v-if="saveBarNotice.brief"
           class="m-0 text-warning"
@@ -2109,6 +2165,19 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
     <Dialog v-model:open="showHcHelp" label="핸디 규칙" content-class="sm:max-w-lg">
       <DialogTitle>핸디 규칙</DialogTitle>
       <div class="space-y-4 text-sm leading-relaxed">
+        <!-- 먼저 보는 요약 3줄: 회원이 찾는 '이달 핸디·다음 달 핸디·언제 바뀌는지'. 상세 규칙은 아래 표와 접힌 세부 규칙. -->
+        <section class="rounded-md border border-border bg-muted/50 px-3 py-2">
+          <h3 class="sr-only">요약</h3>
+          <dl class="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1 m-0 text-muted-foreground">
+            <dt class="font-semibold text-foreground">당월 핸디</dt>
+            <dd class="m-0">이달 모임에 적용하는 핸디. Net = 스코어 − 당월 핸디</dd>
+            <dt class="font-semibold text-foreground">차월 핸디</dt>
+            <dd class="m-0">이달 결과로 정해져 차월 모임에 적용되는 핸디. 조 결과에 따라 ±1 또는 기준핸디 복귀</dd>
+            <dt class="font-semibold text-foreground">적용 시점</dt>
+            <dd class="m-0">이달 결과 저장 시 차월 핸디 계산 · 차월 모임부터 적용. 12월은 기준핸디</dd>
+          </dl>
+        </section>
+
         <section class="space-y-1.5">
           <h3 class="text-sm font-semibold m-0">용어</h3>
           <dl class="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-1.5 m-0 text-muted-foreground">
@@ -2116,10 +2185,6 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             <dd class="m-0">매년 1월에 새로 정하는 그 해의 기본 핸디</dd>
             <dt class="font-semibold text-foreground">스코어</dt>
             <dd class="m-0">오버파(Par 대비 타수). Par 를 더하기 전 값이며 총타수가 아님</dd>
-            <dt class="font-semibold text-foreground">당월 핸디</dt>
-            <dd class="m-0">이달 모임에 적용하는 핸디. Net = 스코어 − 당월 핸디</dd>
-            <dt class="font-semibold text-foreground">차월 핸디</dt>
-            <dd class="m-0">이달 결과로 정해져 차월 모임에 적용되는 핸디</dd>
             <dt class="font-semibold text-foreground">조 편성</dt>
             <dd class="m-0">스코어 입력자 중 Net 이 낮은 순으로 절반이 1등조, 나머지가 2등조(홀수면 2등조 1명 더)</dd>
           </dl>
@@ -2157,14 +2222,20 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
             </table>
           </div>
           <ul class="list-disc pl-5 space-y-1 m-0 text-muted-foreground">
-            <li>홀수 핸디도 그대로 인정</li>
             <li>계속 1등조라 핸디가 내려가 있어도 <b class="text-foreground">단 한 번</b> 2등조에 들면 기준핸디로 복귀. 2등조도 반대로 동일</li>
             <li><b class="text-foreground">기준핸디로 복귀하면 모든 것을 초기화</b></li>
             <li><b class="text-foreground">매년 12월은 최근 기준핸디를 적용</b>. 11월 성적과 상관없이 12월 당월 핸디 = 기준핸디</li>
-            <li>당월 핸디가 기준핸디와 같은 달(매년 1월·12월, 기준핸디를 새로 정한 달, 조 변경으로 복귀한 다음 달)은 마지막 편성 달과 견주지 않고 그 달 결과만으로 ±1</li>
-            <li>마지막 편성 달 = 마지막으로 조에 편성된 달. 불참한 달은 건너뛰고 비교</li>
             <li>불참한 달은 당월 핸디를 그대로 차월로 이월</li>
           </ul>
+          <!-- 자주 찾지 않는 세부 규칙은 접는다. 요약(summary)은 모바일·터치 태블릿 44px. -->
+          <details class="group rounded-md border border-border">
+            <summary class="flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-3 font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden"><ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />세부 규칙 3가지</summary>
+            <ul class="list-disc pl-8 pr-3 pb-2 space-y-1 m-0 text-muted-foreground">
+              <li>홀수 핸디도 그대로 인정</li>
+              <li>당월 핸디가 기준핸디와 같은 달(매년 1월·12월, 기준핸디를 새로 정한 달, 조 변경으로 복귀한 다음 달)은 마지막 편성 달과 견주지 않고 그 달 결과만으로 ±1</li>
+              <li>마지막 편성 달 = 마지막으로 조에 편성된 달. 불참한 달은 건너뛰고 비교</li>
+            </ul>
+          </details>
         </section>
 
         <!-- 시상 기준. 자동 계산(src/lib/rank.ts computeResults)과 같은 규칙이다. 어긋나면 이쪽을 고친다. -->
@@ -2207,6 +2278,8 @@ const exportYear = computed(() => props.selectedMonth.substring(0, 4));
     <Dialog v-model:open="unlockOpen" label="잠금 해제 후 수정" content-class="sm:max-w-sm" :close-on-outside="false">
       <form class="space-y-3" @submit.prevent="confirmUnlock">
         <DialogTitle class="mb-0">잠금 해제 후 수정</DialogTitle>
+        <!-- 어느 달을 여는지 창 안에서 확인한다(표제와 같은 displayHeading). -->
+        <p class="text-sm font-semibold">대상: {{ displayHeading }}</p>
         <p class="text-sm">확정된 기록. 수정 사유 입력 필요</p>
         <p v-if="isEditing" class="text-sm font-medium">지금 입력값 그대로 유지 · 사유 기록 후 저장</p>
         <p class="text-sm text-muted-foreground">

@@ -49,8 +49,9 @@ describe('월간 기록 표 가드', () => {
 
   it('잠금 해제로 편집 중이면 상태와 사유를 표제 아래에 보인다', () => {
     // v-if 로 내용과 함께 삽입되는 role=status 는 일부 낭독기가 읽지 않는다. 시각 안내로만 둔다.
-    expect(table).toMatch(/v-if="isEditing && unlockReason"/);
-    expect(table).not.toMatch(/v-if="isEditing && unlockReason"[^>]*role="status"/);
+    expect(table).toMatch(/v-if="isEditing && \(unlockReason \|\| manualCount > 0\)"/);
+    expect(table).toMatch(/<p v-if="unlockReason" class="m-0 flex min-w-0 items-start gap-1\.5">/);
+    expect(table).not.toMatch(/v-if="(isEditing && )?\(?unlockReason[^"]*"[^>]*role="status"/);
     expect(table).toContain('잠금 해제 중');
   });
 
@@ -485,7 +486,7 @@ describe('월간 10차 P2 정리 (2027-01-02)', () => {
   it('시상 이동 문장을 낭독과 함께 저장 줄에 보이고, 비운 회원을 기록한다', () => {
     expect(table).toMatch(/announce\(text\);\s*rankMoveNote\.value = text;/);
     expect(table).toContain('vacatedRanks[id] = value;');
-    expect(table).toContain('<p v-if="rankMoveNote" class="m-0 font-medium text-foreground wrap-break-word">{{ rankMoveNote }}</p>');
+    expect(table).toMatch(/v-if="rankMoveNote"\s+:class="cn\('m-0 font-medium text-foreground wrap-break-word', moveNoteYields && 'max-md:hidden'\)"\s*>\{\{ rankMoveNote \}\}<\/p>/);
     // 낭독 이름에도 같은 뜻을 붙인다
     expect(table).toContain('이동으로 비움)` : manualRanks[row.member_id]');
   });
@@ -703,5 +704,67 @@ describe('12차 월간 P2·P3', () => {
     const fn = table.slice(table.indexOf('function computeAutoFields'), table.indexOf('function computeAutoFields') + 2000);
     expect(fn).toContain('const scoredIds = new Set(scored.map((r) => r.member_id));');
     expect(fn).toMatch(/else if \(!scoredIds\.has\(id\)\) \{\s+delete localNextHc\[id\];\s+if \(!manualGroups\[id\]\) delete localGroups\[id\];\s+if \(!manualRanks\[id\]\) delete localRanks\[id\];/);
+  });
+});
+
+describe('월간 13차 P2 정리 (2027-01-02)', () => {
+  it('잔존값: 스코어가 parseScore 를 통과하지 못한 칸은 자동 조·시상·차월 핸디를 비우고 수동 지정은 남긴다', () => {
+    expect(table).toContain('const scoredIds = new Set(scored.map((r) => r.member_id));');
+    expect(table).toMatch(/\} else if \(!scoredIds\.has\(id\)\) \{\s*delete localNextHc\[id\];\s*if \(!manualGroups\[id\]\) delete localGroups\[id\];\s*if \(!manualRanks\[id\]\) delete localRanks\[id\];/);
+  });
+
+  it('저장 막힘 문단은 한 묶음이고 2건 이상이면 1건 + 외 N건 보기로 접는다(id 는 DOM 에 남긴다)', () => {
+    expect(table).toContain('<div v-if="blockNoteIds.length > 0" class="flex flex-col gap-0.5 text-sm text-destructive">');
+    for (const id of ['monthly-missing-hc', 'monthly-score-hint', 'monthly-dup-rank']) {
+      expect(table).toContain(`v-show="blockNoteVisible('${id}')"`);
+      expect(table).toContain(`id="${id}"`);
+    }
+    // 순서는 저장 줄·handleSave 와 같다: 당월 핸디 > 스코어 범위 > 시상 중복
+    expect(table).toMatch(/ids\.push\('monthly-missing-hc'\);[\s\S]{0,120}ids\.push\('monthly-score-hint'\);[\s\S]{0,120}ids\.push\('monthly-dup-rank'\);/);
+    expect(table).toContain(':aria-expanded="blockNotesExpanded"');
+    expect(table).toContain("`저장 막힘 외 ${blockNoteIds.length - 1}건 보기`");
+    // 접힘은 v-if 가 아니라 v-show: aria-describedby 대상이 사라지지 않는다
+    expect(table).not.toMatch(/v-if="blockNoteVisible/);
+  });
+
+  it('잠금 해제 사유와 직접 지정 칸 수는 편집 상태 한 줄(보조 글자)에 모은다', () => {
+    expect(table).toContain('v-if="isEditing && (unlockReason || manualCount > 0)"');
+    expect(table).toContain('class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground"');
+  });
+
+  it('표 위 글자 버튼과 Net 정렬 버튼은 sm 이상 터치 태블릿에서도 44px', () => {
+    expect(table).toContain("sm:min-h-0 sm:pointer-coarse:min-h-11';");
+    expect(table).toMatch(/:class="cn\(INLINE_TEXT_BUTTON_CLASS, 'ml-1 text-primary'\)"\s*@click="requestResetManual"/);
+    expect(table).toMatch(/sm:min-h-0 sm:pointer-coarse:min-h-11', netSortActive && 'bg-muted text-primary-strong'\)"/);
+    // 'sm:min-h-0' 만 있고 터치 보정이 없는 글자 버튼이 남지 않는다
+    expect(table).not.toMatch(/focus-visible:ring-ring sm:min-h-0"/);
+  });
+
+  it('좁은 화면 저장 줄은 실패·막힘·주의가 있으면 시상 이동 문장을 감추고, 주의 줄은 실패 중에도 남긴다', () => {
+    expect(table).toContain("(props.saveState === 'error' && !errorStale.value) || barBlocked.value || !!saveBarNotice.value.brief");
+    expect(table).toContain("props.saveState === 'error' || (!!rankMoveNote.value && !moveNoteYields.value) || !!saveBarNotice.value.brief");
+    expect(table).toContain(":class=\"barBlocked ? 'text-destructive' : 'text-muted-foreground'\"");
+    expect(table).toContain('v-if="saveBarNotice.brief"');
+  });
+
+  it('핸디 규칙 창은 요약 3줄을 먼저 두고 세부 규칙은 접는다(규칙 문구는 유지)', () => {
+    const help = table.slice(table.indexOf('<Dialog v-model:open="showHcHelp"'), table.indexOf('<!-- 저장 전 요약·입력 폐기 확인 -->'));
+    expect(help.indexOf('적용 시점')).toBeGreaterThan(0);
+    expect(help.indexOf('적용 시점')).toBeLessThan(help.indexOf('<h3 class="text-sm font-semibold m-0">용어</h3>'));
+    expect(help).toContain('<details class="group rounded-md border border-border">');
+    expect(help).toMatch(/<summary class="[^"]*min-h-11[^"]*sm:pointer-coarse:min-h-11[^"]*">/);
+    for (const rule of ['홀수 핸디도 그대로 인정', '마지막 편성 달 = 마지막으로 조에 편성된 달', '불참한 달은 당월 핸디를 그대로 차월로 이월', '기준핸디로 복귀하면 모든 것을 초기화', '매년 12월은 최근 기준핸디를 적용']) {
+      expect(help).toContain(rule);
+    }
+    // 당월·차월 정의는 요약에 한 번만
+    expect(help.match(/<dt class="font-semibold text-foreground">당월 핸디<\/dt>/g)?.length).toBe(1);
+  });
+
+  it('잠금 해제 창은 대상 달을 보인다', () => {
+    expect(table).toMatch(/<DialogTitle class="mb-0">잠금 해제 후 수정<\/DialogTitle>\s*<!--[^>]*-->\s*<p class="text-sm font-semibold">대상: \{\{ displayHeading \}\}<\/p>/);
+  });
+
+  it('월간 화면 스크립트에 연속 빈 줄이 없다', () => {
+    expect(page).not.toMatch(/\n\n\n/);
   });
 });

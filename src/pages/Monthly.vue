@@ -211,7 +211,6 @@ const selectedMeeting = computed(() =>
   availableMonths.value.find((m) => m.year_month === selectedMonth.value)
 );
 
-
 // 연도 → 월 2단 선택 (4-1). 연도는 기록이 있는 해와 고를 수 있는 달(이번 달·
 // 다음 달)이 속한 해. 고를 달이 하나도 없는 해는 넣지 않는다.
 const yearOptions = computed(() => {
@@ -244,7 +243,6 @@ const monthOptions = computed(() =>
   })
 );
 
-
 // 직접 입력 (Supabase 미팅 없는 달, 또는 저장된 미래월 편집용)
 const manualDate = ref('');
 const manualCourse = ref('');
@@ -272,7 +270,6 @@ const isFutureMonth = computed(() => {
   );
   return !hasScores;
 });
-
 
 // 참석 창(App.vue, #/attendance)은 본인 참석만 바꾼다. 아직 답할 수 있는 달
 // (확인 대상 달과 그 뒤)을 볼 때 본인 줄의 이름·참석 칸을 그 창으로 잇고,
