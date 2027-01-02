@@ -45,5 +45,9 @@ const isOpen = computed({
     <dl class="rounded-lg border border-border divide-y divide-border">
       <slot />
     </dl>
+    <!-- 그 줄의 조작(선택). 상세를 본 자리에서 바로 처리하게 한다 — 닫고 같은 줄의 ⋯ 를 다시 찾지 않게. -->
+    <div v-if="$slots.actions" class="mt-4">
+      <slot name="actions" />
+    </div>
   </Dialog>
 </template>

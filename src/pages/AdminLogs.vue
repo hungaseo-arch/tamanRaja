@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RefreshCw } from 'lucide-vue-next';
+import { AlertCircle, RefreshCw } from 'lucide-vue-next';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/composables/useAuth';
 import { useCompactTable } from '@/composables/useCompactTable';
@@ -9,6 +9,8 @@ import { MEMBERS } from '@/data';
 import { ROUTE_PATHS } from '@/lib';
 import { describeError } from '@/lib/errors';
 import { DASH } from '@/lib/format';
+import Alert from '@/components/ui/Alert.vue';
+import AlertDescription from '@/components/ui/AlertDescription.vue';
 import AsyncState from '@/components/ui/AsyncState.vue';
 import Button from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
@@ -150,6 +152,11 @@ function periodStart(): string | null {
 const rows = ref<AuthEventRow[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+/**
+ * 표가 이미 있을 때 다시 읽다 실패한 사유. 첫 로드 실패(error)와 나눈다. 필터를 바꾸다
+ * 한 번 실패했다고 표를 오류 화면으로 갈아엎지 않고, 이전 조건 결과를 남긴 채 그 사실을 알린다.
+ */
+const refreshError = ref<string | null>(null);
 const ROW_LIMIT = 300;
 
 /**
@@ -181,10 +188,16 @@ async function load(): Promise<void> {
   if (rpcError) {
     // 권한 없음(42501)도 그대로 보여준다. 빈 표로 두면 기록이 없는 것과
     // 구분되지 않는다.
-    error.value = describeError(rpcError, '접속 기록 불러오기 실패', { audience: 'admin' });
-    rows.value = [];
+    const message = describeError(rpcError, '접속 기록 불러오기 실패', { audience: 'admin' });
+    if (rows.value.length > 0) {
+      // 재조회 실패: 기존 표 유지 + 표 위 안내. 표가 새 필터가 아닌 이전 조건 결과임을 밝힌다.
+      refreshError.value = message;
+    } else {
+      error.value = message;
+    }
   } else {
     rows.value = (data ?? []) as AuthEventRow[];
+    refreshError.value = null;
   }
   loading.value = false;
 }
@@ -199,6 +212,16 @@ watch([memberFilter, periodFilter, eventFilter], ([member, period, kind]) => {
   void load();
 });
 onMounted(() => void load());
+
+/** 재조회 실패 안내의 [다시 시도]. 성공하면 안내 줄이 사라지므로 초점을 첫 필터로 옮긴다. */
+async function retryRefresh(): Promise<void> {
+  await load();
+  await nextTick();
+  const active = document.activeElement;
+  if (!active || active === document.body || !active.isConnected) {
+    document.getElementById('log-filter-member')?.focus();
+  }
+}
 
 // ── 표기 ─────────────────────────────────────────────────────────────────────
 function pad(n: number): string {
@@ -287,7 +310,7 @@ watch(compact, (isCompact) => {
     <div class="container mx-auto px-4 py-2 max-w-5xl space-y-3">
       <div class="flex items-center gap-2 pt-1">
         <h1 class="text-lg font-bold text-foreground mr-auto">
-          접속 기록 <span class="text-muted-foreground font-medium text-sm">· 관리자 전용</span>
+          접속 기록 <span class="hidden sm:inline text-muted-foreground font-medium text-sm">· 관리자 전용</span>
         </h1>
         <Button
           variant="outline"
@@ -305,31 +328,56 @@ watch(compact, (isCompact) => {
         </Button>
       </div>
 
-      <!-- 필터. 좁은 화면에서는 두 줄로 접힌다. -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        <Select
-          v-model="memberFilter"
-          :options="memberOptions"
-          :placeholder="''"
-          size="xs"
-          aria-label="회원으로 거르기"
-        />
-        <Select
-          v-model="periodFilter"
-          :options="[...PERIODS]"
-          :placeholder="''"
-          size="xs"
-          aria-label="기간으로 거르기"
-        />
-        <Select
-          v-model="eventFilter"
-          :options="eventOptions"
-          :placeholder="''"
-          size="xs"
-          class="col-span-2 sm:col-span-1"
-          aria-label="구분으로 거르기"
-        />
+      <!-- 필터. 좁은 화면에서는 두 줄로 접힌다. 값을 바꾼 뒤에도 어느 조건인지 보이게 칸 위에
+           13px 라벨을 둔다(WCAG 3.3.2). 접근 이름(aria-label)은 보이는 라벨 글자로 시작한다(2.5.3). -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="log-filters">
+        <div class="space-y-1">
+          <label for="log-filter-member" class="block text-[13px] text-muted-foreground">회원</label>
+          <Select
+            id="log-filter-member"
+            v-model="memberFilter"
+            :options="memberOptions"
+            :placeholder="''"
+            size="xs"
+            aria-label="회원으로 거르기"
+          />
+        </div>
+        <div class="space-y-1">
+          <label for="log-filter-period" class="block text-[13px] text-muted-foreground">기간</label>
+          <Select
+            id="log-filter-period"
+            v-model="periodFilter"
+            :options="[...PERIODS]"
+            :placeholder="''"
+            size="xs"
+            aria-label="기간으로 거르기"
+          />
+        </div>
+        <div class="space-y-1 col-span-2 sm:col-span-1">
+          <label for="log-filter-kind" class="block text-[13px] text-muted-foreground">구분</label>
+          <Select
+            id="log-filter-kind"
+            v-model="eventFilter"
+            :options="eventOptions"
+            :placeholder="''"
+            size="xs"
+            aria-label="구분으로 거르기"
+          />
+        </div>
       </div>
+
+      <!-- 재조회 실패. 첫 로드 실패만 AsyncState 오류 화면이고, 표가 있으면 표를 남기고 여기 알린다.
+           필터를 바꾸다 실패하면 표는 새 조건이 아니라 이전 조건 결과라 그 사실을 적는다. -->
+      <Alert v-if="refreshError && rows.length > 0" variant="destructive">
+        <AlertCircle class="h-4 w-4" aria-hidden="true" />
+        <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 이전 조건 결과</p>
+          <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
+            <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
+            {{ loading ? '불러오는 중' : '다시 시도' }}
+          </Button>
+        </AlertDescription>
+      </Alert>
 
       <Card class="w-min min-w-full">
         <CardContent class="px-2 sm:px-6">
@@ -367,7 +415,10 @@ watch(compact, (isCompact) => {
                 <TableHeader>
                   <TableRow>
                     <!-- 접속 줄은 로그인 시각, PIN 실패·잠금·초기화 줄은 일어난 시각이라 '시각' 으로 묶는다. -->
-                    <TableHead class="font-bold text-foreground whitespace-nowrap">시각</TableHead>
+                    <TableHead class="font-bold text-foreground whitespace-nowrap">
+                      시각
+                      <span class="block text-[13px] font-normal text-muted-foreground">접속은 로그인</span>
+                    </TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap">회원</TableHead>
                     <TableHead class="font-bold text-foreground whitespace-nowrap hidden sm:table-cell">로그아웃</TableHead>
                     <TableHead class="font-bold text-center whitespace-nowrap">구분</TableHead>

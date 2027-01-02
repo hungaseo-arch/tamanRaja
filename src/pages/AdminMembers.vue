@@ -69,6 +69,12 @@ interface AdminMemberRow {
 const rows = ref<AdminMemberRow[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+/**
+ * 표가 이미 있는 상태에서 다시 읽다 실패한 사유. 첫 로드 실패(error)와 나눈다.
+ * 조치 직후 재조회가 한 번 실패했다고 명단 전체를 오류 화면으로 바꾸면, 방금 처리한
+ * 줄과 초점 복귀 자리(member-actions-*)까지 사라진다. 표는 남기고 위에 안내만 띄운다.
+ */
+const refreshError = ref<string | null>(null);
 /** 어느 줄에 요청이 나가 있는지. 그 줄의 버튼만 잠근다. */
 const busyId = ref<number | null>(null);
 
@@ -98,15 +104,34 @@ async function load(): Promise<void> {
   if (rpcError) {
     // 권한 없음(42501)도 그대로 보여준다. 빈 표로 두면 회원이 없는 것과
     // 구분되지 않는다.
-    error.value = describeError(rpcError, '회원 목록 불러오기 실패', ADMIN);
-    rows.value = [];
+    const message = describeError(rpcError, '회원 목록 불러오기 실패', ADMIN);
+    if (rows.value.length > 0) {
+      // 재조회 실패: 기존 표 유지 + 표 위 안내(다시 시도).
+      refreshError.value = message;
+    } else {
+      error.value = message;
+    }
   } else {
     rows.value = (data ?? []) as AdminMemberRow[];
+    refreshError.value = null;
   }
   loading.value = false;
 }
 
 onMounted(() => void load());
+
+/**
+ * 재조회 실패 안내의 [다시 시도]. 성공하면 안내 줄(과 그 안의 버튼)이 사라지므로
+ * 초점이 문서 맨 앞으로 빠지지 않게 검색칸으로 옮긴다.
+ */
+async function retryRefresh(): Promise<void> {
+  await load();
+  await nextTick();
+  const active = document.activeElement;
+  if (!active || active === document.body || !active.isConnected) {
+    document.getElementById('member-search')?.focus();
+  }
+}
 
 const adminCount = computed(() => rows.value.filter((r) => r.role === 'admin').length);
 
@@ -756,6 +781,18 @@ function openDetail(row: AdminMemberRow): void {
   detailOpen.value = true;
 }
 
+/**
+ * 상세 창의 조작 버튼. ⋯ 메뉴와 같은 항목(menuItems)·같은 막힘 사유를 쓴다.
+ * 상세 창을 먼저 닫고(초점은 이름 버튼으로 복귀) 다음 틱에 실행한다 — 확인 창이 상세 창 위에
+ * 겹치지 않고, 확인 창을 닫으면 초점이 그 줄로 돌아온다.
+ */
+async function runDetailAction(item: DropdownMenuItem): Promise<void> {
+  if (item.disabled || (detailRow.value && busyId.value === detailRow.value.id)) return;
+  detailOpen.value = false;
+  await nextTick();
+  item.onSelect();
+}
+
 watch(compact, (isCompact) => {
   if (!isCompact) detailOpen.value = false;
 });
@@ -766,7 +803,7 @@ watch(compact, (isCompact) => {
     <div class="container mx-auto px-4 py-2 max-w-5xl space-y-3">
       <div class="flex items-center gap-2 pt-1">
         <h1 class="text-lg font-bold text-foreground mr-auto">
-          회원 관리 <span class="text-muted-foreground font-medium text-sm">· 관리자 전용</span>
+          회원 관리 <span class="hidden sm:inline text-muted-foreground font-medium text-sm">· 관리자 전용</span>
         </h1>
         <Button variant="default" size="xs" class="shrink-0 gap-1" @click="openAdd()">
           <UserPlus class="w-3.5 h-3.5" aria-hidden="true" />
@@ -813,6 +850,18 @@ watch(compact, (isCompact) => {
           </div>
         </div>
       </div>
+
+      <!-- 재조회 실패. 첫 로드 실패만 AsyncState 오류 화면이고, 표가 있으면 표를 남기고 여기 알린다. -->
+      <Alert v-if="refreshError && rows.length > 0" variant="destructive">
+        <AlertCircle class="h-4 w-4" aria-hidden="true" />
+        <AlertDescription class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p class="mr-auto min-w-0">{{ refreshError }} · 아래 표는 직전 목록</p>
+          <Button variant="outline" size="sm" class="gap-1.5 text-foreground" @click="retryRefresh()">
+            <RefreshCw class="w-4 h-4" :class="loading ? 'animate-spin' : ''" aria-hidden="true" />
+            {{ loading ? '불러오는 중' : '다시 시도' }}
+          </Button>
+        </AlertDescription>
+      </Alert>
 
       <!-- 넓은 화면: 카드가 표의 최소 폭을 따라간다(w-min, 남으면 min-w-full).
            좁은 화면(compact): 이름·등급·상태·"⋯" 네 열만 남아 화면 폭 안에 든다. (3-3) -->
@@ -1252,6 +1301,24 @@ watch(compact, (isCompact) => {
           <DetailItem label="마지막 로그인">
             <span class="font-mono">{{ formatLastLogin(detailRow.last_login_at) }}</span>
           </DetailItem>
+        </template>
+        <!-- 좁은 화면 상세 창의 조작. ⋯ 메뉴와 같은 항목·같은 막힘 사유. 막힌 항목도 초점을 받아 사유를 읽는다. -->
+        <template v-if="detailRow" #actions>
+          <div role="group" :aria-label="`${detailRow.name} 관리`" class="flex flex-col gap-2">
+            <div v-for="(item, i) in menuItems(detailRow)" :key="item.label">
+              <Button
+                class="w-full"
+                :variant="item.destructive ? 'destructive' : 'outline'"
+                :class="item.disabled ? 'opacity-50 cursor-not-allowed' : ''"
+                :aria-disabled="item.disabled || busyId === detailRow.id ? 'true' : undefined"
+                :aria-describedby="item.disabled && item.hint ? `detail-action-hint-${i}` : undefined"
+                @click="runDetailAction(item)"
+              >{{ item.label }}</Button>
+              <p v-if="item.disabled && item.hint" :id="`detail-action-hint-${i}`" class="mt-1 text-[13px] text-muted-foreground">
+                {{ item.hint }}
+              </p>
+            </div>
+          </div>
         </template>
       </RowDetailDialog>
     </div>

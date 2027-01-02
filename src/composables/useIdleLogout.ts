@@ -60,7 +60,7 @@ export function useIdleLogout(onTimeout: () => void | Promise<void>): void {
     // 자체가 유휴 시계를 되돌린다(onActivity). 버튼 없이 아무 곳이나 눌러도 연장된다.
     warningId = toast({
       title: '자동 로그아웃 예고',
-      description: `사용이 없어 ${IDLE_WARNING_LABEL} 안에 로그아웃 · 계속 쓰려면 화면 조작`,
+      description: `사용이 없어 ${IDLE_WARNING_LABEL} 안에 로그아웃 · 계속 쓰려면 키 입력·화면 조작`,
       action: { label: '계속 사용', onClick: () => undefined },
       duration: 0,
     });

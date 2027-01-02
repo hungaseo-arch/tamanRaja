@@ -7,6 +7,11 @@ const { toasts, dismiss, pause, resume } = useToast();
 
 // 하단 탭 바(lg 미만)가 있는 화면이면 그 높이만큼 띄운다. 탭 바가 없는 로그인 화면은 바닥 가까이.
 const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true });
+
+// 토스트 안 버튼의 초점 표시는 토스트 글자색(currentColor)으로 그린다. 전역 :focus-visible 의
+// 초록(--ring)은 빨간(destructive) 토스트 바탕 위에서 대비가 1.5:1 안팎이라 보이지 않는다(WCAG 1.4.11).
+// 흰 토스트에서는 본문 먹색, 빨간 토스트에서는 흰 글자색이 되어 어느 바탕에서도 3:1 이상.
+const TOAST_BUTTON_FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current';
 </script>
 
 <template>
@@ -59,6 +64,7 @@ const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true }
               <button
                 v-if="t.action"
                 type="button"
+                :class="TOAST_BUTTON_FOCUS"
                 class="mt-2 min-h-11 rounded-md border border-current px-3 text-sm font-medium hover:bg-foreground/10"
                 @click="t.action.onClick(); dismiss(t.id);"
               >
@@ -67,6 +73,7 @@ const props = withDefaults(defineProps<{ tabBar?: boolean }>(), { tabBar: true }
             </div>
             <button
               type="button"
+              :class="TOAST_BUTTON_FOCUS"
               class="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-lg hover:bg-foreground/10"
               aria-label="닫기"
               @click="dismiss(t.id)"

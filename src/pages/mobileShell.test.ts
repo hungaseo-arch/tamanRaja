@@ -202,3 +202,81 @@ describe('토스트 위치', () => {
     expect(app).toContain('<Toaster :tab-bar="route.path !== ROUTE_PATHS.HOME" />');
   });
 });
+
+describe('re9 셸·관리 UI 보강', () => {
+  const toaster = read('components/ui/Toaster.vue');
+  const dropdown = read('components/ui/DropdownMenu.vue');
+  const detail = read('components/ui/RowDetailDialog.vue');
+  const checkbox = read('components/ui/Checkbox.vue');
+  const loginForm = read('components/LoginForm.vue');
+  const idle = read('composables/useIdleLogout.ts');
+
+  it('재조회 실패는 기존 표를 비우지 않고 표 위에 안내·다시 시도를 둔다 (P2-1)', () => {
+    for (const src of [members, logs]) {
+      const load = src.slice(src.indexOf('async function load()'), src.indexOf('onMounted(() => void load());'));
+      expect(load).not.toContain('rows.value = [];');
+      expect(load).toContain('refreshError.value = message;');
+      expect(load).toContain('refreshError.value = null;');
+      expect(src).toContain('<Alert v-if="refreshError && rows.length > 0" variant="destructive"');
+      expect(src).toContain('@click="retryRefresh()"');
+      // AsyncState 오류 화면은 첫 로드(error) 전용
+      expect(src).toContain(':error="error"');
+      expect(src).not.toContain(':error="refreshError"');
+    }
+    expect(members).toContain('아래 표는 직전 목록');
+    expect(logs).toContain('아래 표는 이전 조건 결과');
+  });
+
+  it('토스트 안 버튼 초점 표시는 토스트 글자색이라 빨간 바탕에서도 보인다 (P2-2)', () => {
+    expect(toaster).toContain('focus-visible:outline-current');
+    expect((toaster.match(/:class="TOAST_BUTTON_FOCUS"/g) ?? []).length).toBe(2);
+  });
+
+  it('좁은 화면 회원 상세 창에 ⋯ 메뉴와 같은 조작을 둔다 (critique P2-1)', () => {
+    expect(detail).toContain('<slot name="actions" />');
+    expect(members).toContain('<template v-if="detailRow" #actions>');
+    expect(members).toContain('v-for="(item, i) in menuItems(detailRow)"');
+    expect(members).toContain('@click="runDetailAction(item)"');
+    // 막힌 항목도 초점을 받고 사유를 읽는다(⋯ 메뉴와 같은 규칙)
+    expect(members).toContain(':aria-describedby="item.disabled && item.hint ? `detail-action-hint-${i}` : undefined"');
+    expect(members).toMatch(/detailOpen\.value = false;\s+await nextTick\(\);\s+item\.onSelect\(\);/);
+  });
+
+  it('⋯ 메뉴 Esc 는 창까지 번지지 않고, Tab 닫힘은 트리거로 초점을 되돌린다', () => {
+    expect(dropdown).toContain("e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }");
+    expect(dropdown).toContain("e.key === 'Tab') close(true);");
+  });
+
+  it('접속 기록 필터에 보이는 라벨이 있고 접근 이름이 그 글자로 시작한다 (WCAG 3.3.2·2.5.3)', () => {
+    for (const [id, text, aria] of [
+      ['log-filter-member', '회원', '회원으로 거르기'],
+      ['log-filter-period', '기간', '기간으로 거르기'],
+      ['log-filter-kind', '구분', '구분으로 거르기'],
+    ] as const) {
+      expect(logs).toContain(`<label for="${id}" class="block text-[13px] text-muted-foreground">${text}</label>`);
+      expect(logs).toContain(`id="${id}"`);
+      expect(aria.startsWith(text)).toBe(true);
+      expect(logs).toContain(`aria-label="${aria}"`);
+    }
+  });
+
+  it('접속 기록 시각 열 제목에 의미 보조 줄, 관리 화면 제목 부가어는 sm 이상만', () => {
+    expect(logs).toContain('<span class="block text-[13px] font-normal text-muted-foreground">접속은 로그인</span>');
+    for (const src of [members, logs]) {
+      expect(src).toContain('<span class="hidden sm:inline text-muted-foreground font-medium text-sm">· 관리자 전용</span>');
+    }
+  });
+
+  it('로그인 안내의 관리자 이름은 상수 한 곳에서 온다', () => {
+    expect(loginForm).not.toMatch(/관리자\([^)]*·[^)]*\)에게/);
+    expect(loginForm).toContain('{{ pinResetContactLabel() }}에게 초기화 요청');
+  });
+
+  it('자동 로그아웃 예고는 키 입력으로도 연장됨을 알린다', () => {
+    expect(idle).toContain('계속 쓰려면 키 입력·화면 조작');
+  });
+
+  it('체크박스 체크 아이콘은 낭독에서 뺀다', () => {
+    expect(checkbox).toContain('<Check v-if="checked" class="h-3.5 w-3.5" aria-hidden="true" />');
+  });
+});

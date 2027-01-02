@@ -93,8 +93,11 @@ function onKeydown(e: KeyboardEvent): void {
   else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus(); }
   else if (e.key === 'Home') { e.preventDefault(); els[0]?.focus(); }
   else if (e.key === 'End') { e.preventDefault(); els[els.length - 1]?.focus(); }
-  else if (e.key === 'Escape') { e.preventDefault(); close(); }
-  else if (e.key === 'Tab') close(false);
+  // Esc 는 메뉴만 닫는다. 창(Dialog) 안에 놓여도 창의 Esc 처리까지 번지지 않게 전파를 끊는다.
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+  // 메뉴는 body 끝에 붙어 있어 그대로 Tab 을 보내면 문서 끝 기준으로 초점이 움직인다.
+  // 트리거로 초점을 먼저 되돌리고 기본 이동은 막지 않는다 — 다음 초점이 트리거 다음 요소가 된다.
+  else if (e.key === 'Tab') close(true);
 }
 
 onClickOutside(menu, () => close(false), { ignore: [anchor] });
