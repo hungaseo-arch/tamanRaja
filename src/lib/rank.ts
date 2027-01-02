@@ -32,9 +32,8 @@ const PODIUM_CARD = [
   'border-podium-1 bg-podium-1-bg',
   'border-podium-2 bg-podium-2-bg',
   'border-podium-3 bg-podium-3-bg',
-  // 4위 바탕은 slate-100. podium-4-bg(slate-200 70%) 위에서는 Net 파랑·주황이 4.47·4.45 라
-  // 한 단계 옅게 (4.79·4.77). 2위 gray-50 과는 푸른 기 회색으로 구분된다.
-  'border-podium-4 bg-slate-100',
+  // 4위 바탕 podium-4-bg = slate-100 (index.css). 2위 gray-50 과는 푸른 기 회색으로 구분된다.
+  'border-podium-4 bg-podium-4-bg',
 ] as const;
 
 export function podiumCardClass(index: number): string {

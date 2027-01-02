@@ -87,8 +87,8 @@
      warning(-surface/-border): 주의. 참석 미정, 저장값 불일치. 글자는 흰 바탕에서
                           4.5:1 이상이고 -surface 위에서도 4.5:1 이상이다.
                           오류(destructive)와 같은 자리에 쓰지 않는다.
-     group-first        : 1등조 배지 바탕 (흰 글자 5.2:1). Net 의 파랑과 같은 값이지만
-                          뜻이 달라 이름을 나눴다.
+     group-first        : 1등조 배지 바탕. 조는 부호·방향이 아니라서 무채색(짙은 먹색)으로
+                          둔다(DESIGN 열 색 약속). 흰 글자 대비 12:1 이상.
      avg-score          : 연간 랭킹의 평균 스코어 숫자. Host(보라)와 겹치지 않게 짙은 무채색.
      모두 흰 바탕에서 WCAG AA(4.5:1) 이상. 모달은 body 로 옮겨져 화면 전용
      변수를 못 받으므로, 화면 전용 변수가 아니라 :root 에 둔다. */
@@ -101,9 +101,9 @@
   --warning: oklch(0.554 0.135 66.442);
   --warning-surface: oklch(0.987 0.026 102.212);
   --warning-border: oklch(0.795 0.184 86.047);
-  --group-first: oklch(0.546 0.245 262.881);
+  --group-first: oklch(0.32 0.02 145);
   --avg-score: oklch(0.32 0.02 145);
-  /* 1등조 배지 글자 (group-first 위 5.2:1) */
+  /* 1등조 배지 글자 (group-first 위 12:1 이상) */
   --group-first-foreground: oklch(0.99 0.005 262);
   /* 로그인 회원 본인 행 바탕. 옅은 브랜드 초록. 이 위에서 의미색 글자(인상·인하·
      Net·경고·평균·인간미)와 muted 글자가 모두 4.5:1 이상 (가장 낮은 경고 4.55) */
@@ -162,7 +162,8 @@
   --color-podium-3: var(--color-amber-700);
   --color-podium-3-bg: var(--color-orange-50);
   --color-podium-4: var(--color-slate-500);
-  --color-podium-4-bg: color-mix(in oklab, var(--color-slate-200) 70%, transparent);
+  /* 4위 바탕은 slate-100. slate-200 70% 위에서는 Net 파랑·주황이 4.47·4.45 라 한 단계 옅게 (4.79·4.77) */
+  --color-podium-4-bg: var(--color-slate-100);
   --color-group-first: var(--group-first);
   --color-avg-score: var(--avg-score);
   --color-group-first-foreground: var(--group-first-foreground);

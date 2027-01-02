@@ -22,6 +22,12 @@ colors:
   std-accent: "oklch(0.491 0.27 292.581)"
   avg-score: "oklch(0.32 0.02 145)"
   row-self: "oklch(0.97 0.025 145)"
+  humanity: "oklch(0.48 0.1 195)"
+  warning: "oklch(0.554 0.135 66.442)"
+  warning-surface: "oklch(0.987 0.026 102.212)"
+  warning-border: "oklch(0.795 0.184 86.047)"
+  group-first: "oklch(0.32 0.02 145)"
+  overlay: "oklch(0 0 0 / 0.5)"
 typography:
   body:
     fontFamily: "Noto Sans KR, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
@@ -108,6 +114,8 @@ components:
 - **인간미 청록** (oklch(0.48 0.1 195)): 핸디 인간미 보정값. 인상 빨강·인하 파랑과 구분, 흰 바탕 4.5:1 이상. `--humanity`
 - **주의 호박색** (oklch(0.554 0.135 66.442)): 주의 글자. 바탕 `--warning-surface`, 테두리 `--warning-border`와 한 묶음. `--warning`
 - **평균 스코어 잉크** (oklch(0.32 0.02 145)): 연간 랭킹 평균 스코어 숫자. Host 보라와 겹치지 않게 무채색. `--avg-score`
+- **1등조 먹색** (oklch(0.32 0.02 145)): 1등조 배지 바탕, 글자는 `--group-first-foreground`(12:1 이상). 2등조는 secondary. 조는 부호·방향이 아니라 무채색. `--group-first`
+- **모달 배경막** (oklch(0 0 0 / 0.5)): 뒤 화면을 가리되 맥락은 보이게. `--overlay`
 - **연한 풀빛 면** (oklch(0.92 0.02 145) / oklch(0.88 0.03 145)): secondary, accent(호버)
 
 ### 의미색 (화면에 직접 값을 쓰지 않고 토큰으로만 사용)
@@ -180,6 +188,7 @@ components:
 ### Badges
 - 6px 모서리, 13px font-semibold, hover·focus 없음(누를 수 없는 표시). default/secondary/destructive/outline 변형
 - 시상 배지(Winner·Medalist·Host)는 `RankBadge`와 `rank.ts`가 담당
+- 조 배지는 `monthly/GroupBadge.vue` 한 곳. 월간 기록·나의 기록이 같이 씀
 
 ## Do's and Don'ts
 
@@ -191,6 +200,7 @@ components:
 - **Do** 브라우저 표면 색(`theme-color`, manifest `theme_color`, favicon)은 `--primary`(#1b7e2a)와 같은 값을 쓴다.
 - **Do** 입력 칸(Input, Select)은 모바일(<sm)에서 16px다. iOS 가 16px 미만 칸에 포커스하면 화면을 확대하기 때문이다. sm 이상은 Input·Select 14px, xs 크기 13px. Button 은 14px, 본문은 14px, 가장 작은 글자(보조 줄·배지·툴바)는 13px이다. 12px 이하는 쓰지 않는다. 산정결과 라벨은 한도 빨강, 부족 주황, 휴면 회색으로 구분한다.
 - **Do** 모달은 `body`로 옮겨지므로 화면 전용 변수가 아니라 `:root` 토큰을 쓴다.
+- **Do** 로고는 `src/assets/logo.svg`(왕관 쓴 골프공) 하나를 쓴다. OS마다 모양이 다른 이모지를 로고로 쓰지 않는다. favicon·PWA 아이콘·OG 이미지도 같은 그림.
 
 ### Don't:
 - **Don't** 화려한 그라데이션, 네온, 게임 같은 연출, 과한 그림자를 쓰지 않는다. (시상 배지의 기존 그라데이션은 `rank.ts` 한 곳에 한정된 예외)
@@ -198,3 +208,4 @@ components:
 - **Don't** ASCENDO 사내 BI(파랑 #0062C6)를 이 앱에 적용하지 않는다.
 - **Don't** 표 안에서 세로 스크롤을 만들지 않는다(sticky 머리글이 깨짐). 예외 : 월간 기록의 모바일 편집 표는 입력 중 열 제목을 잃지 않도록 `Table maxHeightClass`로 높이를 제한한 스크롤 상자를 씀(머리글 sticky는 상자 기준).
 - **Don't** Layout의 main에 `max-w`를 두지 않는다. 화면 쪽 선언이 무시됨.
+- **Don't** 화면 글자를 12px 이하로 두지 않는다. 예외 : 인쇄(`@media print`)는 A4 한 장에 표를 담으려고 11px까지 허용(종이는 화면보다 가까이 읽음).
